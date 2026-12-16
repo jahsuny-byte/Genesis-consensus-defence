@@ -15,6 +15,7 @@ import type { VisualEffect } from '@/core/events';
 import type { GameEngine } from '@/core/state';
 import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import { ATTACK_MODIFIERS } from '@/data/modifiers';
+import { BASE_TOWER_CONFIG } from '@/data/towers';
 import { computeTowerStats, getPrimaryModifierKey } from '@/systems/targeting';
 import { getEffectiveSlow } from '@/systems/combat';
 
@@ -24,6 +25,7 @@ export class MapScene extends Phaser.Scene {
   private dynamicGraphics!: Phaser.GameObjects.Graphics;
   private vfxGraphics!: Phaser.GameObjects.Graphics;
   private labelContainer!: Phaser.GameObjects.Container;
+  private hoverCostLabel!: Phaser.GameObjects.Text;
   private vfxList: VisualEffect[] = [];
 
   private hoveredHex: HexCoord | null = null;
@@ -56,6 +58,18 @@ export class MapScene extends Phaser.Scene {
     this.dynamicGraphics = this.add.graphics();
     this.vfxGraphics = this.add.graphics();
     this.labelContainer = this.add.container(0, 0);
+    this.hoverCostLabel = this.add
+      .text(0, 0, '', {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#4ade80',
+        backgroundColor: '#090e18e6',
+        padding: { x: 6, y: 3 },
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(20)
+      .setVisible(false);
 
     // Center camera nicely between base (0,0) and the first two tiles
     const initialFocus = hexToPixel({ q: 5, r: 4 }, HEX_SIZE);
@@ -77,6 +91,10 @@ export class MapScene extends Phaser.Scene {
         D: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
       };
     }
+
+    this.input.on('gameout', () => {
+      this.hoveredHex = null;
+    });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.isDragging = true;
@@ -378,12 +396,21 @@ export class MapScene extends Phaser.Scene {
     this.dynamicGraphics.clear();
     const { state } = this.engine;
 
-    // 1. Hover indicator on buildable cells or frontier tiles
-    if (this.hoveredHex) {
+    // 1. Hover indicator on buildable cells with live build cost & range preview
+    let showHoverCost = false;
+    if (this.hoveredHex && state.phase !== 'game_over') {
       const canBuild = this.engine.canPlaceTowerAt(this.hoveredHex);
       if (canBuild) {
         const pt = hexToPixel(this.hoveredHex, HEX_SIZE);
-        const canAfford = state.economy.hash >= this.engine.getNextTowerCost();
+        const cost = this.engine.getNextTowerCost();
+        const canAfford = state.economy.hash >= cost;
+        const previewRangePx = BASE_TOWER_CONFIG.baseRangeHex * HEX_SIZE * Math.sqrt(3);
+
+        this.dynamicGraphics.fillStyle(canAfford ? 0x22c55e : 0xef4444, 0.06);
+        this.dynamicGraphics.fillCircle(pt.x, pt.y, previewRangePx);
+        this.dynamicGraphics.lineStyle(1, canAfford ? 0x4ade80 : 0xf87171, 0.35);
+        this.dynamicGraphics.strokeCircle(pt.x, pt.y, previewRangePx);
+
         this.drawHexPoly(
           this.dynamicGraphics,
           pt.x,
@@ -395,7 +422,17 @@ export class MapScene extends Phaser.Scene {
           0.95,
           2,
         );
+
+        this.hoverCostLabel
+          .setText(canAfford ? `${cost} H` : `Need ${cost} H`)
+          .setColor(canAfford ? '#4ade80' : '#f87171')
+          .setPosition(pt.x, pt.y - HEX_SIZE - 6)
+          .setVisible(true);
+        showHoverCost = true;
       }
+    }
+    if (!showHoverCost) {
+      this.hoverCostLabel.setVisible(false);
     }
 
     // 2. Draw towers
