@@ -3,7 +3,8 @@ export type TargetingPriority =
   | 'strongest'
   | 'weakest'
   | 'fastest'
-  | 'most_armored';
+  | 'most_armored'
+  | 'largest_group';
 
 export const TARGETING_PRIORITIES: readonly {
   id: TargetingPriority;
@@ -14,6 +15,7 @@ export const TARGETING_PRIORITIES: readonly {
   { id: 'weakest', label: 'Weakest (Lowest HP)' },
   { id: 'fastest', label: 'Fastest' },
   { id: 'most_armored', label: 'Most Armored' },
+  { id: 'largest_group', label: 'Largest Group (Most Clumped)' },
 ];
 
 export interface BaseTowerConfig {

@@ -137,6 +137,12 @@ export interface GameState {
   rerollsRemaining: number;
   activeBanner: ActiveBanner | null;
 
+  // Testing overrides for tile generation
+  debugTileOverrides: {
+    entranceCount: number | null;
+    pathLength: number | null;
+  };
+
   summary: RunSummary;
 }
 
@@ -182,6 +188,11 @@ export function createInitialGameState(seed: number = 1337): GameState {
     upgradePurchaseCounts: {},
     rerollsRemaining: BANNER_CONFIG.startingRerolls,
     activeBanner: null,
+
+    debugTileOverrides: {
+      entranceCount: null,
+      pathLength: null,
+    },
 
     summary: {
       wavesCleared: 0,
@@ -256,6 +267,9 @@ export class GameEngine {
       if (typeof t.level !== 'number') t.level = 1;
       if (typeof t.expToNextLevel !== 'number') t.expToNextLevel = getExpForNextLevel(t.level);
       if (typeof t.pendingLevelUps !== 'number') t.pendingLevelUps = 0;
+    }
+    if (!loaded.debugTileOverrides) {
+      loaded.debugTileOverrides = { entranceCount: null, pathLength: null };
     }
     this.state = loaded;
     this.rng = SeededRng.fromState(loaded.rng);
@@ -382,13 +396,14 @@ export class GameEngine {
     this.state.activeWaveTileId = revealed.id;
     this.state.phase = 'wave_active';
 
-    // Generate 3 new frontier positions outward of this newly revealed tile
+    // Generate frontier positions matching the newly revealed tile's entrance sides
     this.state.frontier = generateFrontierCandidates(
       this.state.tiles,
       revealed,
       nextWave + 1,
       this.rng,
       this.state.economy.relics.frontierQualityBonus,
+      this.state.debugTileOverrides,
     );
 
     // Queue spawns from all entrances on the newly revealed tile
@@ -1108,6 +1123,39 @@ export class GameEngine {
       message: 'Debug: +250 Hash, +$300 Fiat, +5 Coin, +2 Rerolls',
       tone: 'info',
     });
+    this.notify();
+  }
+
+  public setDebugTileOverrides(patch: {
+    entranceCount?: number | null;
+    pathLength?: number | null;
+  }): void {
+    if (patch.entranceCount !== undefined) {
+      this.state.debugTileOverrides.entranceCount =
+        patch.entranceCount === null
+          ? null
+          : Math.max(1, Math.min(4, Math.round(patch.entranceCount)));
+    }
+    if (patch.pathLength !== undefined) {
+      this.state.debugTileOverrides.pathLength =
+        patch.pathLength === null
+          ? null
+          : Math.max(9, Math.min(34, Math.round(patch.pathLength)));
+    }
+    this.regenerateFrontier();
+  }
+
+  public regenerateFrontier(): void {
+    const furthest = this.state.tiles[this.state.tiles.length - 1];
+    if (!furthest) return;
+    this.state.frontier = generateFrontierCandidates(
+      this.state.tiles,
+      furthest,
+      this.state.wave + 1,
+      this.rng,
+      this.state.economy.relics.frontierQualityBonus,
+      this.state.debugTileOverrides,
+    );
     this.notify();
   }
 

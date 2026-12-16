@@ -33,6 +33,8 @@ export interface TileData {
   parentDirectionIdx: number | null; // direction index from parent to this tile
   isBase: boolean;
   entrances: HexCoord[];
+  /** Super-lattice direction index (0..5) for each entrance on this tile. */
+  entranceDirs: number[];
   exit: HexCoord | null; // edge cell connecting toward parent tile
   paths: HexCoord[][]; // one path per entrance -> exit
   pathLength: number; // primary path length
@@ -40,6 +42,11 @@ export interface TileData {
   rewardMultiplier: number;
   modifier: TileModifier | null;
   waveNumber: number; // wave that spawned on this tile
+}
+
+export interface TileGenerationOverrides {
+  entranceCount?: number | null;
+  pathLength?: number | null;
 }
 
 export interface FrontierCandidate {
@@ -309,6 +316,7 @@ export function createBaseTile(): TileData {
     parentDirectionIdx: null,
     isBase: true,
     entrances: [],
+    entranceDirs: [],
     exit: center,
     paths: [],
     pathLength: 0,
@@ -330,6 +338,7 @@ export function generateTile(
   waveNumber: number,
   rng: SeededRng,
   frontierQualityBonus: number = 0,
+  overrides?: TileGenerationOverrides,
 ): TileData {
   const offset = TILE_NEIGHBOR_OFFSETS[directionIdx];
   const center = hexAdd(parentTile.center, offset);
@@ -341,7 +350,7 @@ export function generateTile(
       ? borderToParent[Math.floor(borderToParent.length / 2)]
       : getTileEdgeCells(center)[0];
 
-  // Candidate entrance directions: the 3 outward directions (not back toward parent)
+  // Candidate entrance directions: outward directions (not back toward parent)
   const oppositeDir = (directionIdx + 3) % 6;
   const outwardDirs = [
     directionIdx,
@@ -351,8 +360,13 @@ export function generateTile(
     (directionIdx + 4) % 6,
   ].filter((d) => d !== oppositeDir);
 
-  const entranceCount = Math.min(outwardDirs.length, getWaveEntranceCount(waveNumber));
+  const requestedEntrances =
+    overrides?.entranceCount != null
+      ? Math.max(1, Math.min(4, Math.round(overrides.entranceCount)))
+      : getWaveEntranceCount(waveNumber);
+  const entranceCount = Math.min(outwardDirs.length, requestedEntrances);
   const entrances: HexCoord[] = [];
+  const entranceDirs: number[] = [];
   const usedEntranceKeys = new Set<string>([hexKey(exit)]);
 
   for (let i = 0; i < entranceCount; i++) {
@@ -368,12 +382,18 @@ export function generateTile(
             getTileEdgeCells(center).filter((c) => !usedEntranceKeys.has(hexKey(c))),
           );
     entrances.push(chosen);
+    entranceDirs.push(dir);
     usedEntranceKeys.add(hexKey(chosen));
   }
 
-  const baseTargetLen = getWaveTargetPathLength(waveNumber);
-  const jitter = rng.int(-2, 3) + Math.round(frontierQualityBonus * 2);
-  const targetLen = Math.max(12, Math.min(40, baseTargetLen + jitter));
+  let targetLen: number;
+  if (overrides?.pathLength != null) {
+    targetLen = Math.max(9, Math.min(34, Math.round(overrides.pathLength)));
+  } else {
+    const baseTargetLen = getWaveTargetPathLength(waveNumber);
+    const jitter = rng.int(-2, 3) + Math.round(frontierQualityBonus * 2);
+    targetLen = Math.max(12, Math.min(34, baseTargetLen + jitter));
+  }
 
   const primaryPath = generateWindingPath(center, entrances[0], exit, targetLen, rng);
   const paths: HexCoord[][] = [primaryPath];
@@ -405,6 +425,7 @@ export function generateTile(
     parentDirectionIdx: directionIdx,
     isBase: false,
     entrances,
+    entranceDirs,
     exit,
     paths,
     pathLength,
@@ -416,7 +437,8 @@ export function generateTile(
 }
 
 /**
- * Computes the 3 frontier positions outward of the furthest tile on its non-base edges.
+ * Computes frontier positions matching the actual spawn-point (entrance) sides of `furthestTile`.
+ * When `furthestTile` has 1 entrance on 1 side, there is 1 frontier tile to reveal on that side.
  */
 export function generateFrontierCandidates(
   existingTiles: TileData[],
@@ -424,22 +446,19 @@ export function generateFrontierCandidates(
   nextWaveNumber: number,
   rng: SeededRng,
   frontierQualityBonus: number = 0,
+  overrides?: TileGenerationOverrides,
 ): FrontierCandidate[] {
   const occupiedCenters = new Set(existingTiles.map((t) => hexKey(t.center)));
   const parentDir = furthestTile.parentDirectionIdx ?? 0;
 
-  // Prefer the 3 forward/outward directions: straight ahead, +60 deg, -60 deg
-  const preferredDirs = [
-    parentDir,
-    (parentDir + 1) % 6,
-    (parentDir + 5) % 6,
-    (parentDir + 2) % 6,
-    (parentDir + 4) % 6,
-  ];
+  // Use the exact outward sides that have entrances on `furthestTile`
+  const entranceDirections =
+    furthestTile.entranceDirs && furthestTile.entranceDirs.length > 0
+      ? furthestTile.entranceDirs
+      : [parentDir];
 
   const candidates: FrontierCandidate[] = [];
-  for (const dir of preferredDirs) {
-    if (candidates.length >= 3) break;
+  for (const dir of entranceDirections) {
     const center = hexAdd(furthestTile.center, TILE_NEIGHBOR_OFFSETS[dir]);
     if (occupiedCenters.has(hexKey(center))) continue;
 
@@ -451,6 +470,7 @@ export function generateFrontierCandidates(
       nextWaveNumber,
       rng,
       frontierQualityBonus,
+      overrides,
     );
 
     candidates.push({
@@ -460,6 +480,39 @@ export function generateFrontierCandidates(
       directionIdx: dir,
       previewTile,
     });
+  }
+
+  // Fallback only if every entrance direction was already occupied
+  if (candidates.length === 0) {
+    const fallbackDirs = [
+      parentDir,
+      (parentDir + 1) % 6,
+      (parentDir + 5) % 6,
+      (parentDir + 2) % 6,
+      (parentDir + 4) % 6,
+    ];
+    for (const dir of fallbackDirs) {
+      const center = hexAdd(furthestTile.center, TILE_NEIGHBOR_OFFSETS[dir]);
+      if (occupiedCenters.has(hexKey(center))) continue;
+      const previewTile = generateTile(
+        `tile-${existingTiles.length}`,
+        existingTiles.length,
+        furthestTile,
+        dir,
+        nextWaveNumber,
+        rng,
+        frontierQualityBonus,
+        overrides,
+      );
+      candidates.push({
+        id: `frontier-${dir}-${hexKey(center)}`,
+        center,
+        parentTileId: furthestTile.id,
+        directionIdx: dir,
+        previewTile,
+      });
+      break;
+    }
   }
 
   return candidates;

@@ -11,6 +11,7 @@ import { GameEngine } from '@/core/state';
 import { getTileCells, hexKey } from '@/core/hex';
 import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import { createEnemyInstance } from '@/systems/spawning';
+import { selectTarget } from '@/systems/targeting';
 
 describe('combat damage, armor, evasion, and slow math', () => {
   it('subtracts flat armor with a 20% damage floor', () => {
@@ -175,5 +176,36 @@ describe('combat damage, armor, evasion, and slow math', () => {
     // Far tower is outside range so it gains 0 EXP
     expect(farTower.exp).toBe(0);
     expect(farTower.level).toBe(1);
+  });
+
+  it('largest_group targeting selects the enemy in the densest cluster', () => {
+    const dummyTower = {
+      id: 't1',
+      q: 0,
+      r: 0,
+      x: 0,
+      y: 0,
+      cooldown: 0,
+      auraFreezeTimer: 0,
+      attackModifiers: {},
+      statModifiers: {},
+      splashDensityLevel: 0,
+      groupId: 'smart-base',
+      kills: 0,
+      totalDamage: 0,
+      exp: 0,
+      level: 1,
+      expToNextLevel: 50,
+      pendingLevelUps: 0,
+    };
+
+    const solo = createEnemyInstance('solo', 'drone', 1, [{ x: -80, y: 0 }, { x: -100, y: 0 }]);
+    const c1 = createEnemyInstance('c1', 'drone', 1, [{ x: 60, y: 0 }, { x: 80, y: 0 }]);
+    const c2 = createEnemyInstance('c2', 'drone', 1, [{ x: 65, y: 4 }, { x: 80, y: 0 }]);
+    const c3 = createEnemyInstance('c3', 'drone', 1, [{ x: 58, y: -5 }, { x: 80, y: 0 }]);
+
+    const picked = selectTarget(dummyTower, 150, [solo, c1, c2, c3], 'largest_group');
+    expect(picked).not.toBeNull();
+    expect(['c1', 'c2', 'c3']).toContain(picked!.id);
   });
 });

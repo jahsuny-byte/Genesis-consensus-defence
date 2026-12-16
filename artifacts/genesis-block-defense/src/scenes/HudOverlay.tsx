@@ -1,4 +1,5 @@
-import { Battery, Bug, Coins, Cpu, Crosshair, DollarSign, Gift, Hexagon, Home, Pause, Play, RotateCcw, Save, Shield, Wallet, Zap, ZoomIn, ZoomOut } from 'lucide-react';
+import { useState } from 'react';
+import { Battery, Bug, Coins, Cpu, Crosshair, DollarSign, Gift, Hexagon, Home, Pause, Play, RefreshCw, RotateCcw, Save, Shield, Sliders, Wallet, Zap, ZoomIn, ZoomOut } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
 import type { MountedGameHandle } from './gameInstance';
 import { fmt } from './ui';
@@ -123,14 +124,75 @@ export function WavePanel({ engine, state }: { engine: GameEngine; state: GameSt
   );
 }
 
-export function DebugBar({ engine, onOpenSave }: { engine: GameEngine; onOpenSave: () => void }) {
+export function DebugBar({ engine, state, onOpenSave }: { engine: GameEngine; state: GameState; onOpenSave: () => void }) {
+  const [tileConfigOpen, setTileConfigOpen] = useState(false);
+  const ov = state.debugTileOverrides;
+  const hasOverride = ov.entranceCount !== null || ov.pathLength !== null;
+
   return (
-    <div className="panel pointer-events-auto flex items-center gap-1 p-1.5">
-      <Bug size={13} className="text-[hsl(var(--muted-foreground))] mx-1" />
-      <button className="btn btn-sm" onClick={() => engine.debugSimulateMajorityBlocks()} data-testid="button-debug-majority"><Battery size={12} />&gt;50% Blocks</button>
-      <button className="btn btn-sm" onClick={() => engine.debugOpenBanner()} data-testid="button-debug-banner"><Gift size={12} />Banner</button>
-      <button className="btn btn-sm" onClick={() => engine.debugGrantResources()} data-testid="button-debug-resources"><Wallet size={12} />+Resources</button>
-      <button className="btn btn-sm" onClick={onOpenSave} data-testid="button-debug-save"><Save size={12} />Save / Load</button>
+    <div className="pointer-events-auto flex flex-col items-start gap-1.5">
+      {tileConfigOpen && (
+        <div className="panel p-3 w-[320px] rise" data-testid="panel-debug-tile-config">
+          <div className="flex items-center justify-between mb-2">
+            <span className="label">Next Tile Test Overrides</span>
+            <button className="btn btn-sm !h-6" onClick={() => engine.regenerateFrontier()} title="Regenerate next tile preview">
+              <RefreshCw size={11} />Regen
+            </button>
+          </div>
+          <div className="label !text-[9px] mb-1">Entrances per Tile</div>
+          <div className="grid grid-cols-5 gap-1 mb-2.5">
+            {([null, 1, 2, 3, 4] as const).map((n) => (
+              <button
+                key={String(n)}
+                className={`btn btn-sm mono ${ov.entranceCount === n ? 'btn-on' : ''}`}
+                onClick={() => engine.setDebugTileOverrides({ entranceCount: n })}
+                data-testid={`button-override-entrances-${n ?? 'auto'}`}
+              >
+                {n === null ? 'Auto' : n}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between mb-1">
+            <span className="label !text-[9px]">Path Length</span>
+            <div className="flex items-center gap-1.5">
+              <span className="mono text-[11px] text-[var(--cyan)]">
+                {ov.pathLength === null ? 'Auto' : `${ov.pathLength} hex`}
+              </span>
+              {ov.pathLength !== null && (
+                <button
+                  className="btn btn-sm !h-5 !px-1.5 text-[10px]"
+                  onClick={() => engine.setDebugTileOverrides({ pathLength: null })}
+                >
+                  Auto
+                </button>
+              )}
+            </div>
+          </div>
+          <input
+            type="range"
+            className="range"
+            min={9}
+            max={34}
+            value={ov.pathLength ?? 16}
+            onChange={(e) => engine.setDebugTileOverrides({ pathLength: Number(e.target.value) })}
+            data-testid="input-override-path-length"
+          />
+          <div className="flex justify-between mono text-[9px] text-[hsl(var(--muted-foreground))] mt-0.5">
+            <span>9 hex</span>
+            <span>34 hex</span>
+          </div>
+        </div>
+      )}
+      <div className="panel flex items-center gap-1 p-1.5">
+        <Bug size={13} className="text-[hsl(var(--muted-foreground))] mx-1" />
+        <button className={`btn btn-sm ${tileConfigOpen || hasOverride ? 'btn-on' : ''}`} onClick={() => setTileConfigOpen((v) => !v)} data-testid="button-debug-tile-config">
+          <Sliders size={12} />Tile Config{hasOverride ? ' *' : ''}
+        </button>
+        <button className="btn btn-sm" onClick={() => engine.debugSimulateMajorityBlocks()} data-testid="button-debug-majority"><Battery size={12} />&gt;50% Blocks</button>
+        <button className="btn btn-sm" onClick={() => engine.debugOpenBanner()} data-testid="button-debug-banner"><Gift size={12} />Banner</button>
+        <button className="btn btn-sm" onClick={() => engine.debugGrantResources()} data-testid="button-debug-resources"><Wallet size={12} />+Resources</button>
+        <button className="btn btn-sm" onClick={onOpenSave} data-testid="button-debug-save"><Save size={12} />Save / Load</button>
+      </div>
     </div>
   );
 }

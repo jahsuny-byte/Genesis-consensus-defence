@@ -72,4 +72,21 @@ describe('tile & path generation', () => {
     expect(longPath.length).toBeGreaterThanOrEqual(22);
     assertPathTouchesAtMostTwo(longPath);
   });
+
+  it('matches frontier choice count to spawn sides and applies debug entrance/pathLength overrides', () => {
+    const rng = new SeededRng(321);
+    const base = createBaseTile();
+    const t1 = generateTile('tile-1', 1, base, 0, 1, rng, 0);
+    expect(t1.entrances.length).toBe(1);
+    expect(t1.entranceDirs.length).toBe(1);
+
+    const tCustom = generateTile('tile-2', 2, t1, 0, 1, rng, 0, {
+      entranceCount: 3,
+      pathLength: 20,
+    });
+    expect(tCustom.entrances.length).toBe(3);
+    expect(tCustom.entranceDirs.length).toBe(3);
+    expect(tCustom.pathLength).toBeGreaterThanOrEqual(18);
+    expect(tCustom.pathLength).toBeLessThanOrEqual(22);
+  });
 });

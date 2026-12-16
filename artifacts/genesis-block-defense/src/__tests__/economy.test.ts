@@ -45,7 +45,7 @@ describe('economy, block share, coin market, and state serialization', () => {
 
     expect(restored.state.seed).toBe(777);
     expect(restored.state.tiles.length).toBe(3); // base + 2 starting tiles
-    expect(restored.state.frontier.length).toBe(3);
+    expect(restored.state.frontier.length).toBe(1); // 1 frontier matching single spawn side
     expect(restored.state.economy.hash).toBe(engine.state.economy.hash);
   });
 });

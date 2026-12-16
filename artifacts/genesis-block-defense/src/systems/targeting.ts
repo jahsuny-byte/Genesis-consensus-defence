@@ -127,6 +127,17 @@ export function selectTarget(
   );
   if (inRange.length === 0) return null;
 
+  const clusterRadiusPx = 1.5 * HEX_SIZE * Math.sqrt(3);
+  const groupCount = (target: CombatEnemy): number => {
+    let count = 0;
+    for (const e of enemies) {
+      if (e.alive && distancePx(target, e) <= clusterRadiusPx) {
+        count++;
+      }
+    }
+    return count;
+  };
+
   inRange.sort((a, b) => {
     switch (priority) {
       case 'first': {
@@ -142,6 +153,11 @@ export function selectTarget(
         return b.baseSpeed - a.baseSpeed;
       case 'most_armored':
         return b.armor - a.armor;
+      case 'largest_group': {
+        const diff = groupCount(b) - groupCount(a);
+        if (diff !== 0) return diff;
+        return (a.totalPathLength - a.distanceTraveled) - (b.totalPathLength - b.distanceTraveled);
+      }
       default:
         return 0;
     }
