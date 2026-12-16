@@ -17,7 +17,7 @@ function App() {
   const [handle, setHandle] = useState<MountedGameHandle | null>(null);
   const [, setTick] = useState(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [baseOpen, setBaseOpen] = useState(false);
+  const [baseOpen, setBaseOpen] = useState(true);
   const [towerOpen, setTowerOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const toastSeq = useRef(0);

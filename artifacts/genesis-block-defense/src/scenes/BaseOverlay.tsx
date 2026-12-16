@@ -14,7 +14,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
   const prev = computeWaveProductionPreview(e);
 
   return (
-    <div className="absolute right-2 top-[76px] bottom-2 w-[min(400px,calc(100vw-16px))] panel pointer-events-auto overflow-y-auto p-4 rise z-30" data-testid="panel-base">
+    <div className="!absolute right-2 top-[76px] bottom-2 w-[min(340px,calc(100vw-16px))] panel pointer-events-auto overflow-y-auto p-4 rise z-30" data-testid="panel-base">
       <div className="flex items-center justify-between mb-3">
         <div><div className="text-[16px] font-bold tracking-[.1em]">BASE OPERATIONS</div><div className="mono text-[10px] text-[hsl(var(--muted-foreground))]">fiat ${fmt(e.fiat, 2)}</div></div>
         <button onClick={onClose} className="text-[hsl(var(--muted-foreground))] hover:text-white" data-testid="button-close-base"><X size={16} /></button>
