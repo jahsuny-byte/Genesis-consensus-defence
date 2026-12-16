@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Genesis Block Defense"
+description = "A browser-based roguelike hex-tile tower defense game built with Phaser 3, TypeScript, and Vite. Defend the genesis block across tessellating 61-cell hex tiles, upgrade towers through banner events, and manage energy, hash, coin, and fiat in the base."
+version = "1.0.0"
+id = "artifacts/genesis-block-defense"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23813
+
+[services.development]
+run = "pnpm --filter @workspace/genesis-block-defense run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/genesis-block-defense", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/genesis-block-defense/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23813"
+BASE_PATH = "/"

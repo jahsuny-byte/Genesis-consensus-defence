@@ -1,0 +1,136 @@
+import { Battery, Bug, Coins, Cpu, Crosshair, DollarSign, Gift, Hexagon, Home, Pause, Play, RotateCcw, Save, Shield, Wallet, Zap, ZoomIn, ZoomOut } from 'lucide-react';
+import type { GameEngine, GameState } from '@/core/state';
+import type { MountedGameHandle } from './gameInstance';
+import { fmt } from './ui';
+
+interface Props {
+  engine: GameEngine;
+  state: GameState;
+  handle: MountedGameHandle | null;
+  baseOpen: boolean;
+  towerOpen: boolean;
+  onToggleBase: () => void;
+  onToggleTower: () => void;
+  onOpenSave: () => void;
+}
+
+function Res({ icon, label, value, color, sub, id }: { icon: React.ReactNode; label: string; value: string; color: string; sub?: string; id: string }) {
+  return (
+    <div className="flex items-center gap-1.5 px-2.5 border-l border-[var(--line)] first:border-0 shrink-0 whitespace-nowrap" data-testid={`text-${id}`}>
+      <span style={{ color }}>{icon}</span>
+      <div className="leading-none">
+        <div className="label !text-[9px]">{label}</div>
+        <div className="mono text-[14px] font-bold mt-1" style={{ color }}>{value}</div>
+      </div>
+      {sub && <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] self-end pb-[1px]">{sub}</div>}
+    </div>
+  );
+}
+
+export function TopBar({ engine, state, handle, baseOpen, towerOpen, onToggleBase, onToggleTower }: Props) {
+  const e = state.economy;
+  const hpPct = (state.baseHp / state.maxBaseHp) * 100;
+  const hpColor = hpPct > 50 ? 'var(--emerald)' : hpPct > 25 ? 'var(--amber)' : 'var(--danger)';
+  return (
+    <div className="absolute top-0 inset-x-0 p-2 flex flex-wrap gap-2 items-stretch pointer-events-none z-20">
+      <div className="panel pointer-events-auto flex items-center gap-2.5 px-2.5 py-2">
+        <Hexagon size={20} className="text-[var(--cyan)] shrink-0" />
+        <div className="leading-none">
+          <div className="text-[12px] font-bold tracking-[.1em]">GENESIS<span className="text-[var(--cyan)]">/</span>DEFENSE</div>
+          <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">SEED #{state.seed}</div>
+        </div>
+        <div className="border-l border-[var(--line)] pl-2.5 leading-none">
+          <div className="label !text-[9px]">Wave</div>
+          <div className="mono text-[18px] font-bold text-[var(--cyan)]" data-testid="text-wave">{String(state.wave).padStart(2, '0')}</div>
+        </div>
+        <div className="border-l border-[var(--line)] pl-2.5 w-[92px]">
+          <div className="flex justify-between items-center"><span className="label !text-[9px] flex gap-1 items-center"><Shield size={10} />Base</span><span className="mono text-[11px] font-bold" style={{ color: hpColor }} data-testid="text-base-hp">{state.baseHp}/{state.maxBaseHp}</span></div>
+          <div className="bar mt-1"><i style={{ width: `${hpPct}%`, background: hpColor }} /></div>
+        </div>
+      </div>
+
+      <div className="panel pointer-events-auto flex items-center justify-between py-2 flex-1 min-w-0 overflow-x-auto">
+        <Res id="energy" icon={<Zap size={15} />} label="Energy" value={fmt(e.energy)} color="var(--cyan)" />
+        <Res id="hash" icon={<Cpu size={15} />} label="Hash" value={fmt(e.hash)} color="var(--amber)" sub={`build ${engine.getNextTowerCost()}`} />
+        <Res id="coin" icon={<Coins size={15} />} label="Coin" value={fmt(e.coin, 2)} color="var(--emerald)" sub={`$${fmt(e.coinPrice, 2)}`} />
+        <Res id="fiat" icon={<DollarSign size={15} />} label="Fiat" value={`$${fmt(e.fiat, 2)}`} color="var(--fiat)" />
+      </div>
+
+      <div className="panel pointer-events-auto flex items-center gap-1 px-2 py-2">
+        {([1, 2, 3] as const).map((s) => (
+          <button key={s} className={`btn btn-sm mono ${state.gameSpeed === s ? 'btn-on' : ''}`} onClick={() => engine.setGameSpeed(s)} data-testid={`button-speed-${s}`}>{s}x</button>
+        ))}
+        <button className={`btn btn-sm ${state.paused ? 'btn-amber' : ''}`} onClick={() => engine.togglePause()} data-testid="button-pause" title={state.paused ? 'Resume' : 'Pause'}>
+          {state.paused ? <Play size={13} /> : <Pause size={13} />}{state.paused ? 'RESUME' : ''}
+        </button>
+        <span className="w-px h-5 bg-[var(--line)] mx-1" />
+        <button className="btn btn-sm" onClick={() => handle?.zoomIn()} data-testid="button-zoom-in" title="Zoom in"><ZoomIn size={13} /></button>
+        <button className="btn btn-sm" onClick={() => handle?.zoomOut()} data-testid="button-zoom-out" title="Zoom out"><ZoomOut size={13} /></button>
+        <button className="btn btn-sm" onClick={() => handle?.resetCamera()} data-testid="button-reset-camera" title="Reset camera"><RotateCcw size={13} /></button>
+        <span className="w-px h-5 bg-[var(--line)] mx-1" />
+        <button className={`btn btn-sm ${towerOpen ? 'btn-on' : ''}`} onClick={onToggleTower} data-testid="button-toggle-towers"><Crosshair size={13} />SQUADS</button>
+        <button className={`btn ${baseOpen ? 'btn-on' : 'btn-amber'}`} onClick={onToggleBase} data-testid="button-toggle-base"><Home size={14} />BASE</button>
+      </div>
+    </div>
+  );
+}
+
+export function WavePanel({ engine, state }: { engine: GameEngine; state: GameState }) {
+  const e = state.economy;
+  const found = e.lastWaveBlocksFound;
+  const pool = Math.max(1, e.lastWaveBlocksPool);
+  const pct = (found / pool) * 100;
+  const between = state.phase === 'between_waves';
+  return (
+    <div className="panel pointer-events-auto w-[300px] p-3 rise" data-testid="panel-wave">
+      <div className="flex items-center justify-between">
+        <span className="label">Mining Pool / Last Wave</span>
+        <span className={`mono text-[10px] px-1.5 py-[2px] border ${e.frontierIntelUnlocked ? 'text-[var(--emerald)] border-[var(--emerald)]' : 'text-[hsl(var(--muted-foreground))] border-[var(--line)]'}`} data-testid="status-intel">
+          {e.frontierIntelUnlocked ? '>50% INTEL ON' : 'INTEL LOCKED'}
+        </span>
+      </div>
+      <div className="mono text-[13px] mt-2" data-testid="text-blocks">Found <b className="text-[var(--emerald)]">{found}</b> of {e.lastWaveBlocksPool} blocks</div>
+      <div className="relative bar !h-2 mt-1.5">
+        <i style={{ width: `${pct}%`, background: 'var(--emerald)' }} />
+        <span className="absolute top-0 bottom-0 left-1/2 w-px bg-[var(--amber)]" />
+      </div>
+      <div className="flex justify-between mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1"><span>{fmt(pct, 1)}% share</span><span className="text-[var(--amber)]">50% threshold</span></div>
+
+      {state.phase === 'wave_active' && (
+        <div className="mt-3 flex items-center gap-2 text-[12px]"><span className="w-2 h-2 bg-[var(--danger)] blink" />Wave {state.wave} live — <span className="mono">{state.enemies.length} hostiles, {state.spawnQueue.length} queued</span></div>
+      )}
+      {between && (
+        <div className="mt-3">
+          <div className="text-[12px] text-[hsl(var(--muted-foreground))]">Click a <b className="text-[var(--cyan)]">?</b> frontier hex on the map, or deploy here:</div>
+          <div className="mt-2 grid gap-1.5">
+            {state.frontier.map((f, i) => {
+              const t = f.previewTile;
+              return (
+                <button key={f.id} className="btn !h-auto py-1.5 !justify-between text-left" onClick={() => engine.revealFrontierTile(f.id)} data-testid={`button-frontier-${f.id}`}>
+                  <span className="flex items-center gap-2"><span className="mono text-[var(--cyan)]">S{i + 1}</span>
+                    {e.frontierIntelUnlocked ? <span className="text-[11px] font-normal">{t.modifier?.label ?? 'Standard'}</span> : <span className="text-[11px] font-normal text-[hsl(var(--muted-foreground))]">Unknown sector</span>}
+                  </span>
+                  {e.frontierIntelUnlocked
+                    ? <span className="mono text-[10px] text-[var(--amber)]">{t.entrances.length}E · L{t.pathLength} · x{fmt(t.rewardMultiplier, 2)}</span>
+                    : <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">? ? ?</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function DebugBar({ engine, onOpenSave }: { engine: GameEngine; onOpenSave: () => void }) {
+  return (
+    <div className="panel pointer-events-auto flex items-center gap-1 p-1.5">
+      <Bug size={13} className="text-[hsl(var(--muted-foreground))] mx-1" />
+      <button className="btn btn-sm" onClick={() => engine.debugSimulateMajorityBlocks()} data-testid="button-debug-majority"><Battery size={12} />&gt;50% Blocks</button>
+      <button className="btn btn-sm" onClick={() => engine.debugOpenBanner()} data-testid="button-debug-banner"><Gift size={12} />Banner</button>
+      <button className="btn btn-sm" onClick={() => engine.debugGrantResources()} data-testid="button-debug-resources"><Wallet size={12} />+Resources</button>
+      <button className="btn btn-sm" onClick={onOpenSave} data-testid="button-debug-save"><Save size={12} />Save / Load</button>
+    </div>
+  );
+}

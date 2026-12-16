@@ -1,0 +1,78 @@
+import { useEffect, useRef, useState } from 'react';
+import { getGameEngine, mountPhaserGame, type MountedGameHandle } from '@/scenes/gameInstance';
+import { TopBar, WavePanel, DebugBar } from '@/scenes/HudOverlay';
+import { TowerPanel } from '@/scenes/TowerPanel';
+import { BannerModal } from '@/scenes/BannerModal';
+import { BaseOverlay } from '@/scenes/BaseOverlay';
+import { GameOverModal } from '@/scenes/GameOverModal';
+import { DebugSaveModal } from '@/scenes/DebugSaveModal';
+
+type Tone = 'info' | 'success' | 'warn' | 'danger';
+interface Toast { id: number; message: string; tone: Tone }
+const TONE: Record<Tone, string> = { info: 'var(--cyan)', success: 'var(--emerald)', warn: 'var(--amber)', danger: 'var(--danger)' };
+
+function App() {
+  const engine = getGameEngine();
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [handle, setHandle] = useState<MountedGameHandle | null>(null);
+  const [, setTick] = useState(0);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [baseOpen, setBaseOpen] = useState(false);
+  const [towerOpen, setTowerOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const toastSeq = useRef(0);
+
+  useEffect(() => {
+    document.documentElement.classList.add('dark');
+    if (!hostRef.current) return;
+    const h = mountPhaserGame(hostRef.current, engine);
+    setHandle(h);
+    let raf = 0;
+    const offState = engine.events.on('stateChanged', () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; setTick((t) => t + 1); });
+    });
+    const offToast = engine.events.on('toast', (p) => {
+      const id = ++toastSeq.current;
+      setToasts((ts) => [...ts.slice(-3), { id, message: p.message, tone: p.tone ?? 'info' }]);
+      setTimeout(() => setToasts((ts) => ts.filter((t) => t.id !== id)), 3200);
+    });
+    // light polling keeps live numbers (enemy counts) fresh during waves
+    const iv = setInterval(() => setTick((t) => t + 1), 250);
+    return () => { offState(); offToast(); clearInterval(iv); cancelAnimationFrame(raf); h.destroy(); setHandle(null); };
+  }, [engine]);
+
+  const state = engine.state;
+  const showTower = towerOpen || !!state.selectedTowerId;
+
+  return (
+    <div className="fixed inset-0 overflow-hidden bg-[#070b14] text-[hsl(var(--foreground))]">
+      <div ref={hostRef} className="fixed inset-0" data-testid="canvas-phaser" />
+      <div className="scan" />
+      <div className="fixed inset-0 pointer-events-none z-10">
+        <TopBar engine={engine} state={state} handle={handle} baseOpen={baseOpen} towerOpen={showTower}
+          onToggleBase={() => setBaseOpen((v) => !v)}
+          onToggleTower={() => { if (showTower) { setTowerOpen(false); engine.selectTower(null); } else setTowerOpen(true); }}
+          onOpenSave={() => setSaveOpen(true)} />
+        <div className="absolute left-2 top-[76px] flex flex-col gap-2 max-sm:top-[150px]">
+          <WavePanel engine={engine} state={state} />
+          {showTower && <TowerPanel engine={engine} state={state} onClose={() => { setTowerOpen(false); engine.selectTower(null); }} />}
+        </div>
+        {baseOpen && <BaseOverlay engine={engine} state={state} onClose={() => setBaseOpen(false)} />}
+        <div className="absolute left-2 bottom-2"><DebugBar engine={engine} onOpenSave={() => setSaveOpen(true)} /></div>
+        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 w-[min(420px,90vw)] max-sm:bottom-14">
+          {toasts.map((t) => (
+            <div key={t.id} className="panel rise w-full px-3 py-2 text-[12px] flex gap-2 items-center" style={{ borderLeft: `3px solid ${TONE[t.tone]}` }} data-testid="toast">
+              <span className="mono text-[10px] uppercase" style={{ color: TONE[t.tone] }}>{t.tone}</span>{t.message}
+            </div>
+          ))}
+        </div>
+        <BannerModal engine={engine} state={state} />
+        <GameOverModal engine={engine} state={state} />
+        {saveOpen && <DebugSaveModal engine={engine} onClose={() => setSaveOpen(false)} />}
+      </div>
+    </div>
+  );
+}
+
+export default App;

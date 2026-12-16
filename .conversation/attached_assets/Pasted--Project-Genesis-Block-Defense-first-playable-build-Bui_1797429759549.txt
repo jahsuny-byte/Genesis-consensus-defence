@@ -1,0 +1,106 @@
+# Project: Genesis Block Defense (first playable build)
+
+Build a browser-based roguelike tower defense game using Phaser 3, TypeScript and Vite. Set up the project from scratch with `npm create vite` (vanilla-ts), add `phaser`, and make `npm run dev` work in Replit. Use strict TypeScript. Keep all game content (towers, upgrades, enemies, wave scaling) in data files (`/src/data/*.ts`), not hardcoded in logic, so it can be tuned easily. Use a seeded RNG (`/src/core/rng.ts`) for everything random, so runs are reproducible. Use simple placeholder graphics (Phaser Graphics shapes and text), no external assets.
+
+## Premise
+The player is a crypto miner defending the "genesis block" at the base. Enemies walk across hex tiles toward the base. The player builds towers on hex tiles outside the base and hosts economy buildings in the base. This build covers the core loop only.
+
+## Map and Tiles
+- Pointy-top hex grid using axial coordinates (q, r).
+- Each tile is a hexagonal cluster with 5 cells per side (radius 4), which is 61 cells.
+- Tiles tessellate on a super-lattice. The six neighbor offsets for tile centers are, in axial coordinates: (5,4), (-4,9), (-9,5), (-5,-4), (4,-9), (9,-5). Write a unit test that verifies these tile up with no overlap or gaps.
+- The game starts with the base at the origin and 2 revealed tiles in a row leading away from it.
+- Each tile has: a set of entrances (on its outer edge cells), at least one exit (the edge where it connects to the previous tile, toward the base), a generated path from each entrance to the exit, and a path length value.
+- Entrance count is set by wave number and modifiers (for example 1 early, up to 3 or 4 later). Any entrance can become an exit when a new tile attaches to it later.
+- Path generation: a winding path across the tile, with a target length that scales with wave number (placeholder: about 14 cells at wave 1, growing toward about 38). Longer paths are worth more (apply a reward multiplier based on path length).
+- Cells not on the path are buildable for towers.
+- Enemies that leak out of a tile's exit continue onto the previous tile and keep walking toward the base, so towers on earlier tiles stay useful. Enemies that reach the base reduce its HP (the genesis block integrity). At 0 HP the run ends.
+
+## Revealing Tiles
+- The three revealed-frontier positions are the tiles outward of the furthest tile, on its non-base edges.
+- Normal case: the player sees only the positions (shown as "?" tiles). Picking one reveals its entrance count, path length and modifiers, then the wave starts immediately.
+- If the player found more than 50% of the previous wave's blocks (see Mining), they see each frontier tile's stats before choosing.
+- A relic hook should exist for improving the quality of these choices (a stub is fine in this build).
+
+## Waves and Combat
+- A wave starts when a tile is revealed. Enemies spawn from every entrance on that tile over time, following the tile's path.
+- Enemy stats: HP multiplier, move speed, armor, evasion, bounty (coin), count, flags (flying, climbing, heals, splits, duplicates), plus special behaviors. Wave scaling multiplies the baseline HP and count.
+- Armor subtracts a flat amount from each hit, with a floor of 20% of the hit. DoT ticks ignore half of armor.
+- Evasion is the chance for an attack to miss. Accuracy reduces it.
+- Flying enemies ignore the path and move in a straight line to the exit. Climbing enemies can cut corners across non-path cells adjacent to the path.
+- Implement these enemy types from data (HP is a multiplier on wave baseline, speed is relative to 1.0):
+  - Drone: 1x HP, speed 1.0, armor 0, evasion 0%, count 10.
+  - Courier: 0.5x, 1.6, armor 0, evasion 20%, count 12.
+  - Wash Trader: 0.6x, 1.4, armor 0, evasion 50%, count 5.
+  - Rug Puller: 0.8x, 1.0, armor 1, evasion 10%, count 6. At 50% HP it vanishes and reappears further down the path.
+  - Bridge Hopper: 1x, 1.1, armor 1, count 6. Climbing.
+  - Exploit Bot: 0.7x, 1.3, armor 0, count 6. Flying.
+  - Hard Fork: 1.5x, 0.9, armor 2, count 4. Splits into two 50% HP copies on death.
+  - Double-Spender: 1.2x, 1.0, armor 1, count 5. Spawns a half-HP clone at 25% of its path.
+  - Market Maker: 1.5x, 0.9, armor 1, count 2. Heals nearby enemies 5% max HP per second.
+  - Regulator: 3x, 0.6, armor 8, count 3. Towers within 2 hexes lose 20% attack speed.
+  - Leech: 2x, 1.0, armor 2, count 4. Steals coin if it leaks.
+  - Whale: 6x, 0.4, armor 12, count 1 to 2.
+  - 51% Attacker (boss): 15x, 0.5, armor 10, count 1. Spawns Drones periodically.
+- Mix enemy types by wave number, with early waves using only Drones and Couriers.
+
+## Base Tower and Upgrades
+- One base tower type: single-shot, single-target, with range, damage, attack speed. Placing towers costs hash (resource below).
+- Each tower has upgrade paths. Only 2 paths are offered at a time: one attack modifier and one stat. A relic can raise this to 3 choices (stub the relic), and the player can reroll offers using a reroll currency (stub, start with 1 reroll per run).
+- Each path has levels and ends in an ultimate at max level.
+- Costs inflate: every upgrade or tower bought raises the price of that type, so the player can't spam one choice.
+- Offers come from "banner events" every few waves. Banners have rarities (common, rare, epic, legendary), which control the strength of what is offered. Banners are for tower upgrades only.
+- Tower rules: the player can group towers manually and by smart groups (all towers of a type). Rules per group can be edited at any time, including mid-wave: targeting priority (first, strongest, weakest, fastest, most armored) and an energy budget for special skills.
+
+Implement these attack modifiers (level 1 behavior plus scaling hooks and an ultimate):
+- Chain: bounces once to the furthest target within tower range measured from the enemy hit, with 75% damage per bounce. Draw lightning lines for each bounce. Ultimate: forked lightning.
+- Penetration: 50% of damage pierces in a straight line to the first target within 50% of range from the last hit, with 50% range decay per hit. Ultimate: first enemy hit is slowed 50%, and the slow decays per hit.
+- Splash: explosion radius of 1 hex, 50% damage to others. Two upgrade axes: radius and density (density flattens the damage falloff from center to edge). Ultimate: enemies killed by splash explode for a smaller splash.
+- Aura: the tower pulses instead of firing, slowing all enemies in range by 20% and dealing small tick damage. Slows do not stack. Only the strongest applies, with a global 80% cap. Ultimate: periodic near-freeze.
+- Damage over time: hits apply 20% of hit damage per second for 3s. Refreshes, no stacking. Ultimate: spreads to nearby enemies on death.
+- Armor reduction: each hit strips flat armor for 4s, stacking with a cap. Ultimate: at max stacks armor is zero and the target takes 25% more damage.
+- Stacking damage: +5% per consecutive hit on the same target, resetting on target switch. Ultimate: burst at max stacks.
+- Long range: more range, with bonus damage scaling by distance to target. Ultimate: tile-wide range and priority on highest HP.
+
+Stat modifiers: damage (+15% per level), attack speed (+10%), range (+8%), accuracy (reduces enemy evasion), crit (+chance and damage), energy efficiency (skill cost reduction), bounty (+coin per kill). Each has an ultimate.
+
+For this first build, implement the full data structure for all modifiers, but fully implement Chain, Penetration, Splash, Aura, DoT and Armor reduction. Stub the rest.
+
+## Economy (minimal)
+Resources: energy, hash, coin, fiat.
+- Base buildings (screen separate from the combat view, or a side panel):
+  - Power Plant: one building, upgradable into source types (solar, wind, hydro, gas, coal, nuclear). Each source has production, efficiency, cost (fiat per wave) and pollution (stub: just track pollution).
+  - Energy Storage: battery capacity and discharge upgrades, plus a control for how much energy can be used per wave.
+  - Mining Rig: upgrades increase hash output. Idle hash can be sold as compute for fiat. Hardware tiers (CPU, GPU, FPGA, ASIC).
+- Flow: energy is allocated to hash. Hash is spent on tower placement and also determines how many blocks you find. Each wave has a finite pool of blocks that rises with wave number. Your hash relative to a difficulty value sets your share. Each block found pays the block reward in coin. Rival miners get the rest.
+- Reaching more than 50% of blocks is hard by design. In normal play it should be rare in the early game.
+- Coin: selling coin gives fiat at the current price, with no cap. Selling drops the price by an amount tied to sale size, and it recovers gradually. Holding coin raises the price a little each wave (conviction), and selling cuts the bonus proportionally. Fiat pays energy bills each wave and buys buildings.
+- Every N waves, difficulty rises. A halving schedule cuts the block reward on a fixed wave schedule.
+- Stub: FUD, foresight buildings, market events, relics. Keep hooks (empty interfaces) so they can be added later.
+
+## UI
+- Main view: hex map with pan and zoom, the base, towers and enemies. Show wave number, base HP, and resource bars (energy, hash, coin, fiat).
+- Wave panel: blocks found this wave versus pool, with a simple "you found 7 of 12" bar.
+- Tower panel: selected tower or group, its upgrades and rules, editable during waves.
+- Banner event and upgrade offers: a modal with 2 choices, a reroll button and rarity colors.
+- Base screen: Power Plant, Storage and Mining Rig panels with upgrade buttons and metrics.
+- Game over screen with a simple run summary.
+
+## Code Structure
+- /src/core: rng, hex math (axial coords, neighbors, distance, rotation), game state, event bus.
+- /src/data: enemies, towers, modifiers, waves, economy tuning, banners.
+- /src/systems: pathing, combat, targeting, economy, spawning, tile generation.
+- /src/scenes: Boot, Map, Base, UI overlays.
+- Add unit tests (Vitest) for hex math, tile tessellation, path generation (valid, connects entrance to exit, hits the target length), damage and armor math, and the block-share calculation.
+
+## Acceptance Criteria
+1. `npm run dev` runs in Replit and shows the base and two starting tiles.
+2. The player can place a tower, reveal one of three frontier tiles, and watch enemies walk the generated path.
+3. Chain, Penetration, Splash and Aura visibly work and look satisfying (bounce lines, pierce lines, blast circles, aura rings).
+4. Enemies of at least five of the listed types appear across the first 10 waves, with armor and evasion affecting outcomes.
+5. Upgrade offers show 2 choices with rerolls, and prices inflate.
+6. Selling coin changes the price, and holding raises it.
+7. Hitting over 50% of blocks changes the frontier-tile display, and this is testable with a debug button.
+8. Game state is serializable to JSON for save and load (debug button is fine).
+
+Keep the code clean and commented only where logic is non-obvious. Prioritize getting the core combat loop working before economy polish.

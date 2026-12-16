@@ -1,0 +1,53 @@
+export type TargetingPriority =
+  | 'first'
+  | 'strongest'
+  | 'weakest'
+  | 'fastest'
+  | 'most_armored';
+
+export const TARGETING_PRIORITIES: readonly {
+  id: TargetingPriority;
+  label: string;
+}[] = [
+  { id: 'first', label: 'First (Closest to Base)' },
+  { id: 'strongest', label: 'Strongest (Highest HP)' },
+  { id: 'weakest', label: 'Weakest (Lowest HP)' },
+  { id: 'fastest', label: 'Fastest' },
+  { id: 'most_armored', label: 'Most Armored' },
+];
+
+export interface BaseTowerConfig {
+  name: string;
+  baseDamage: number;
+  baseAttackSpeed: number; // shots per second
+  baseRangeHex: number; // in hex cells
+  baseAccuracy: number; // subtracts from enemy evasion
+  baseCritChance: number;
+  baseCritMultiplier: number;
+  baseHashCost: number;
+  /** Every tower bought multiplies the next tower's cost by (1 + inflationRate). */
+  costInflationRate: number;
+  defaultEnergyBudget: number;
+  skillEnergyCost: number;
+}
+
+export const BASE_TOWER_CONFIG: BaseTowerConfig = {
+  name: 'Hash Turret',
+  baseDamage: 18,
+  baseAttackSpeed: 1.15,
+  baseRangeHex: 3.2,
+  baseAccuracy: 0.05,
+  baseCritChance: 0.05,
+  baseCritMultiplier: 1.5,
+  baseHashCost: 35,
+  costInflationRate: 0.22,
+  defaultEnergyBudget: 10,
+  skillEnergyCost: 2,
+};
+
+export function getNextTowerCost(towersPurchased: number): number {
+  return Math.round(
+    BASE_TOWER_CONFIG.baseHashCost *
+      Math.pow(1 + BASE_TOWER_CONFIG.costInflationRate, towersPurchased),
+  );
+}
