@@ -440,6 +440,14 @@ export class MapScene extends Phaser.Scene {
         this.dynamicGraphics.lineStyle(1.5, 0xffffff, 0.7);
         this.dynamicGraphics.strokeCircle(tower.x, tower.y, 8);
       }
+
+      // Golden level-up pip if tower gained enough EXP to level up
+      if (tower.pendingLevelUps > 0) {
+        this.dynamicGraphics.lineStyle(2, 0xfbbf24, 0.95);
+        this.dynamicGraphics.strokeCircle(tower.x, tower.y, 14);
+        this.dynamicGraphics.fillStyle(0xfbbf24, 1);
+        this.dynamicGraphics.fillCircle(tower.x + 9, tower.y - 9, 3.5);
+      }
     }
 
     // 3. Draw enemies

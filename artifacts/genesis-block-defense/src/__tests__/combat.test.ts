@@ -7,6 +7,10 @@ import {
 } from '@/systems/combat';
 import { SeededRng } from '@/core/rng';
 import { GLOBAL_MAX_SLOW } from '@/data/modifiers';
+import { GameEngine } from '@/core/state';
+import { getTileCells, hexKey } from '@/core/hex';
+import { ENEMY_DEFINITIONS } from '@/data/enemies';
+import { createEnemyInstance } from '@/systems/spawning';
 
 describe('combat damage, armor, evasion, and slow math', () => {
   it('subtracts flat armor with a 20% damage floor', () => {
@@ -77,5 +81,88 @@ describe('combat damage, armor, evasion, and slow math', () => {
       if (rollHit(0.9, 0, true, rng)) trueSightHits++;
     }
     expect(trueSightHits).toBe(100);
+  });
+
+  it('locks each tower to a single attack modifier and only offers higher levels of it', () => {
+    const engine = new GameEngine(555);
+    engine.state.economy.hash = 5000;
+    engine.state.rerollsRemaining = 5;
+
+    const tile1 = engine.state.tiles[1];
+    const pathSet = new Set(tile1.pathCellKeys);
+    const buildCell = getTileCells(tile1.center).find((c) => !pathSet.has(hexKey(c)))!;
+    const tower = engine.placeTower(buildCell)!;
+    expect(tower).not.toBeNull();
+
+    // First banner: pick an attack modifier
+    const banner1 = engine.openBannerForTower(tower.id, 'common')!;
+    const firstAtk = banner1.options.find((o) => o.kind === 'attack')!;
+    expect(firstAtk).toBeDefined();
+    expect(engine.selectBannerOption(firstAtk.id)).toBe(true);
+    const chosenMod = firstAtk.modifierId;
+
+    // Subsequent banners and rerolls must ONLY offer that same attack modifier
+    for (let i = 0; i < 4; i++) {
+      const b = engine.openBannerForTower(tower.id, 'common')!;
+      const atkOptions = b.options.filter((o) => o.kind === 'attack');
+      for (const opt of atkOptions) {
+        expect(opt.modifierId).toBe(chosenMod);
+      }
+      engine.rerollActiveBanner();
+      const rerolledAtk = engine.state.activeBanner!.options.filter((o) => o.kind === 'attack');
+      for (const opt of rerolledAtk) {
+        expect(opt.modifierId).toBe(chosenMod);
+      }
+      engine.dismissBanner();
+    }
+  });
+
+  it('grants enemy EXP to every tower within range on death and levels up towers', () => {
+    const engine = new GameEngine(777);
+    engine.state.economy.hash = 5000;
+
+    // Place one tower on tile-1 and one far away on tile-2
+    const tile1 = engine.state.tiles[1];
+    const tile2 = engine.state.tiles[2];
+    const build1 = getTileCells(tile1.center).find((c) => !tile1.pathCellKeys.includes(hexKey(c)))!;
+    const build2 = getTileCells(tile2.center).find((c) => !tile2.pathCellKeys.includes(hexKey(c)))!;
+
+    const nearTower = engine.placeTower(build1)!;
+    const farTower = engine.placeTower(build2)!;
+    expect(nearTower.level).toBe(1);
+    expect(nearTower.exp).toBe(0);
+
+    // Spawn a high-EXP Whale right next to nearTower and kill it via DoT tick
+    const whale = createEnemyInstance(
+      'test-whale',
+      'whale',
+      1,
+      [
+        { x: nearTower.x + 10, y: nearTower.y },
+        { x: nearTower.x + 100, y: nearTower.y },
+      ],
+      1,
+      false,
+    );
+    whale.hp = 1;
+    whale.dot = {
+      damagePerSec: 1000,
+      remainingSec: 2,
+      spreadOnDeath: false,
+      spreadRadiusPx: 0,
+      sourceTowerId: nearTower.id,
+    };
+
+    engine.state.phase = 'wave_active';
+    engine.state.enemies.push(whale);
+    engine.step(0.05);
+
+    const expectedExp = ENEMY_DEFINITIONS.whale.expReward; // 85 > 50 (baseExpToLevel)
+    expect(nearTower.level).toBe(2);
+    expect(nearTower.pendingLevelUps).toBe(1);
+    expect(nearTower.exp).toBe(expectedExp - 50);
+    // Far tower is outside range so it gains 0 EXP
+    expect(farTower.exp).toBe(0);
+    expect(farTower.level).toBe(1);
   });
 });

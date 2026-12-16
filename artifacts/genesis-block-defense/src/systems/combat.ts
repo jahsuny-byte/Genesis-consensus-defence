@@ -40,6 +40,7 @@ export interface CombatEnemy {
   armor: number;
   evasion: number;
   bounty: number;
+  expReward: number;
   leakDamage: number;
   path: Point2D[];
   waypointIdx: number;
@@ -83,6 +84,10 @@ export interface CombatTower {
   groupId: string;
   kills: number;
   totalDamage: number;
+  exp: number;
+  level: number;
+  expToNextLevel: number;
+  pendingLevelUps: number;
 }
 
 /**

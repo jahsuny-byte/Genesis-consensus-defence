@@ -24,6 +24,7 @@ import {
 } from '@/data/banners';
 import {
   BASE_TOWER_CONFIG,
+  getExpForNextLevel,
   getNextTowerCost,
   type TargetingPriority,
 } from '@/data/towers';
@@ -250,6 +251,12 @@ export class GameEngine {
 
   public loadFromJSON(json: string): void {
     const loaded = deserializeGameState(json);
+    for (const t of loaded.towers) {
+      if (typeof t.exp !== 'number') t.exp = 0;
+      if (typeof t.level !== 'number') t.level = 1;
+      if (typeof t.expToNextLevel !== 'number') t.expToNextLevel = getExpForNextLevel(t.level);
+      if (typeof t.pendingLevelUps !== 'number') t.pendingLevelUps = 0;
+    }
     this.state = loaded;
     this.rng = SeededRng.fromState(loaded.rng);
     this.rebuildTileMap();
@@ -330,6 +337,10 @@ export class GameEngine {
       groupId: 'smart-base',
       kills: 0,
       totalDamage: 0,
+      exp: 0,
+      level: 1,
+      expToNextLevel: getExpForNextLevel(1),
+      pendingLevelUps: 0,
     };
 
     this.state.towers.push(tower);
@@ -535,6 +546,14 @@ export class GameEngine {
       (this.state.summary.totalCoinEarned + coinReward).toFixed(3),
     );
 
+    // Award EXP to every tower whose range covers the dying enemy's position
+    for (const tower of this.state.towers) {
+      const tStats = computeTowerStats(tower, false);
+      if (distancePx(tower, enemy) <= tStats.rangePx) {
+        this.grantTowerExp(tower, enemy.expReward);
+      }
+    }
+
     // DoT ultimate: spread burn to nearby enemies on death
     if (enemy.dot && enemy.dot.spreadOnDeath) {
       for (const other of this.state.enemies) {
@@ -621,6 +640,49 @@ export class GameEngine {
 
   // ==================== BANNERS & UPGRADES ====================
 
+  public getTowerAttackModifier(tower: CombatTower): AttackModifierId | null {
+    for (const [id, lvl] of Object.entries(tower.attackModifiers)) {
+      if ((lvl ?? 0) > 0) {
+        return id as AttackModifierId;
+      }
+    }
+    return null;
+  }
+
+  public grantTowerExp(tower: CombatTower, amount: number): void {
+    if (amount <= 0) return;
+    tower.exp += amount;
+    let leveled = false;
+    while (tower.exp >= tower.expToNextLevel) {
+      tower.exp -= tower.expToNextLevel;
+      tower.level += 1;
+      tower.pendingLevelUps += 1;
+      tower.expToNextLevel = getExpForNextLevel(tower.level);
+      leveled = true;
+    }
+    if (leveled) {
+      this.events.emit('vfx', {
+        kind: 'floatingText',
+        pos: { x: tower.x, y: tower.y - 18 },
+        text: `LVL ${tower.level}!`,
+        color: '#fbbf24',
+        ttl: 0.9,
+        maxTtl: 0.9,
+      });
+      this.events.emit('toast', {
+        message: `${tower.id} reached Level ${tower.level}! Upgrade ready.`,
+        tone: 'success',
+      });
+    }
+  }
+
+  public openLevelUpBanner(towerId: string): ActiveBanner | null {
+    const tower = this.state.towers.find((t) => t.id === towerId);
+    if (!tower || tower.pendingLevelUps <= 0) return null;
+    tower.pendingLevelUps -= 1;
+    return this.openBannerForTower(tower.id);
+  }
+
   public openBannerForTower(towerId: string, forcedRarity?: BannerRarity): ActiveBanner | null {
     const tower = this.state.towers.find((t) => t.id === towerId);
     if (!tower) return null;
@@ -640,10 +702,17 @@ export class GameEngine {
     const rarityDef = BANNER_RARITIES[rarity];
     const options: BannerOfferOption[] = [];
 
-    // Option 1: Attack modifier (from implemented attack modifiers not yet maxed)
-    const eligibleAttacks = IMPLEMENTED_ATTACK_MODIFIER_IDS.filter(
-      (id) => (tower.attackModifiers[id] ?? 0) < ATTACK_MODIFIERS[id].maxLevel,
-    );
+    // Option 1: Attack modifier — each tower can only have 1 attack modifier.
+    // Once chosen, the level-up option is strictly the next level of that same modifier.
+    const lockedAttackMod = this.getTowerAttackModifier(tower);
+    const eligibleAttacks: AttackModifierId[] = lockedAttackMod
+      ? (tower.attackModifiers[lockedAttackMod] ?? 0) < ATTACK_MODIFIERS[lockedAttackMod].maxLevel
+        ? [lockedAttackMod]
+        : []
+      : IMPLEMENTED_ATTACK_MODIFIER_IDS.filter(
+          (id) => (tower.attackModifiers[id] ?? 0) < ATTACK_MODIFIERS[id].maxLevel,
+        );
+
     if (eligibleAttacks.length > 0) {
       const modId = this.rng.pick(eligibleAttacks);
       const def = ATTACK_MODIFIERS[modId];
@@ -697,27 +766,52 @@ export class GameEngine {
     }
 
     // Relic stub: if extraBannerChoices > 0, offer a 3rd option
-    if (this.state.economy.relics.extraBannerChoices > 0 && eligibleAttacks.length > 1) {
+    // Respect single-attack-modifier rule: only offer a second attack choice if tower has none yet;
+    // otherwise offer an extra stat modifier.
+    if (this.state.economy.relics.extraBannerChoices > 0) {
       const used = new Set(options.map((o) => o.modifierId));
-      const extraPool = eligibleAttacks.filter((id) => !used.has(id));
-      if (extraPool.length > 0) {
-        const modId = this.rng.pick(extraPool);
-        const def = ATTACK_MODIFIERS[modId];
-        const currentLvl = tower.attackModifiers[modId] ?? 0;
-        const purchases = this.state.upgradePurchaseCounts[modId] ?? 0;
-        const cost = getInflatedUpgradeCost(def.baseCostHash, purchases, rarityDef.costDiscount);
-        const newLvl = Math.min(def.maxLevel, currentLvl + rarityDef.levelsGranted);
-        options.push({
-          id: `opt-relic-${modId}`,
-          kind: 'attack',
-          modifierId: modId,
-          name: `${def.name} (Lv.${currentLvl} -> ${newLvl})`,
-          description: def.description,
-          costHash: cost,
-          levelsGranted: newLvl - currentLvl,
-          accentHex: def.accentHex,
-          isUltimateUnlock: newLvl >= def.maxLevel && currentLvl < def.maxLevel,
-        });
+      if (!lockedAttackMod && eligibleAttacks.length > 1) {
+        const extraPool = eligibleAttacks.filter((id) => !used.has(id));
+        if (extraPool.length > 0) {
+          const modId = this.rng.pick(extraPool);
+          const def = ATTACK_MODIFIERS[modId];
+          const currentLvl = tower.attackModifiers[modId] ?? 0;
+          const purchases = this.state.upgradePurchaseCounts[modId] ?? 0;
+          const cost = getInflatedUpgradeCost(def.baseCostHash, purchases, rarityDef.costDiscount);
+          const newLvl = Math.min(def.maxLevel, currentLvl + rarityDef.levelsGranted);
+          options.push({
+            id: `opt-relic-${modId}`,
+            kind: 'attack',
+            modifierId: modId,
+            name: `${def.name} (Lv.${currentLvl} -> ${newLvl})`,
+            description: def.description,
+            costHash: cost,
+            levelsGranted: newLvl - currentLvl,
+            accentHex: def.accentHex,
+            isUltimateUnlock: newLvl >= def.maxLevel && currentLvl < def.maxLevel,
+          });
+        }
+      } else {
+        const extraStats = eligibleStats.filter((id) => !used.has(id));
+        if (extraStats.length > 0) {
+          const statId = this.rng.pick(extraStats);
+          const def = STAT_MODIFIERS[statId];
+          const currentLvl = tower.statModifiers[statId] ?? 0;
+          const purchases = this.state.upgradePurchaseCounts[statId] ?? 0;
+          const cost = getInflatedUpgradeCost(def.baseCostHash, purchases, rarityDef.costDiscount);
+          const newLvl = Math.min(def.maxLevel, currentLvl + rarityDef.levelsGranted);
+          options.push({
+            id: `opt-relic-${statId}`,
+            kind: 'stat',
+            modifierId: statId,
+            name: `${def.name} (Lv.${currentLvl} -> ${newLvl})`,
+            description: def.description,
+            costHash: cost,
+            levelsGranted: newLvl - currentLvl,
+            accentHex: def.accentHex,
+            isUltimateUnlock: newLvl >= def.maxLevel && currentLvl < def.maxLevel,
+          });
+        }
       }
     }
 
@@ -771,6 +865,14 @@ export class GameEngine {
 
     if (option.kind === 'attack') {
       const modId = option.modifierId as AttackModifierId;
+      const existingMod = this.getTowerAttackModifier(tower);
+      if (existingMod && existingMod !== modId) {
+        this.events.emit('toast', {
+          message: `Tower already has ${ATTACK_MODIFIERS[existingMod].name} locked`,
+          tone: 'warn',
+        });
+        return false;
+      }
       const maxLvl = ATTACK_MODIFIERS[modId].maxLevel;
       tower.attackModifiers[modId] = Math.min(
         maxLvl,

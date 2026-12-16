@@ -101,6 +101,7 @@ export function createEnemyInstance(
     armor: def.armor,
     evasion: def.evasion,
     bounty: isClone ? def.bounty * 0.4 : def.bounty,
+    expReward: isClone ? Math.max(1, Math.round(def.expReward * 0.4)) : def.expReward,
     leakDamage: isClone ? Math.max(1, Math.floor(def.leakDamage * 0.5)) : def.leakDamage,
     path,
     waypointIdx: 1,

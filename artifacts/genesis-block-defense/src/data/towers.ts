@@ -29,6 +29,8 @@ export interface BaseTowerConfig {
   costInflationRate: number;
   defaultEnergyBudget: number;
   skillEnergyCost: number;
+  baseExpToLevel: number;
+  expGrowthPerLevel: number;
 }
 
 export const BASE_TOWER_CONFIG: BaseTowerConfig = {
@@ -43,7 +45,16 @@ export const BASE_TOWER_CONFIG: BaseTowerConfig = {
   costInflationRate: 0.22,
   defaultEnergyBudget: 10,
   skillEnergyCost: 2,
+  baseExpToLevel: 50,
+  expGrowthPerLevel: 1.45,
 };
+
+export function getExpForNextLevel(level: number): number {
+  return Math.round(
+    BASE_TOWER_CONFIG.baseExpToLevel *
+      Math.pow(BASE_TOWER_CONFIG.expGrowthPerLevel, Math.max(0, level - 1)),
+  );
+}
 
 export function getNextTowerCost(towersPurchased: number): number {
   return Math.round(

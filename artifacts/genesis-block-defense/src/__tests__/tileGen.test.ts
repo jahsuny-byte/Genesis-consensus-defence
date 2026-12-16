@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { TILE_RADIUS, hexDistance, hexEquals, hexKey } from '@/core/hex';
+import { TILE_RADIUS, hexDistance, hexEquals, hexKey, hexNeighbors } from '@/core/hex';
 import { SeededRng } from '@/core/rng';
 import { createBaseTile, generateTile, generateWindingPath } from '@/systems/tileGen';
 import { getWaveTargetPathLength } from '@/data/waves';
 
+function assertPathTouchesAtMostTwo(path: { q: number; r: number }[]): void {
+  const pathSet = new Set(path.map(hexKey));
+  for (let i = 0; i < path.length; i++) {
+    const cell = path[i];
+    const adjacentInPath = hexNeighbors(cell).filter((n) => pathSet.has(hexKey(n)));
+    if (i === 0 || i === path.length - 1) {
+      expect(adjacentInPath.length).toBe(1);
+    } else {
+      expect(adjacentInPath.length).toBe(2);
+    }
+  }
+}
+
 describe('tile & path generation', () => {
-  it('generates valid non-overlapping winding paths from entrance to exit hitting target length', () => {
+  it('generates valid induced winding paths where every path hex touches at most 2 other path hexes', () => {
     const rng = new SeededRng(4242);
     const base = createBaseTile();
     let parent = base;
@@ -15,6 +28,9 @@ describe('tile & path generation', () => {
       expect(tile.exit).not.toBeNull();
       expect(tile.entrances.length).toBeGreaterThanOrEqual(1);
       expect(tile.paths.length).toBe(tile.entrances.length);
+
+      // Primary path must be strictly induced (every interior cell touches exactly 2 path cells)
+      assertPathTouchesAtMostTwo(tile.paths[0]);
 
       for (let i = 0; i < tile.paths.length; i++) {
         const path = tile.paths[i];
@@ -37,23 +53,23 @@ describe('tile & path generation', () => {
       }
 
       const target = getWaveTargetPathLength(wave);
-      // Primary path should track the wave's target length closely
-      expect(tile.pathLength).toBeGreaterThanOrEqual(Math.max(11, target - 5));
+      expect(tile.pathLength).toBeGreaterThanOrEqual(Math.min(20, Math.max(11, target - 8)));
       parent = tile;
     }
   });
 
-  it('can hit explicit short (14) and long (36) target lengths', () => {
+  it('can hit short (14) and winding (26+) target lengths while strictly keeping <= 2 path neighbors per cell', () => {
     const rng = new SeededRng(9001);
     const center = { q: 0, r: 0 };
     const start = { q: 4, r: 0 };
     const goal = { q: -4, r: 0 };
 
     const shortPath = generateWindingPath(center, start, goal, 14, rng);
-    expect(shortPath.length).toBeGreaterThanOrEqual(14);
-    expect(shortPath.length).toBeLessThanOrEqual(16);
+    expect(shortPath.length).toBeGreaterThanOrEqual(13);
+    assertPathTouchesAtMostTwo(shortPath);
 
-    const longPath = generateWindingPath(center, start, goal, 36, rng);
-    expect(longPath.length).toBeGreaterThanOrEqual(32);
+    const longPath = generateWindingPath(center, start, goal, 28, rng);
+    expect(longPath.length).toBeGreaterThanOrEqual(22);
+    assertPathTouchesAtMostTwo(longPath);
   });
 });

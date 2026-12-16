@@ -22,7 +22,14 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
       <button className="absolute top-3 right-3 text-[hsl(var(--muted-foreground))] hover:text-white" onClick={onClose} data-testid="button-close-tower"><X size={15} /></button>
 
       {tower && stats ? (
-        <Section title={`Hash Turret · ${tower.id}`} icon={<Crosshair size={12} />}>
+        <Section title={`Hash Turret · Lv.${tower.level}`} icon={<Crosshair size={12} />}>
+          <div className="mb-2">
+            <div className="flex justify-between items-center mono text-[10px]">
+              <span className="text-[var(--cyan)]">EXP {Math.floor(tower.exp)} / {tower.expToNextLevel}</span>
+              {tower.pendingLevelUps > 0 && <span className="text-[var(--amber)] font-bold">+{tower.pendingLevelUps} LVL READY</span>}
+            </div>
+            <div className="bar mt-1"><i style={{ width: `${Math.min(100, (tower.exp / Math.max(1, tower.expToNextLevel)) * 100)}%`, background: 'var(--cyan)' }} /></div>
+          </div>
           <div className="grid grid-cols-2 gap-x-4">
             <Stat k="DMG" v={fmt(stats.damage, 1)} color="var(--amber)" />
             <Stat k="SPD" v={`${fmt(stats.attackSpeed, 2)}/s`} />
@@ -36,20 +43,26 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
           <div className="flex flex-wrap gap-1 mt-2">
             {Object.entries(tower.attackModifiers).filter(([, l]) => (l ?? 0) > 0).map(([id, l]) => {
               const d = ATTACK_MODIFIERS[id as AttackModifierId];
-              return <span key={id} className="mono text-[10px] px-1.5 py-[2px] border" style={{ color: d.accentHex, borderColor: d.accentHex }}>{d.shortLabel} {l}{(l ?? 0) >= d.maxLevel ? ' ULT' : ''}</span>;
+              return <span key={id} className="mono text-[10px] px-1.5 py-[2px] border" style={{ color: d.accentHex, borderColor: d.accentHex }}>{d.shortLabel} {l}/{d.maxLevel}{(l ?? 0) >= d.maxLevel ? ' ULT' : ''}</span>;
             })}
             {Object.entries(tower.statModifiers).filter(([, l]) => (l ?? 0) > 0).map(([id, l]) => {
               const d = STAT_MODIFIERS[id as StatModifierId];
               return <span key={id} className="mono text-[10px] px-1.5 py-[2px] bg-white/5" style={{ color: d.accentHex }}>{d.shortLabel} {l}</span>;
             })}
-            {Object.keys(tower.attackModifiers).length + Object.keys(tower.statModifiers).length === 0 && <span className="text-[11px] text-[hsl(var(--muted-foreground))]">No modifiers installed yet.</span>}
+            {Object.keys(tower.attackModifiers).length + Object.keys(tower.statModifiers).length === 0 && <span className="text-[11px] text-[hsl(var(--muted-foreground))]">No modifiers installed yet (1 attack slot).</span>}
           </div>
           {(tower.attackModifiers.splash ?? 0) > 0 && tower.splashDensityLevel < 5 && (
             <button className="btn btn-amber w-full mt-2" onClick={() => engine.upgradeSplashDensity(tower.id)} data-testid="button-splash-density">
               <Sparkles size={13} />Upgrade Splash Density {tower.splashDensityLevel}/5 · <span className="mono">{densityCost} H</span>
             </button>
           )}
-          <button className="btn btn-primary w-full mt-2" onClick={() => engine.openBannerForTower(tower.id)} data-testid="button-open-banner"><Gift size={13} />Open Upgrade Banner</button>
+          {tower.pendingLevelUps > 0 ? (
+            <button className="btn btn-amber w-full mt-2" onClick={() => engine.openLevelUpBanner(tower.id)} data-testid="button-level-up-banner">
+              <Sparkles size={13} />Level Up Upgrade ({tower.pendingLevelUps} ready)
+            </button>
+          ) : (
+            <button className="btn btn-primary w-full mt-2" onClick={() => engine.openBannerForTower(tower.id)} data-testid="button-open-banner"><Gift size={13} />Open Upgrade Banner</button>
+          )}
           <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1 text-center">auto banner after wave {nextBanner}</div>
         </Section>
       ) : (

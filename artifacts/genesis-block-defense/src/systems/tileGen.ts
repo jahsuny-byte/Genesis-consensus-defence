@@ -59,8 +59,11 @@ const TILE_MODIFIER_POOL: TileModifier[] = [
 ];
 
 /**
- * Generates a simple non-self-overlapping path inside a radius-4 tile from `start` to `goal`
- * that winds to hit approximately `targetLength`.
+ * Generates a strictly induced (non-self-touching) winding path inside a radius-4 tile
+ * from `start` to `goal` that aims for `targetLength`.
+ *
+ * Induced invariant: every interior path hex touches ONLY its predecessor and successor
+ * (exactly 2 other path hexes); start and goal touch only 1 other path hex.
  */
 export function generateWindingPath(
   center: HexCoord,
@@ -70,8 +73,146 @@ export function generateWindingPath(
   rng: SeededRng,
 ): HexCoord[] {
   const inTile = (h: HexCoord) => hexDistance(h, center) <= TILE_RADIUS;
+  const goalKey = hexKey(goal);
 
-  // 1. BFS shortest path from start to goal
+  // Compute shortest BFS path as a guaranteed induced fallback
+  const shortestPath = findShortestPath(center, start, goal, rng);
+  const desired = Math.max(shortestPath.length, Math.min(34, targetLength));
+
+  let bestPath: HexCoord[] = shortestPath;
+  let bestScore = scorePath(shortestPath.length, desired);
+
+  // Fast reachability check: can `from` still reach `goal` without touching `blocked`?
+  const canReachGoal = (from: HexCoord, blocked: Set<string>): boolean => {
+    const visited = new Set<string>([hexKey(from)]);
+    const queue: HexCoord[] = [from];
+    while (queue.length > 0) {
+      const c = queue.shift()!;
+      if (hexEquals(c, goal)) return true;
+      for (const n of hexNeighbors(c)) {
+        if (!inTile(n)) continue;
+        const nk = hexKey(n);
+        if (visited.has(nk)) continue;
+        if (nk === goalKey) return true;
+        if (blocked.has(nk)) continue;
+        // Must not touch any earlier path cell in `blocked`
+        const touchesBlocked = hexNeighbors(n).some((nn) => blocked.has(hexKey(nn)));
+        if (touchesBlocked) continue;
+        visited.add(nk);
+        queue.push(n);
+      }
+    }
+    return false;
+  };
+
+  // Run randomized backtracking DFS trials
+  const trials = 16;
+  for (let trial = 0; trial < trials; trial++) {
+    const path: HexCoord[] = [start];
+    const inPath = new Set<string>([hexKey(start)]);
+    let steps = 0;
+    const maxSteps = 500;
+    let foundExact = false;
+
+    const dfs = (): void => {
+      if (foundExact || steps >= maxSteps) return;
+      steps++;
+
+      const curr = path[path.length - 1];
+      const currKey = hexKey(curr);
+
+      if (hexEquals(curr, goal)) {
+        const sc = scorePath(path.length, desired);
+        if (sc < bestScore) {
+          bestScore = sc;
+          bestPath = [...path];
+        }
+        if (Math.abs(path.length - desired) <= 1) {
+          foundExact = true;
+        }
+        return;
+      }
+
+      // If already longer than desired + 2, stop winding further
+      if (path.length >= desired + 2) return;
+
+      // Earlier path cells (all except curr) must NOT be touched by `next`
+      const earlier = new Set<string>(inPath);
+      earlier.delete(currKey);
+
+      const candidates = hexNeighbors(curr).filter((n) => {
+        if (!inTile(n)) return false;
+        const nk = hexKey(n);
+        if (inPath.has(nk)) return false;
+        // Induced check: `n` cannot touch any earlier cell in the path
+        for (const nn of hexNeighbors(n)) {
+          if (earlier.has(hexKey(nn))) return false;
+        }
+        return true;
+      });
+
+      if (candidates.length === 0) return;
+
+      // Prune if goal is unreachable through legal cells
+      if (path.length > 2 && !canReachGoal(curr, earlier)) return;
+
+      // Order candidates: wind away from goal early, head toward goal once close to desired length
+      const remainingWanted = desired - path.length;
+      const shuffled = rng.shuffle(candidates);
+      shuffled.sort((a, b) => {
+        const da = hexDistance(a, goal);
+        const db = hexDistance(b, goal);
+        if (remainingWanted > da + 3) {
+          // Prefer stepping slightly away or sideways to build length
+          return db - da;
+        }
+        return da - db;
+      });
+
+      for (const next of shuffled) {
+        const nk = hexKey(next);
+        // Don't step onto goal prematurely if we still want a much longer path and have alternatives
+        if (nk === goalKey && path.length + 1 < desired - 2 && shuffled.length > 1) {
+          continue;
+        }
+        path.push(next);
+        inPath.add(nk);
+        dfs();
+        inPath.delete(nk);
+        path.pop();
+        if (foundExact || steps >= maxSteps) return;
+      }
+
+      // If we skipped stepping directly onto goal above, try it now as fallback
+      if (candidates.some((c) => hexKey(c) === goalKey) && !foundExact && steps < maxSteps) {
+        path.push(goal);
+        inPath.add(goalKey);
+        dfs();
+        inPath.delete(goalKey);
+        path.pop();
+      }
+    };
+
+    dfs();
+    if (bestScore === 0) break;
+  }
+
+  return bestPath;
+}
+
+function scorePath(len: number, desired: number): number {
+  if (len === desired) return 0;
+  // Slightly prefer hitting >= desired over falling short
+  return len < desired ? (desired - len) * 1.2 : (len - desired) * 1.5;
+}
+
+function findShortestPath(
+  center: HexCoord,
+  start: HexCoord,
+  goal: HexCoord,
+  rng: SeededRng,
+): HexCoord[] {
+  const inTile = (h: HexCoord) => hexDistance(h, center) <= TILE_RADIUS;
   const queue: HexCoord[] = [start];
   const cameFrom = new Map<string, HexCoord | null>();
   cameFrom.set(hexKey(start), null);
@@ -96,95 +237,9 @@ export function generateWindingPath(
     cur = cameFrom.get(hexKey(cur)) ?? null;
   }
   path.reverse();
-
   if (path.length === 0 || !hexEquals(path[0], start)) {
     return [start, goal];
   }
-
-  const occupied = new Set<string>(path.map(hexKey));
-  const clampedTarget = Math.min(44, Math.max(path.length, targetLength));
-
-  // 2. Iteratively insert 2-cell or 1-cell detours to hit clampedTarget
-  let attempts = 0;
-  const maxAttempts = 400;
-  while (path.length < clampedTarget && attempts < maxAttempts) {
-    attempts++;
-    const idx = rng.int(0, path.length - 2);
-    const a = path[idx];
-    const b = path[idx + 1];
-
-    // Try 2-cell detour: a -> u -> v -> b (increases length by 2)
-    if (path.length + 2 <= clampedTarget + 1) {
-      const aNeighbors = rng.shuffle(
-        hexNeighbors(a).filter((n) => inTile(n) && !occupied.has(hexKey(n))),
-      );
-      let inserted = false;
-      for (const u of aNeighbors) {
-        // Count how many existing path cells touch u (prefer open space)
-        const uPathTouches = hexNeighbors(u).filter((n) => occupied.has(hexKey(n))).length;
-        if (uPathTouches > 2) continue;
-
-        const uNeighbors = rng.shuffle(
-          hexNeighbors(u).filter(
-            (v) =>
-              inTile(v) &&
-              !occupied.has(hexKey(v)) &&
-              hexDistance(v, b) === 1,
-          ),
-        );
-        for (const v of uNeighbors) {
-          const vPathTouches = hexNeighbors(v).filter((n) => occupied.has(hexKey(n))).length;
-          if (vPathTouches > 2) continue;
-
-          path.splice(idx + 1, 0, u, v);
-          occupied.add(hexKey(u));
-          occupied.add(hexKey(v));
-          inserted = true;
-          break;
-        }
-        if (inserted) break;
-      }
-      if (inserted) continue;
-    }
-
-    // Try 1-cell bump: a -> u -> b (increases length by 1)
-    const commonFree = rng.shuffle(
-      hexNeighbors(a).filter(
-        (u) => inTile(u) && !occupied.has(hexKey(u)) && hexDistance(u, b) === 1,
-      ),
-    );
-    if (commonFree.length > 0) {
-      const u = commonFree[0];
-      path.splice(idx + 1, 0, u);
-      occupied.add(hexKey(u));
-      continue;
-    }
-
-    // Relaxed 2-cell detour if still below target after half attempts
-    if (attempts > 120 && path.length < clampedTarget) {
-      const aNeighbors = rng.shuffle(
-        hexNeighbors(a).filter((n) => inTile(n) && !occupied.has(hexKey(n))),
-      );
-      for (const u of aNeighbors) {
-        const uNeighbors = rng.shuffle(
-          hexNeighbors(u).filter(
-            (v) =>
-              inTile(v) &&
-              !occupied.has(hexKey(v)) &&
-              hexDistance(v, b) === 1,
-          ),
-        );
-        if (uNeighbors.length > 0) {
-          const v = uNeighbors[0];
-          path.splice(idx + 1, 0, u, v);
-          occupied.add(hexKey(u));
-          occupied.add(hexKey(v));
-          break;
-        }
-      }
-    }
-  }
-
   return path;
 }
 
