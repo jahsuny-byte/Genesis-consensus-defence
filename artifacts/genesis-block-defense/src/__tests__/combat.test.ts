@@ -117,50 +117,61 @@ describe('combat damage, armor, evasion, and slow math', () => {
     }
   });
 
-  it('grants enemy EXP to every tower within range on death and levels up towers', () => {
+  it('splits enemy EXP equally among all towers within range on death', () => {
     const engine = new GameEngine(777);
     engine.state.economy.hash = 5000;
 
-    // Place one tower on tile-1 and one far away on tile-2
+    // Place two adjacent towers on tile-1 (both in range) and one far away on tile-2
     const tile1 = engine.state.tiles[1];
     const tile2 = engine.state.tiles[2];
-    const build1 = getTileCells(tile1.center).find((c) => !tile1.pathCellKeys.includes(hexKey(c)))!;
-    const build2 = getTileCells(tile2.center).find((c) => !tile2.pathCellKeys.includes(hexKey(c)))!;
+    const buildable1 = getTileCells(tile1.center).filter(
+      (c) => !tile1.pathCellKeys.includes(hexKey(c)),
+    );
+    const build2 = getTileCells(tile2.center).find(
+      (c) => !tile2.pathCellKeys.includes(hexKey(c)),
+    )!;
 
-    const nearTower = engine.placeTower(build1)!;
+    const nearTowerA = engine.placeTower(buildable1[0])!;
+    const nearTowerB = engine.placeTower(buildable1[1])!;
     const farTower = engine.placeTower(build2)!;
-    expect(nearTower.level).toBe(1);
-    expect(nearTower.exp).toBe(0);
 
-    // Spawn a high-EXP Whale right next to nearTower and kill it via DoT tick
-    const whale = createEnemyInstance(
-      'test-whale',
-      'whale',
+    // Spawn a high-EXP 51% Attacker (200 EXP) between nearTowerA and nearTowerB and kill it via DoT
+    const midX = (nearTowerA.x + nearTowerB.x) / 2;
+    const midY = (nearTowerA.y + nearTowerB.y) / 2;
+    const boss = createEnemyInstance(
+      'test-boss',
+      'attacker_51',
       1,
       [
-        { x: nearTower.x + 10, y: nearTower.y },
-        { x: nearTower.x + 100, y: nearTower.y },
+        { x: midX, y: midY },
+        { x: midX + 100, y: midY },
       ],
       1,
       false,
     );
-    whale.hp = 1;
-    whale.dot = {
+    boss.hp = 1;
+    boss.dot = {
       damagePerSec: 1000,
       remainingSec: 2,
       spreadOnDeath: false,
       spreadRadiusPx: 0,
-      sourceTowerId: nearTower.id,
+      sourceTowerId: nearTowerA.id,
     };
 
     engine.state.phase = 'wave_active';
-    engine.state.enemies.push(whale);
+    engine.state.enemies.push(boss);
     engine.step(0.05);
 
-    const expectedExp = ENEMY_DEFINITIONS.whale.expReward; // 85 > 50 (baseExpToLevel)
-    expect(nearTower.level).toBe(2);
-    expect(nearTower.pendingLevelUps).toBe(1);
-    expect(nearTower.exp).toBe(expectedExp - 50);
+    // 200 EXP split across 2 towers in range = 100 EXP each -> Lv 2 (costs 50 EXP), 50 EXP remaining
+    const halfExp = ENEMY_DEFINITIONS.attacker_51.expReward / 2; // 100
+    expect(nearTowerA.level).toBe(2);
+    expect(nearTowerA.pendingLevelUps).toBe(1);
+    expect(nearTowerA.exp).toBeCloseTo(halfExp - 50, 5);
+
+    expect(nearTowerB.level).toBe(2);
+    expect(nearTowerB.pendingLevelUps).toBe(1);
+    expect(nearTowerB.exp).toBeCloseTo(halfExp - 50, 5);
+
     // Far tower is outside range so it gains 0 EXP
     expect(farTower.exp).toBe(0);
     expect(farTower.level).toBe(1);

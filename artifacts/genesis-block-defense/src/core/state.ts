@@ -546,11 +546,15 @@ export class GameEngine {
       (this.state.summary.totalCoinEarned + coinReward).toFixed(3),
     );
 
-    // Award EXP to every tower whose range covers the dying enemy's position
-    for (const tower of this.state.towers) {
+    // Split EXP equally among all towers whose range covers the dying enemy's position
+    const inRangeTowers = this.state.towers.filter((tower) => {
       const tStats = computeTowerStats(tower, false);
-      if (distancePx(tower, enemy) <= tStats.rangePx) {
-        this.grantTowerExp(tower, enemy.expReward);
+      return distancePx(tower, enemy) <= tStats.rangePx;
+    });
+    if (inRangeTowers.length > 0) {
+      const splitExp = enemy.expReward / inRangeTowers.length;
+      for (const tower of inRangeTowers) {
+        this.grantTowerExp(tower, splitExp);
       }
     }
 
