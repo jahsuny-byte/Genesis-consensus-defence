@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Battery, Bug, Coins, Cpu, Crosshair, DollarSign, Gift, Hexagon, Home, Pause, Play, RefreshCw, RotateCcw, Save, Shield, Sliders, Wallet, Zap, ZoomIn, ZoomOut } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
+import { ATTACK_MODIFIERS, IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
 import type { MountedGameHandle } from './gameInstance';
 import { fmt } from './ui';
 
@@ -120,6 +121,42 @@ export function WavePanel({ engine, state }: { engine: GameEngine; state: GameSt
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+export function TowerBuildBar({ engine, state }: { engine: GameEngine; state: GameState }) {
+  return (
+    <div className="panel pointer-events-auto flex items-center gap-1 p-1.5" data-testid="panel-build-bar">
+      <span className="label !text-[9px] px-1.5 hidden sm:inline">Build</span>
+      {IMPLEMENTED_ATTACK_MODIFIER_IDS.map((id, idx) => {
+        const def = ATTACK_MODIFIERS[id];
+        const cost = engine.getNextTowerCost(id);
+        const active = state.selectedBuildType === id;
+        const afford = state.economy.hash >= cost;
+        return (
+          <button
+            key={id}
+            onClick={() => engine.setSelectedBuildType(id)}
+            title={`${def.name} (${cost} H) — ${def.description}`}
+            data-testid={`button-build-${id}`}
+            className={`btn !h-auto py-1 px-2 flex-col !gap-0.5 ${active ? 'btn-on' : ''}`}
+            style={{
+              borderColor: active ? def.accentHex : undefined,
+              boxShadow: active ? `inset 0 2px 0 ${def.accentHex}` : undefined,
+            }}
+          >
+            <span className="flex items-center gap-1 text-[11px] font-bold">
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: def.accentHex }} />
+              {def.shortLabel}
+              <span className="mono text-[9px] opacity-50">{idx + 1}</span>
+            </span>
+            <span className="mono text-[10px]" style={{ color: afford ? 'var(--amber)' : 'var(--danger)' }}>
+              {cost} H
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { ATTACK_MODIFIERS, type AttackModifierId } from './modifiers';
+
 export type TargetingPriority =
   | 'first'
   | 'strongest'
@@ -62,5 +64,15 @@ export function getNextTowerCost(towersPurchased: number): number {
   return Math.round(
     BASE_TOWER_CONFIG.baseHashCost *
       Math.pow(1 + BASE_TOWER_CONFIG.costInflationRate, towersPurchased),
+  );
+}
+
+export function getTowerTypeCost(
+  towerType: AttackModifierId,
+  purchasedOfType: number,
+): number {
+  const baseCost = ATTACK_MODIFIERS[towerType]?.baseCostHash ?? BASE_TOWER_CONFIG.baseHashCost;
+  return Math.round(
+    baseCost * Math.pow(1 + BASE_TOWER_CONFIG.costInflationRate, purchasedOfType),
   );
 }

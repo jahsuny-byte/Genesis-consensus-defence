@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getGameEngine, mountPhaserGame, type MountedGameHandle } from '@/scenes/gameInstance';
-import { TopBar, WavePanel, DebugBar } from '@/scenes/HudOverlay';
+import { TopBar, WavePanel, DebugBar, TowerBuildBar } from '@/scenes/HudOverlay';
+import { IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
 import { TowerPanel } from '@/scenes/TowerPanel';
 import { BannerModal } from '@/scenes/BannerModal';
 import { BaseOverlay } from '@/scenes/BaseOverlay';
@@ -39,7 +40,23 @@ function App() {
     });
     // light polling keeps live numbers (enemy counts) fresh during waves
     const iv = setInterval(() => setTick((t) => t + 1), 250);
-    return () => { offState(); offToast(); clearInterval(iv); cancelAnimationFrame(raf); h.destroy(); setHandle(null); };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < IMPLEMENTED_ATTACK_MODIFIER_IDS.length) {
+        engine.setSelectedBuildType(IMPLEMENTED_ATTACK_MODIFIER_IDS[idx]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      offState();
+      offToast();
+      clearInterval(iv);
+      window.removeEventListener('keydown', onKeyDown);
+      cancelAnimationFrame(raf);
+      h.destroy();
+      setHandle(null);
+    };
   }, [engine]);
 
   const state = engine.state;
@@ -59,7 +76,10 @@ function App() {
           {showTower && <TowerPanel engine={engine} state={state} onClose={() => { setTowerOpen(false); engine.selectTower(null); }} />}
         </div>
         {baseOpen && <BaseOverlay engine={engine} state={state} onClose={() => setBaseOpen(false)} />}
-        <div className="absolute left-2 bottom-2"><DebugBar engine={engine} state={state} onOpenSave={() => setSaveOpen(true)} /></div>
+        <div className="absolute left-2 bottom-2 flex flex-col items-start gap-1.5">
+          <TowerBuildBar engine={engine} state={state} />
+          <DebugBar engine={engine} state={state} onOpenSave={() => setSaveOpen(true)} />
+        </div>
         <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 w-[min(420px,90vw)] max-sm:bottom-14">
           {toasts.map((t) => (
             <div key={t.id} className="panel rise w-full px-3 py-2 text-[12px] flex gap-2 items-center" style={{ borderLeft: `3px solid ${TONE[t.tone]}` }} data-testid="toast">

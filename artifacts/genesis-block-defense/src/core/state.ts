@@ -25,7 +25,7 @@ import {
 import {
   BASE_TOWER_CONFIG,
   getExpForNextLevel,
-  getNextTowerCost,
+  getTowerTypeCost,
   type TargetingPriority,
 } from '@/data/towers';
 import {
@@ -122,6 +122,7 @@ export interface GameState {
   towerGroups: TowerGroupRule[];
   selectedTowerId: string | null;
   selectedGroupId: string | null;
+  selectedBuildType: AttackModifierId;
   placementMode: boolean;
 
   enemies: CombatEnemy[];
@@ -133,6 +134,7 @@ export interface GameState {
 
   // Progression & inflation tracking
   towersPurchased: number;
+  towersPurchasedByType: Partial<Record<AttackModifierId, number>>;
   upgradePurchaseCounts: Record<string, number>;
   rerollsRemaining: number;
   activeBanner: ActiveBanner | null;
@@ -175,6 +177,7 @@ export function createInitialGameState(seed: number = 1337): GameState {
     towerGroups: createDefaultGroups(),
     selectedTowerId: null,
     selectedGroupId: null,
+    selectedBuildType: 'chain',
     placementMode: true,
 
     enemies: [],
@@ -185,6 +188,7 @@ export function createInitialGameState(seed: number = 1337): GameState {
     lastSettlement: null,
 
     towersPurchased: 0,
+    towersPurchasedByType: {},
     upgradePurchaseCounts: {},
     rerollsRemaining: BANNER_CONFIG.startingRerolls,
     activeBanner: null,
@@ -271,6 +275,12 @@ export class GameEngine {
     if (!loaded.debugTileOverrides) {
       loaded.debugTileOverrides = { entranceCount: null, pathLength: null };
     }
+    if (!loaded.selectedBuildType) {
+      loaded.selectedBuildType = 'chain';
+    }
+    if (!loaded.towersPurchasedByType) {
+      loaded.towersPurchasedByType = {};
+    }
     this.state = loaded;
     this.rng = SeededRng.fromState(loaded.rng);
     this.rebuildTileMap();
@@ -310,8 +320,17 @@ export class GameEngine {
     this.notify();
   }
 
-  public getNextTowerCost(): number {
-    return getNextTowerCost(this.state.towersPurchased);
+  public setSelectedBuildType(type: AttackModifierId): void {
+    if (!IMPLEMENTED_ATTACK_MODIFIER_IDS.includes(type)) return;
+    this.state.selectedBuildType = type;
+    this.state.placementMode = true;
+    this.notify();
+  }
+
+  public getNextTowerCost(type?: AttackModifierId): number {
+    const t = type ?? this.state.selectedBuildType;
+    const count = this.state.towersPurchasedByType[t] ?? 0;
+    return getTowerTypeCost(t, count);
   }
 
   public canPlaceTowerAt(cell: HexCoord): boolean {
@@ -319,14 +338,15 @@ export class GameEngine {
     return isCellBuildable(cell, this.state.tiles, occupied);
   }
 
-  public placeTower(cell: HexCoord): CombatTower | null {
+  public placeTower(cell: HexCoord, buildType?: AttackModifierId): CombatTower | null {
     if (this.state.phase === 'game_over') return null;
     if (!this.canPlaceTowerAt(cell)) return null;
 
-    const cost = this.getNextTowerCost();
+    const towerType = buildType ?? this.state.selectedBuildType;
+    const cost = this.getNextTowerCost(towerType);
     if (this.state.economy.hash < cost) {
       this.events.emit('toast', {
-        message: `Need ${cost} Hash to build tower`,
+        message: `Need ${cost} Hash to build ${ATTACK_MODIFIERS[towerType].name}`,
         tone: 'warn',
       });
       return null;
@@ -334,9 +354,14 @@ export class GameEngine {
 
     this.state.economy.hash -= cost;
     this.state.towersPurchased += 1;
+    this.state.towersPurchasedByType[towerType] =
+      (this.state.towersPurchasedByType[towerType] ?? 0) + 1;
     this.state.summary.towersBuilt += 1;
 
     const pixel = hexToPixel(cell, HEX_SIZE);
+    const matchingSmart = this.state.towerGroups.find(
+      (g) => g.isSmartGroup && g.smartModifierKey === towerType,
+    );
     const tower: CombatTower = {
       id: `tower-${this.state.nextEntitySeq++}`,
       q: cell.q,
@@ -345,10 +370,10 @@ export class GameEngine {
       y: pixel.y,
       cooldown: 0,
       auraFreezeTimer: 0,
-      attackModifiers: {},
+      attackModifiers: { [towerType]: 1 },
       statModifiers: {},
       splashDensityLevel: 0,
-      groupId: 'smart-base',
+      groupId: matchingSmart ? matchingSmart.id : 'smart-base',
       kills: 0,
       totalDamage: 0,
       exp: 0,
@@ -360,7 +385,7 @@ export class GameEngine {
     this.state.towers.push(tower);
     this.state.selectedTowerId = tower.id;
     this.events.emit('toast', {
-      message: `Placed Hash Turret (-${cost} Hash)`,
+      message: `Placed ${ATTACK_MODIFIERS[towerType].name} (-${cost} Hash)`,
       tone: 'success',
     });
     this.notify();
@@ -719,56 +744,43 @@ export class GameEngine {
 
   private generateBannerOffers(tower: CombatTower, rarity: BannerRarity): ActiveBanner {
     const rarityDef = BANNER_RARITIES[rarity];
-    const options: BannerOfferOption[] = [];
+    const pool: BannerOfferOption[] = [];
 
-    // Option 1: Attack modifier — each tower can only have 1 attack modifier.
-    // Once chosen, the level-up option is strictly the next level of that same modifier.
+    // 1. Tower's own attack modifier path (if not yet maxed)
     const lockedAttackMod = this.getTowerAttackModifier(tower);
-    const eligibleAttacks: AttackModifierId[] = lockedAttackMod
-      ? (tower.attackModifiers[lockedAttackMod] ?? 0) < ATTACK_MODIFIERS[lockedAttackMod].maxLevel
-        ? [lockedAttackMod]
-        : []
-      : IMPLEMENTED_ATTACK_MODIFIER_IDS.filter(
-          (id) => (tower.attackModifiers[id] ?? 0) < ATTACK_MODIFIERS[id].maxLevel,
-        );
-
-    if (eligibleAttacks.length > 0) {
-      const modId = this.rng.pick(eligibleAttacks);
-      const def = ATTACK_MODIFIERS[modId];
-      const currentLvl = tower.attackModifiers[modId] ?? 0;
-      const purchases = this.state.upgradePurchaseCounts[modId] ?? 0;
-      const cost = getInflatedUpgradeCost(def.baseCostHash, purchases, rarityDef.costDiscount);
-      const newLvl = Math.min(def.maxLevel, currentLvl + rarityDef.levelsGranted);
-
-      options.push({
-        id: `opt-atk-${modId}`,
-        kind: 'attack',
-        modifierId: modId,
-        name: `${def.name} (Lv.${currentLvl} -> ${newLvl})`,
-        description:
-          newLvl >= def.maxLevel
-            ? `${def.description} UNLOCKS ULTIMATE: ${def.ultimateName} — ${def.ultimateDescription}`
-            : def.description,
-        costHash: cost,
-        levelsGranted: newLvl - currentLvl,
-        accentHex: def.accentHex,
-        isUltimateUnlock: newLvl >= def.maxLevel && currentLvl < def.maxLevel,
-      });
+    if (lockedAttackMod) {
+      const def = ATTACK_MODIFIERS[lockedAttackMod];
+      const currentLvl = tower.attackModifiers[lockedAttackMod] ?? 0;
+      if (currentLvl < def.maxLevel) {
+        const purchases = this.state.upgradePurchaseCounts[lockedAttackMod] ?? 0;
+        const cost = getInflatedUpgradeCost(def.baseCostHash, purchases, rarityDef.costDiscount);
+        const newLvl = Math.min(def.maxLevel, currentLvl + rarityDef.levelsGranted);
+        pool.push({
+          id: `opt-atk-${lockedAttackMod}`,
+          kind: 'attack',
+          modifierId: lockedAttackMod,
+          name: `${def.name} (Lv.${currentLvl} -> ${newLvl})`,
+          description:
+            newLvl >= def.maxLevel
+              ? `${def.description} UNLOCKS ULTIMATE: ${def.ultimateName} — ${def.ultimateDescription}`
+              : def.description,
+          costHash: cost,
+          levelsGranted: newLvl - currentLvl,
+          accentHex: def.accentHex,
+          isUltimateUnlock: newLvl >= def.maxLevel && currentLvl < def.maxLevel,
+        });
+      }
     }
 
-    // Option 2: Stat modifier
-    const eligibleStats = STAT_MODIFIER_IDS.filter(
-      (id) => (tower.statModifiers[id] ?? 0) < STAT_MODIFIERS[id].maxLevel,
-    );
-    if (eligibleStats.length > 0) {
-      const statId = this.rng.pick(eligibleStats);
+    // 2. All eligible stat upgrade paths (7 distinct paths, each ending in an ultimate)
+    for (const statId of STAT_MODIFIER_IDS) {
       const def = STAT_MODIFIERS[statId];
       const currentLvl = tower.statModifiers[statId] ?? 0;
+      if (currentLvl >= def.maxLevel) continue;
       const purchases = this.state.upgradePurchaseCounts[statId] ?? 0;
       const cost = getInflatedUpgradeCost(def.baseCostHash, purchases, rarityDef.costDiscount);
       const newLvl = Math.min(def.maxLevel, currentLvl + rarityDef.levelsGranted);
-
-      options.push({
+      pool.push({
         id: `opt-stat-${statId}`,
         kind: 'stat',
         modifierId: statId,
@@ -784,55 +796,9 @@ export class GameEngine {
       });
     }
 
-    // Relic stub: if extraBannerChoices > 0, offer a 3rd option
-    // Respect single-attack-modifier rule: only offer a second attack choice if tower has none yet;
-    // otherwise offer an extra stat modifier.
-    if (this.state.economy.relics.extraBannerChoices > 0) {
-      const used = new Set(options.map((o) => o.modifierId));
-      if (!lockedAttackMod && eligibleAttacks.length > 1) {
-        const extraPool = eligibleAttacks.filter((id) => !used.has(id));
-        if (extraPool.length > 0) {
-          const modId = this.rng.pick(extraPool);
-          const def = ATTACK_MODIFIERS[modId];
-          const currentLvl = tower.attackModifiers[modId] ?? 0;
-          const purchases = this.state.upgradePurchaseCounts[modId] ?? 0;
-          const cost = getInflatedUpgradeCost(def.baseCostHash, purchases, rarityDef.costDiscount);
-          const newLvl = Math.min(def.maxLevel, currentLvl + rarityDef.levelsGranted);
-          options.push({
-            id: `opt-relic-${modId}`,
-            kind: 'attack',
-            modifierId: modId,
-            name: `${def.name} (Lv.${currentLvl} -> ${newLvl})`,
-            description: def.description,
-            costHash: cost,
-            levelsGranted: newLvl - currentLvl,
-            accentHex: def.accentHex,
-            isUltimateUnlock: newLvl >= def.maxLevel && currentLvl < def.maxLevel,
-          });
-        }
-      } else {
-        const extraStats = eligibleStats.filter((id) => !used.has(id));
-        if (extraStats.length > 0) {
-          const statId = this.rng.pick(extraStats);
-          const def = STAT_MODIFIERS[statId];
-          const currentLvl = tower.statModifiers[statId] ?? 0;
-          const purchases = this.state.upgradePurchaseCounts[statId] ?? 0;
-          const cost = getInflatedUpgradeCost(def.baseCostHash, purchases, rarityDef.costDiscount);
-          const newLvl = Math.min(def.maxLevel, currentLvl + rarityDef.levelsGranted);
-          options.push({
-            id: `opt-relic-${statId}`,
-            kind: 'stat',
-            modifierId: statId,
-            name: `${def.name} (Lv.${currentLvl} -> ${newLvl})`,
-            description: def.description,
-            costHash: cost,
-            levelsGranted: newLvl - currentLvl,
-            accentHex: def.accentHex,
-            isUltimateUnlock: newLvl >= def.maxLevel && currentLvl < def.maxLevel,
-          });
-        }
-      }
-    }
+    // Offer 2 distinct paths drawn from all eligible paths (+1 per relic choice)
+    const choiceCount = 2 + this.state.economy.relics.extraBannerChoices;
+    const options = this.rng.shuffle(pool).slice(0, choiceCount);
 
     return {
       id: `banner-${this.state.nextEntitySeq++}`,

@@ -402,13 +402,16 @@ export class MapScene extends Phaser.Scene {
       const canBuild = this.engine.canPlaceTowerAt(this.hoveredHex);
       if (canBuild) {
         const pt = hexToPixel(this.hoveredHex, HEX_SIZE);
-        const cost = this.engine.getNextTowerCost();
+        const buildType = state.selectedBuildType;
+        const modDef = ATTACK_MODIFIERS[buildType];
+        const cost = this.engine.getNextTowerCost(buildType);
         const canAfford = state.economy.hash >= cost;
         const previewRangePx = BASE_TOWER_CONFIG.baseRangeHex * HEX_SIZE * Math.sqrt(3);
+        const tint = canAfford ? modDef.color : 0xef4444;
 
-        this.dynamicGraphics.fillStyle(canAfford ? 0x22c55e : 0xef4444, 0.06);
+        this.dynamicGraphics.fillStyle(tint, 0.06);
         this.dynamicGraphics.fillCircle(pt.x, pt.y, previewRangePx);
-        this.dynamicGraphics.lineStyle(1, canAfford ? 0x4ade80 : 0xf87171, 0.35);
+        this.dynamicGraphics.lineStyle(1, tint, 0.4);
         this.dynamicGraphics.strokeCircle(pt.x, pt.y, previewRangePx);
 
         this.drawHexPoly(
@@ -416,16 +419,16 @@ export class MapScene extends Phaser.Scene {
           pt.x,
           pt.y,
           HEX_SIZE - 1,
-          canAfford ? 0x22c55e : 0xef4444,
+          tint,
           0.32,
-          canAfford ? 0x4ade80 : 0xf87171,
+          tint,
           0.95,
           2,
         );
 
         this.hoverCostLabel
-          .setText(canAfford ? `${cost} H` : `Need ${cost} H`)
-          .setColor(canAfford ? '#4ade80' : '#f87171')
+          .setText(canAfford ? `${modDef.shortLabel} · ${cost} H` : `${modDef.shortLabel} · Need ${cost} H`)
+          .setColor(canAfford ? modDef.accentHex : '#f87171')
           .setPosition(pt.x, pt.y - HEX_SIZE - 6)
           .setVisible(true);
         showHoverCost = true;

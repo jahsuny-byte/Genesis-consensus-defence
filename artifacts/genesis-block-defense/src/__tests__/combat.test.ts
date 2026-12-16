@@ -84,7 +84,7 @@ describe('combat damage, armor, evasion, and slow math', () => {
     expect(trueSightHits).toBe(100);
   });
 
-  it('locks each tower to a single attack modifier and only offers higher levels of it', () => {
+  it('places player-chosen tower type and offers 2 distinct upgrade paths without changing tower type', () => {
     const engine = new GameEngine(555);
     engine.state.economy.hash = 5000;
     engine.state.rerollsRemaining = 5;
@@ -92,27 +92,30 @@ describe('combat damage, armor, evasion, and slow math', () => {
     const tile1 = engine.state.tiles[1];
     const pathSet = new Set(tile1.pathCellKeys);
     const buildCell = getTileCells(tile1.center).find((c) => !pathSet.has(hexKey(c)))!;
+
+    engine.setSelectedBuildType('splash');
     const tower = engine.placeTower(buildCell)!;
     expect(tower).not.toBeNull();
+    expect(tower.attackModifiers.splash).toBe(1);
+    expect(tower.groupId).toBe('smart-splash');
 
-    // First banner: pick an attack modifier
-    const banner1 = engine.openBannerForTower(tower.id, 'common')!;
-    const firstAtk = banner1.options.find((o) => o.kind === 'attack')!;
-    expect(firstAtk).toBeDefined();
-    expect(engine.selectBannerOption(firstAtk.id)).toBe(true);
-    const chosenMod = firstAtk.modifierId;
-
-    // Subsequent banners and rerolls must ONLY offer that same attack modifier
+    // Banners offer 2 distinct paths drawn from splash + 7 stat paths (never another attack modifier)
     for (let i = 0; i < 4; i++) {
       const b = engine.openBannerForTower(tower.id, 'common')!;
-      const atkOptions = b.options.filter((o) => o.kind === 'attack');
-      for (const opt of atkOptions) {
-        expect(opt.modifierId).toBe(chosenMod);
+      expect(b.options.length).toBe(2);
+      expect(b.options[0].modifierId).not.toBe(b.options[1].modifierId);
+      for (const opt of b.options) {
+        if (opt.kind === 'attack') {
+          expect(opt.modifierId).toBe('splash');
+        }
       }
       engine.rerollActiveBanner();
-      const rerolledAtk = engine.state.activeBanner!.options.filter((o) => o.kind === 'attack');
-      for (const opt of rerolledAtk) {
-        expect(opt.modifierId).toBe(chosenMod);
+      const rerolled = engine.state.activeBanner!;
+      expect(rerolled.options.length).toBe(2);
+      for (const opt of rerolled.options) {
+        if (opt.kind === 'attack') {
+          expect(opt.modifierId).toBe('splash');
+        }
       }
       engine.dismissBanner();
     }
