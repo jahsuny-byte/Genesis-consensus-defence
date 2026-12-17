@@ -132,7 +132,9 @@ export function createPathForEnemyType(
     : def.flags.climbing
       ? 'climbing'
       : 'ground';
-  return buildFullPixelPath(tile, entranceIndex, tileMap, mode);
+  // Paths are built from the outer tile inward; creeps walk the other way,
+  // emerging from the mempool at the center and leaking out of the newest tile.
+  return buildFullPixelPath(tile, entranceIndex, tileMap, mode).reverse();
 }
 
 export interface EnemyTickCallbacks {

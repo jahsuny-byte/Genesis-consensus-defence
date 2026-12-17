@@ -1,0 +1,125 @@
+import { getTileCells, hexDistance, hexKey, type HexCoord } from '@/core/hex';
+import type { SeededRng } from '@/core/rng';
+import type { GameEngine } from '@/core/state';
+import {
+  MINING_HARDWARE,
+  MINING_HARDWARE_ORDER,
+  POWER_SOURCES,
+  POWER_SOURCE_ORDER,
+} from '@/data/economy';
+import { IMPLEMENTED_ATTACK_MODIFIER_IDS, type AttackModifierId } from '@/data/modifiers';
+import { sellCoin } from '@/systems/economy';
+
+/** Simple bot personality. Tune freely. */
+export interface BotPersonality {
+  favorite: AttackModifierId;
+  /** Chance each new tower is the favorite type. */
+  favoriteChance: number;
+  /** Max towers placed per round. */
+  towersPerRound: number;
+  /** Fraction of coin sold for fiat each round. */
+  sellRatio: number;
+  /** Fiat kept in reserve before buying upgrades. */
+  fiatReserve: number;
+}
+
+export function createBotPersonality(rng: SeededRng): BotPersonality {
+  return {
+    favorite: rng.pick(IMPLEMENTED_ATTACK_MODIFIER_IDS),
+    favoriteChance: 0.55 + rng.next() * 0.35,
+    towersPerRound: rng.int(2, 4),
+    sellRatio: 0.25 + rng.next() * 0.4,
+    fiatReserve: 30 + rng.int(0, 60),
+  };
+}
+
+/** Runs a bot's between-round turn: banners, economy, then towers. */
+export function botPrepareRound(engine: GameEngine, p: BotPersonality, rng: SeededRng): void {
+  resolveEventBanners(engine, rng);
+  manageEconomy(engine, p);
+  buildTowers(engine, p, rng);
+}
+
+/** Picks which frontier tile the bot reveals. */
+export function botPickFrontier(engine: GameEngine, rng: SeededRng): string | null {
+  const f = engine.state.frontier;
+  if (f.length === 0) return null;
+  return rng.pick(f).id;
+}
+
+function resolveEventBanners(engine: GameEngine, rng: SeededRng): void {
+  const towers = engine.state.towers;
+  if (towers.length === 0) return;
+  for (const token of [...engine.state.unassignedBanners]) {
+    const eligible = towers.filter(
+      (t) => !token.allowedTowerTypes || token.allowedTowerTypes.includes(t.towerType),
+    );
+    if (eligible.length === 0) continue;
+    const tower = rng.pick(eligible);
+    const offer = engine.openBannerToken(token.id, tower.id);
+    if (offer && offer.cards.length > 0) engine.selectBannerCard(rng.pick(offer.cards).id);
+    else engine.dismissBanner();
+  }
+  // Level-up banners left waiting (towers default to auto-pick, but be safe).
+  for (const tower of towers) {
+    let guard = 0;
+    while (tower.assignedBanners.length > 0 && guard++ < 6) {
+      const offer = engine.openTowerBanner(tower.id);
+      if (!offer || offer.cards.length === 0) break;
+      engine.selectBannerCard(rng.pick(offer.cards).id);
+    }
+  }
+}
+
+function manageEconomy(engine: GameEngine, p: BotPersonality): void {
+  const econ = engine.state.economy;
+  if (econ.coin > 0.2) sellCoin(econ, econ.coin * p.sellRatio);
+  const nextPower = POWER_SOURCE_ORDER[POWER_SOURCE_ORDER.indexOf(econ.powerSource) + 1];
+  if (nextPower && econ.fiat - POWER_SOURCES[nextPower].upgradeCostFiat >= p.fiatReserve) {
+    engine.upgradePowerSource(nextPower);
+  }
+  const nextRig = MINING_HARDWARE_ORDER[MINING_HARDWARE_ORDER.indexOf(econ.miningHardware) + 1];
+  if (nextRig && econ.fiat - MINING_HARDWARE[nextRig].upgradeCostFiat >= p.fiatReserve) {
+    engine.upgradeMiningHardware(nextRig);
+  }
+}
+
+function buildTowers(engine: GameEngine, p: BotPersonality, rng: SeededRng): void {
+  const tiles = engine.state.tiles.filter((t) => !t.isBase);
+  const pathCells: HexCoord[] = [];
+  for (const t of tiles) {
+    for (const path of t.paths) pathCells.push(...path);
+  }
+  if (pathCells.length === 0) return;
+
+  for (let placed = 0; placed < p.towersPerRound; placed++) {
+    const type: AttackModifierId = rng.chance(p.favoriteChance)
+      ? p.favorite
+      : rng.pick(IMPLEMENTED_ATTACK_MODIFIER_IDS);
+    const cost = engine.getNextTowerCost(type);
+    if (engine.state.economy.hash < cost) return;
+
+    // Score buildable cells by path coverage, favoring cells near the mempool
+    // (towers that kill early sign first).
+    let best: { cell: HexCoord; score: number } | null = null;
+    const seen = new Set<string>();
+    for (const t of tiles) {
+      for (const cell of getTileCells(t.center)) {
+        const k = hexKey(cell);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (!engine.canPlaceTowerAt(cell)) continue;
+        let cover = 0;
+        for (const pc of pathCells) if (hexDistance(pc, cell) <= 2) cover += 1;
+        if (cover === 0) continue;
+        const nearCenter = 1 / (1 + hexDistance(cell, { q: 0, r: 0 }) / 10);
+        const score = cover + nearCenter * 4 + rng.next();
+        if (!best || score > best.score) best = { cell, score };
+      }
+    }
+    if (!best) return;
+    const tower = engine.placeTower(best.cell, type);
+    if (!tower) return;
+    engine.setTowerAutoPickFallback(tower.id, 'random');
+  }
+}

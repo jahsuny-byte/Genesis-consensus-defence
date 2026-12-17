@@ -219,6 +219,8 @@ export function settleWaveEconomy(
     input: Omit<ConsensusWaveInput, 'blockReward'>;
     rng: SeededRng;
   },
+  /** Match mode: blocks are settled for all six boards at round end instead. */
+  skipBlocks: boolean = false,
 ): WaveEconomySettlement {
   const plant = POWER_SOURCES[econ.powerSource];
   const preview = computeWaveProductionPreview(econ);
@@ -246,7 +248,9 @@ export function settleWaveEconomy(
 
   let blocks: BlockShareResult;
   let consensusResult: ConsensusWaveResult | undefined;
-  if (consensus) {
+  if (skipBlocks) {
+    blocks = { share: econ.lastWaveBlockShare, blocksFound: 0, rivalBlocks: 0, blocksPool: 0, coinEarned: 0, exceededMajority: econ.frontierIntelUnlocked };
+  } else if (consensus) {
     // Kill-based mining: signatures (first kills) + decaying confirmations.
     consensusResult = settleConsensusWave(
       consensus.state,
@@ -267,10 +271,12 @@ export function settleWaveEconomy(
   }
   const adjustedCoinEarned = Number((blocks.coinEarned * tileRewardMultiplier).toFixed(3));
   econ.coin = Number((econ.coin + adjustedCoinEarned).toFixed(3));
-  econ.lastWaveBlocksFound = blocks.blocksFound;
-  econ.lastWaveBlocksPool = blocks.blocksPool;
-  econ.lastWaveBlockShare = blocks.share;
-  econ.frontierIntelUnlocked = blocks.exceededMajority;
+  if (!skipBlocks) {
+    econ.lastWaveBlocksFound = blocks.blocksFound;
+    econ.lastWaveBlocksPool = blocks.blocksPool;
+    econ.lastWaveBlockShare = blocks.share;
+    econ.frontierIntelUnlocked = blocks.exceededMajority;
+  }
 
   // Coin price conviction (holding raises price) + gradual recovery toward equilibrium
   const priceBefore = econ.coinPrice;

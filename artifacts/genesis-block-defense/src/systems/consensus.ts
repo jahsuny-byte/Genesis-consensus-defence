@@ -156,3 +156,108 @@ export function settleConsensusWave(
     majorityPoolId,
   };
 }
+
+export interface PoolRoundInput {
+  /** Originals this pool killed first on its own board. */
+  signatures: number;
+  /** Originals that leaked off this pool's board. */
+  leaks: number;
+}
+
+export interface PoolRoundResult {
+  signatures: number;
+  confirmations: number;
+  signatureCoin: number;
+  confirmationCoin: number;
+}
+
+export interface RoundResult {
+  pools: PoolRoundResult[];
+  totalSignatures: number;
+  shares: number[]; // rolling, after this round
+  majorityPoolId: number | null;
+}
+
+/**
+ * Settles a round where all six boards really played the wave.
+ * - Each board's own first kills are its signatures.
+ * - A leaked original re-enters the other boards; it is signed by one of them,
+ *   weighted by how reliably each board killed this round.
+ * - Every signature reaches the other five boards as a confirmation. A board
+ *   confirms with probability equal to its reliability; confirmation order is
+ *   ranked by reliability, and rewards decay by order and scale with signer bonus.
+ */
+export function settleRound(
+  state: ConsensusState,
+  inputs: PoolRoundInput[],
+  blockReward: number,
+  rng: SeededRng,
+): RoundResult {
+  const n = state.pools.length;
+  const reliability = inputs.map((p) => {
+    const t = p.signatures + p.leaks;
+    return t > 0 ? p.signatures / t : 0;
+  });
+  const sigs = inputs.map((p) => Math.max(0, p.signatures));
+  const sharesAtSign = state.pools.map((p) => getRollingShare(state, p.id));
+
+  // Leaked originals get signed elsewhere.
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < inputs[i].leaks; k++) {
+      let total = 0;
+      for (let j = 0; j < n; j++) if (j !== i) total += reliability[j];
+      if (total <= 0) continue; // nobody could kill it: unsigned this round
+      let roll = rng.next() * total;
+      for (let j = 0; j < n; j++) {
+        if (j === i) continue;
+        roll -= reliability[j];
+        if (roll <= 0) {
+          sigs[j] += 1;
+          break;
+        }
+      }
+    }
+  }
+
+  const results: PoolRoundResult[] = sigs.map((s) => ({
+    signatures: s,
+    confirmations: 0,
+    signatureCoin: Number((s * blockReward * C.signatureRewardMult).toFixed(3)),
+    confirmationCoin: 0,
+  }));
+
+  // Confirmations of each signer's transactions by the other boards.
+  for (let i = 0; i < n; i++) {
+    const bonus = signerBonus(sharesAtSign[i]);
+    for (let k = 0; k < sigs[i]; k++) {
+      const confirmers: { j: number; speed: number }[] = [];
+      for (let j = 0; j < n; j++) {
+        if (j === i) continue;
+        if (rng.next() < reliability[j]) confirmers.push({ j, speed: reliability[j] * (0.6 + rng.next() * 0.8) });
+      }
+      confirmers.sort((a, b) => b.speed - a.speed);
+      confirmers.forEach((c, idx) => {
+        results[c.j].confirmations += 1;
+        results[c.j].confirmationCoin += confirmationReward(blockReward, idx + 1, bonus);
+      });
+    }
+  }
+  results.forEach((r) => (r.confirmationCoin = Number(r.confirmationCoin.toFixed(3))));
+
+  state.history.push(sigs);
+  if (state.history.length > C.shareWindowWaves * 4) state.history.shift();
+  sigs.forEach((s, i) => (state.pools[i].totalSignatures += s));
+  results.forEach((r, i) => (state.pools[i].totalConfirmations += r.confirmations));
+
+  const shares = state.pools.map((p) => getRollingShare(state, p.id));
+  let majorityPoolId: number | null = null;
+  shares.forEach((sh, i) => {
+    if (sh >= C.majorityShare) majorityPoolId = i;
+  });
+  return {
+    pools: results,
+    totalSignatures: sigs.reduce((a, b) => a + b, 0),
+    shares,
+    majorityPoolId,
+  };
+}

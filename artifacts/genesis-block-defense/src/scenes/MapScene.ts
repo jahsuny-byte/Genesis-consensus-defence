@@ -19,9 +19,19 @@ import { ATTACK_MODIFIERS } from '@/data/modifiers';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
 import { computeTowerStats, getPrimaryModifierKey } from '@/systems/targeting';
 import { getEffectiveSlow } from '@/systems/combat';
+import type { Match } from '@/systems/match';
+import { rotateToWedge } from '@/core/wedge';
+import { CONSENSUS_CONFIG } from '@/data/consensus';
+
+const hexColor = (c: string): number => parseInt(c.replace('#', ''), 16);
 
 export class MapScene extends Phaser.Scene {
   private engine!: GameEngine;
+  private match: Match | null = null;
+  private botStaticGraphics!: Phaser.GameObjects.Graphics;
+  private botDynamicGraphics!: Phaser.GameObjects.Graphics;
+  private poolLabels!: Phaser.GameObjects.Container;
+  private lastBotVersion = -1;
   private tileGraphics!: Phaser.GameObjects.Graphics;
   private dynamicGraphics!: Phaser.GameObjects.Graphics;
   private vfxGraphics!: Phaser.GameObjects.Graphics;
@@ -55,6 +65,11 @@ export class MapScene extends Phaser.Scene {
     this.engine = this.registry.get('engine') as GameEngine;
     this.cameras.main.setBackgroundColor('#070b14');
 
+    this.match = (this.registry.get('match') as Match | undefined) ?? null;
+    // Bot boards draw underneath the player's board.
+    this.botStaticGraphics = this.add.graphics();
+    this.botDynamicGraphics = this.add.graphics();
+    this.poolLabels = this.add.container(0, 0).setDepth(15);
     this.tileGraphics = this.add.graphics();
     this.dynamicGraphics = this.add.graphics();
     this.vfxGraphics = this.add.graphics();
@@ -141,7 +156,7 @@ export class MapScene extends Phaser.Scene {
         deltaY: number,
       ) => {
         const zoomStep = deltaY > 0 ? -0.1 : 0.1;
-        const nextZoom = Phaser.Math.Clamp(this.cameras.main.zoom + zoomStep, 0.35, 2.1);
+        const nextZoom = Phaser.Math.Clamp(this.cameras.main.zoom + zoomStep, 0.12, 2.1);
         this.cameras.main.setZoom(nextZoom);
       },
     );
@@ -168,7 +183,7 @@ export class MapScene extends Phaser.Scene {
   }
 
   public zoomBy(delta: number): void {
-    const next = Phaser.Math.Clamp(this.cameras.main.zoom + delta, 0.35, 2.1);
+    const next = Phaser.Math.Clamp(this.cameras.main.zoom + delta, 0.12, 2.1);
     this.cameras.main.setZoom(next);
   }
 
@@ -176,6 +191,22 @@ export class MapScene extends Phaser.Scene {
     const focus = hexToPixel({ q: 5, r: 4 }, HEX_SIZE);
     this.cameras.main.pan(focus.x, focus.y, 350, 'Sine.easeInOut');
     this.cameras.main.setZoom(0.95);
+  }
+
+  /** Centers on the mempool and zooms out to show all six boards. */
+  public showWholeMap(): void {
+    let maxR = 400;
+    const boards = [this.engine, ...(this.match?.bots.map((b) => b.engine) ?? [])];
+    for (const e of boards) {
+      for (const t of e.state.tiles) {
+        const p = hexToPixel(t.center, HEX_SIZE);
+        maxR = Math.max(maxR, Math.hypot(p.x, p.y) + TILE_RADIUS * HEX_SIZE * 2);
+      }
+    }
+    const cam = this.cameras.main;
+    const zoom = Phaser.Math.Clamp(Math.min(cam.width, cam.height) / (maxR * 2.1), 0.12, 2.1);
+    cam.pan(0, 0, 350, 'Sine.easeInOut');
+    cam.zoomTo(zoom, 350);
   }
 
   private handleHexClick(hex: HexCoord): void {
@@ -273,7 +304,7 @@ export class MapScene extends Phaser.Scene {
       if (tile.isBase) {
         const centerPt = hexToPixel(tile.center, HEX_SIZE);
         const title = this.add
-          .text(centerPt.x, centerPt.y - 12, 'GENESIS\nBLOCK', {
+          .text(centerPt.x, centerPt.y - 12, 'MEMPOOL', {
             fontFamily: 'monospace',
             fontSize: '12px',
             fontStyle: 'bold',
@@ -389,8 +420,100 @@ export class MapScene extends Phaser.Scene {
       this.rebuildStaticLayer();
     }
 
+    if (this.match && this.match.boardVersion !== this.lastBotVersion) {
+      this.rebuildBotStaticLayer();
+    }
+    this.drawBotDynamicLayer();
     this.drawDynamicLayer();
     this.drawVfxLayer(dt);
+  }
+
+  /** Bot boards: tiles and paths, rotated into each pool's wedge. */
+  private rebuildBotStaticLayer(): void {
+    if (!this.match) return;
+    this.lastBotVersion = this.match.boardVersion;
+    const g = this.botStaticGraphics;
+    g.clear();
+    this.poolLabels.removeAll(true);
+    const consensus = this.engine.state.consensus;
+
+    for (const bot of this.match.bots) {
+      const pool = consensus.pools[bot.poolId];
+      const color = hexColor(pool?.color ?? '#888888');
+      for (const tile of bot.engine.state.tiles) {
+        if (tile.isBase) continue;
+        const pathSet = new Set(tile.pathCellKeys);
+        for (const cell of getTileCells(tile.center)) {
+          const pt = rotateToWedge(hexToPixel(cell, HEX_SIZE), bot.poolId);
+          const isPath = pathSet.has(hexKey(cell));
+          this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 0.8, isPath ? 0x1a2232 : 0x0d1320, 0.9, color, isPath ? 0.45 : 0.18, 1);
+        }
+        for (const p of tile.paths) {
+          if (p.length < 2) continue;
+          g.lineStyle(3, color, 0.3);
+          g.beginPath();
+          const first = rotateToWedge(hexToPixel(p[0], HEX_SIZE), bot.poolId);
+          g.moveTo(first.x, first.y);
+          for (let i = 1; i < p.length; i++) {
+            const pt = rotateToWedge(hexToPixel(p[i], HEX_SIZE), bot.poolId);
+            g.lineTo(pt.x, pt.y);
+          }
+          g.strokePath();
+        }
+      }
+    }
+
+    // Pool name labels just outside the mempool, one per wedge.
+    const labelAnchor = hexToPixel({ q: 5, r: 4 }, HEX_SIZE);
+    for (let id = 0; id < CONSENSUS_CONFIG.poolCount; id++) {
+      const pool = consensus.pools[id];
+      if (!pool) continue;
+      const pt = rotateToWedge({ x: labelAnchor.x * 0.62, y: labelAnchor.y * 0.62 }, id);
+      const text = this.add
+        .text(pt.x, pt.y, pool.name.toUpperCase(), {
+          fontFamily: 'monospace',
+          fontSize: '13px',
+          fontStyle: 'bold',
+          color: pool.color,
+          backgroundColor: '#070b14cc',
+          padding: { x: 4, y: 2 },
+        })
+        .setOrigin(0.5);
+      this.poolLabels.add(text);
+    }
+  }
+
+  /** Bot towers and creeps, drawn every frame in each pool's wedge. */
+  private drawBotDynamicLayer(): void {
+    const g = this.botDynamicGraphics;
+    g.clear();
+    if (!this.match) return;
+    const consensus = this.engine.state.consensus;
+    for (const bot of this.match.bots) {
+      const poolColor = hexColor(consensus.pools[bot.poolId]?.color ?? '#888888');
+      for (const tower of bot.engine.state.towers) {
+        const pt = rotateToWedge({ x: tower.x, y: tower.y }, bot.poolId);
+        const key = getPrimaryModifierKey(tower);
+        const color = key === 'base' ? 0x38bdf8 : ATTACK_MODIFIERS[key].color;
+        this.drawHexPoly(g, pt.x, pt.y, 10, 0x0f172a, 1, poolColor, 1, 2);
+        g.fillStyle(color, 0.95);
+        g.fillCircle(pt.x, pt.y, 4.5);
+      }
+      for (const enemy of bot.engine.state.enemies) {
+        if (!enemy.alive) continue;
+        const def = ENEMY_DEFINITIONS[enemy.type];
+        const pt = rotateToWedge({ x: enemy.x, y: enemy.y }, bot.poolId);
+        const r = def.radius;
+        g.fillStyle(def.color, 1);
+        g.fillCircle(pt.x, pt.y, r);
+        const pct = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
+        const barW = Math.max(12, r * 2.2);
+        g.fillStyle(0x0f172a, 0.9);
+        g.fillRect(pt.x - barW / 2, pt.y - r - 6, barW, 3);
+        g.fillStyle(pct > 0.5 ? 0x4ade80 : pct > 0.25 ? 0xfbbf24 : 0xf87171, 1);
+        g.fillRect(pt.x - barW / 2, pt.y - r - 6, barW * pct, 3);
+      }
+    }
   }
 
   private drawDynamicLayer(): void {

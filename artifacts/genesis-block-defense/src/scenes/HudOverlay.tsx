@@ -74,6 +74,7 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
         <button className="btn btn-sm !px-1.5" onClick={() => handle?.zoomIn()} data-testid="button-zoom-in" title="Zoom in"><ZoomIn size={13} /></button>
         <button className="btn btn-sm !px-1.5" onClick={() => handle?.zoomOut()} data-testid="button-zoom-out" title="Zoom out"><ZoomOut size={13} /></button>
         <button className="btn btn-sm !px-1.5" onClick={() => handle?.resetCamera()} data-testid="button-reset-camera" title="Reset camera"><RotateCcw size={13} /></button>
+        <button className="btn btn-sm !px-1.5" onClick={() => handle?.showWholeMap()} data-testid="button-whole-map" title="Show all six boards"><Hexagon size={13} /></button>
         <span className="w-px h-5 bg-[var(--line)] mx-0.5" />
         <button className={`btn btn-sm !px-2 ${bannersOpen ? 'btn-on' : ''}`} onClick={onToggleBanners} data-testid="button-toggle-banners">
           <Gift size={13} />BANNERS{bannerBadge > 0 ? ` (${bannerBadge})` : ''}

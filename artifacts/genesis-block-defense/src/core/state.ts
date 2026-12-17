@@ -271,7 +271,18 @@ export function deserializeGameState(json: string): GameState {
   return parsed;
 }
 
+/** Hooks a Match uses to run six boards as one round. */
+export interface MatchHooks {
+  onWaveStarted?: (engine: GameEngine) => void;
+  onTicks?: (engine: GameEngine, ticks: number) => void;
+  /** Called after the board's own wave ends; the match settles blocks for all boards. */
+  onWaveComplete: (engine: GameEngine) => void;
+  onReset?: (engine: GameEngine) => void;
+}
+
 export class GameEngine {
+  /** Set when this board is part of a six-pool match. */
+  public match: MatchHooks | null = null;
   public state: GameState;
   public rng: SeededRng;
   public readonly events = new EventBus();
@@ -305,6 +316,7 @@ export class GameEngine {
     this.rng = SeededRng.fromState(this.state.rng);
     this.rebuildTileMap();
     this.events.emit('toast', { message: `New run started (Seed #${seed})`, tone: 'info' });
+    this.match?.onReset?.(this);
     this.notify();
   }
 
@@ -364,6 +376,8 @@ export class GameEngine {
     this.rng = SeededRng.fromState(loaded.rng);
     this.rebuildTileMap();
     this.events.emit('toast', { message: 'Game state loaded from JSON', tone: 'success' });
+    // Bot boards are not saved yet; the match rebuilds them.
+    this.match?.onReset?.(this);
     this.notify();
   }
 
@@ -524,6 +538,7 @@ export class GameEngine {
     this.state.waveLeaks = 0;
 
     this.events.emit('waveStarted', { wave: nextWave, tileId: revealed.id });
+    this.match?.onWaveStarted?.(this);
     this.events.emit('focusTile', revealed.center);
     this.events.emit('toast', {
       message: `Wave ${nextWave} started — ${revealed.entrances.length} entrance(s), path len ${revealed.pathLength}`,
@@ -560,6 +575,7 @@ export class GameEngine {
       this.stepFixedTick(dt);
       ticksRun += 1;
     }
+    if (ticksRun > 0) this.match?.onTicks?.(this, ticksRun);
     return ticksRun;
   }
 
@@ -763,6 +779,30 @@ export class GameEngine {
     const activeTile = this.state.activeWaveTileId
       ? this.tileMap.get(this.state.activeWaveTileId)
       : null;
+    if (this.match) {
+      // Match mode: run energy/bills/price now; blocks settle for all boards together.
+      this.state.lastSettlement = settleWaveEconomy(
+        this.state.economy,
+        this.state.wave,
+        activeTile?.rewardMultiplier ?? 1,
+        undefined,
+        true,
+      );
+      this.state.summary.totalFiatEarned = Number(
+        (this.state.summary.totalFiatEarned + this.state.lastSettlement.computeFiatEarned).toFixed(2),
+      );
+      this.match.onWaveComplete(this);
+      if ((this.state.phase as GameState["phase"]) === "game_over") {
+        this.notify();
+        return;
+      }
+      if (this.state.wave >= this.state.nextBannerEventWave) {
+        this.triggerWaveBannerEvent();
+      }
+      this.notify();
+      return;
+    }
+
     const settlement = settleWaveEconomy(
       this.state.economy,
       this.state.wave,
@@ -825,6 +865,53 @@ export class GameEngine {
       this.triggerWaveBannerEvent();
     }
 
+    this.notify();
+  }
+
+  /** Credits this board with its share of a settled round (match mode). */
+  public applyRoundResult(
+    r: { signatures: number; confirmations: number; signatureCoin: number; confirmationCoin: number },
+    share: number,
+    totalSignatures: number,
+  ): void {
+    const activeTile = this.state.activeWaveTileId
+      ? this.tileMap.get(this.state.activeWaveTileId)
+      : null;
+    const mult = activeTile?.rewardMultiplier ?? 1;
+    const coin = Number(((r.signatureCoin + r.confirmationCoin) * mult).toFixed(3));
+    const econ = this.state.economy;
+    econ.coin = Number((econ.coin + coin).toFixed(3));
+    econ.lastWaveBlocksFound = r.signatures;
+    econ.lastWaveBlocksPool = totalSignatures;
+    econ.lastWaveBlockShare = share;
+    econ.frontierIntelUnlocked = share > ECONOMY_CONFIG.frontierRevealThreshold;
+    this.state.summary.blocksFoundTotal += r.signatures;
+    this.state.summary.totalCoinEarned = Number((this.state.summary.totalCoinEarned + coin).toFixed(3));
+    if (this.state.lastSettlement) {
+      this.state.lastSettlement.blocks = {
+        share,
+        blocksFound: r.signatures,
+        rivalBlocks: Math.max(0, totalSignatures - r.signatures),
+        blocksPool: totalSignatures,
+        coinEarned: coin,
+        exceededMajority: econ.frontierIntelUnlocked,
+      };
+    }
+    this.events.emit('waveCompleted', {
+      wave: this.state.wave,
+      blocksFound: r.signatures,
+      blocksPool: totalSignatures,
+    });
+    this.events.emit('toast', {
+      message: `Round ${this.state.wave} settled. Signed ${r.signatures}/${totalSignatures} (${(share * 100).toFixed(1)}% share), ${r.confirmations} confirmations, +${coin.toFixed(2)} Coin.`,
+      tone: 'success',
+    });
+  }
+
+  public endGame(reason: string): void {
+    this.state.endReason = reason;
+    this.state.phase = 'game_over';
+    this.events.emit('gameOver', { wave: this.state.wave });
     this.notify();
   }
 

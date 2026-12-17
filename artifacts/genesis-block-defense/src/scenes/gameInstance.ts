@@ -2,14 +2,23 @@ import Phaser from 'phaser';
 import { GameEngine } from '@/core/state';
 import { BootScene } from './BootScene';
 import { MapScene } from './MapScene';
+import { Match } from '@/systems/match';
 
 let singletonEngine: GameEngine | null = null;
+let singletonMatch: Match | null = null;
 
 export function getGameEngine(): GameEngine {
   if (!singletonEngine) {
     singletonEngine = new GameEngine(1337);
+    singletonMatch = new Match(singletonEngine);
   }
   return singletonEngine;
+}
+
+/** The six-pool match wrapping the player's engine. */
+export function getMatch(): Match {
+  getGameEngine();
+  return singletonMatch!;
 }
 
 export interface MountedGameHandle {
@@ -17,6 +26,7 @@ export interface MountedGameHandle {
   zoomIn: () => void;
   zoomOut: () => void;
   resetCamera: () => void;
+  showWholeMap: () => void;
   destroy: () => void;
 }
 
@@ -38,6 +48,7 @@ export function mountPhaserGame(
   });
 
   game.registry.set('engine', engine);
+  game.registry.set('match', getMatch());
 
   const getMapScene = (): MapScene | null => {
     const s = game.scene.getScene('MapScene');
@@ -49,6 +60,7 @@ export function mountPhaserGame(
     zoomIn: () => getMapScene()?.zoomBy(0.2),
     zoomOut: () => getMapScene()?.zoomBy(-0.2),
     resetCamera: () => getMapScene()?.resetCamera(),
+    showWholeMap: () => getMapScene()?.showWholeMap(),
     destroy: () => {
       game.destroy(true);
     },

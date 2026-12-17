@@ -12,6 +12,7 @@ import {
   type HexCoord,
 } from '@/core/hex';
 import type { SeededRng } from '@/core/rng';
+import { isInWedge } from '@/core/wedge';
 import {
   getPathLengthRewardMultiplier,
   getWaveEntranceCount,
@@ -359,6 +360,9 @@ export function generateTile(
     (directionIdx + 2) % 6,
     (directionIdx + 4) % 6,
   ].filter((d) => d !== oppositeDir);
+  // Prefer entrances that keep the board inside its hexagon wedge (stable order otherwise).
+  const inW = (d: number) => (isInWedge(hexAdd(center, TILE_NEIGHBOR_OFFSETS[d])) ? 1 : 0);
+  outwardDirs.sort((a, b) => inW(b) - inW(a));
 
   const requestedEntrances =
     overrides?.entranceCount != null
@@ -461,6 +465,7 @@ export function generateFrontierCandidates(
   for (const dir of entranceDirections) {
     const center = hexAdd(furthestTile.center, TILE_NEIGHBOR_OFFSETS[dir]);
     if (occupiedCenters.has(hexKey(center))) continue;
+    if (!isInWedge(center)) continue;
 
     const previewTile = generateTile(
       `tile-${existingTiles.length}`,
@@ -491,7 +496,12 @@ export function generateFrontierCandidates(
       (parentDir + 2) % 6,
       (parentDir + 4) % 6,
     ];
-    for (const dir of fallbackDirs) {
+    // Try in-wedge directions first; leave the wedge only if completely boxed in.
+    const ordered = [
+      ...fallbackDirs.filter((d) => isInWedge(hexAdd(furthestTile.center, TILE_NEIGHBOR_OFFSETS[d]))),
+      ...fallbackDirs.filter((d) => !isInWedge(hexAdd(furthestTile.center, TILE_NEIGHBOR_OFFSETS[d]))),
+    ];
+    for (const dir of ordered) {
       const center = hexAdd(furthestTile.center, TILE_NEIGHBOR_OFFSETS[dir]);
       if (occupiedCenters.has(hexKey(center))) continue;
       const previewTile = generateTile(
