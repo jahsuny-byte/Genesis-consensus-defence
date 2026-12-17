@@ -11,6 +11,13 @@ import {
   type RelicHooks,
 } from '@/data/economy';
 import { SPAWN_AND_ECON_CONFIG } from '@/data/simulation';
+import type { SeededRng } from '@/core/rng';
+import {
+  settleConsensusWave,
+  type ConsensusState,
+  type ConsensusWaveInput,
+  type ConsensusWaveResult,
+} from '@/systems/consensus';
 
 export interface EconomyState {
   energy: number;
@@ -193,6 +200,8 @@ export interface WaveEconomySettlement {
   energyBillFiat: number;
   billPaid: boolean;
   blocks: BlockShareResult;
+  /** Present when the wave was settled by signatures and confirmations. */
+  consensus?: ConsensusWaveResult;
   priceBefore: number;
   priceAfter: number;
 }
@@ -205,6 +214,11 @@ export function settleWaveEconomy(
   econ: EconomyState,
   wave: number,
   tileRewardMultiplier: number = 1,
+  consensus?: {
+    state: ConsensusState;
+    input: Omit<ConsensusWaveInput, 'blockReward'>;
+    rng: SeededRng;
+  },
 ): WaveEconomySettlement {
   const plant = POWER_SOURCES[econ.powerSource];
   const preview = computeWaveProductionPreview(econ);
@@ -230,7 +244,27 @@ export function settleWaveEconomy(
   const miningHashPower = effectiveHashProduced + Math.round(econ.hash * 0.35);
   econ.hash += effectiveHashProduced;
 
-  const blocks = calculateBlockShare(miningHashPower, wave);
+  let blocks: BlockShareResult;
+  let consensusResult: ConsensusWaveResult | undefined;
+  if (consensus) {
+    // Kill-based mining: signatures (first kills) + decaying confirmations.
+    consensusResult = settleConsensusWave(
+      consensus.state,
+      { ...consensus.input, blockReward: getWaveBlockReward(wave) },
+      consensus.rng,
+    );
+    const total = consensusResult.totalSignatures;
+    blocks = {
+      share: consensusResult.playerShare,
+      blocksFound: consensusResult.signaturesByPool[0],
+      rivalBlocks: Math.max(0, total - consensusResult.signaturesByPool[0]),
+      blocksPool: total,
+      coinEarned: Number((consensusResult.signatureCoin + consensusResult.confirmationCoin).toFixed(3)),
+      exceededMajority: consensusResult.playerShare > ECONOMY_CONFIG.frontierRevealThreshold,
+    };
+  } else {
+    blocks = calculateBlockShare(miningHashPower, wave);
+  }
   const adjustedCoinEarned = Number((blocks.coinEarned * tileRewardMultiplier).toFixed(3));
   econ.coin = Number((econ.coin + adjustedCoinEarned).toFixed(3));
   econ.lastWaveBlocksFound = blocks.blocksFound;
@@ -265,6 +299,7 @@ export function settleWaveEconomy(
     energyBillFiat: preview.energyBillFiat,
     billPaid,
     blocks: { ...blocks, coinEarned: adjustedCoinEarned },
+    consensus: consensusResult,
     priceBefore,
     priceAfter: econ.coinPrice,
   };

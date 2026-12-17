@@ -7,6 +7,7 @@ import {
   type HexCoord,
 } from './hex';
 import { SeededRng, type RngState } from './rng';
+import { createInitialConsensusState, type ConsensusState } from '@/systems/consensus';
 import {
   BANNER_EVENT_CONFIG,
   COMBAT_CONFIG,
@@ -136,6 +137,12 @@ export interface GameState {
   nextEntitySeq: number;
 
   economy: EconomyState;
+  /** Six pools: signatures, confirmations and rolling share. */
+  consensus: ConsensusState;
+  /** Originals signed / leaked / spawned during the active wave. */
+  waveSignatures: number;
+  waveLeaks: number;
+  waveOriginals: number;
   lastSettlement: WaveEconomySettlement | null;
 
   // Progression & banner token system
@@ -201,6 +208,10 @@ export function createInitialGameState(seed: number = SIMULATION_CONFIG.defaultS
     nextEntitySeq: 1,
 
     economy: createInitialEconomyState(),
+    consensus: createInitialConsensusState(new SeededRng((seed ^ 0x5eed) >>> 0)),
+    waveSignatures: 0,
+    waveLeaks: 0,
+    waveOriginals: 0,
     lastSettlement: null,
 
     difficulty: 'standard',
@@ -246,6 +257,13 @@ export function deserializeGameState(json: string): GameState {
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.tiles) || !parsed.economy) {
     throw new Error('Invalid Genesis Block Defense save payload');
   }
+  // Older saves predate the consensus system.
+  if (!parsed.consensus) {
+    parsed.consensus = createInitialConsensusState(new SeededRng((parsed.seed ^ 0x5eed) >>> 0));
+  }
+  parsed.waveSignatures ??= 0;
+  parsed.waveLeaks ??= 0;
+  parsed.waveOriginals ??= 0;
   return parsed;
 }
 
@@ -497,6 +515,9 @@ export class GameEngine {
 
     // Queue spawns from all entrances on the newly revealed tile
     this.state.spawnQueue = buildWaveSpawnQueue(nextWave, revealed, this.rng);
+    this.state.waveOriginals = this.state.spawnQueue.length;
+    this.state.waveSignatures = 0;
+    this.state.waveLeaks = 0;
 
     this.events.emit('waveStarted', { wave: nextWave, tileId: revealed.id });
     this.events.emit('focusTile', revealed.center);
@@ -648,6 +669,7 @@ export class GameEngine {
 
   private handleEnemyLeak(enemy: CombatEnemy): void {
     const def = ENEMY_DEFINITIONS[enemy.type];
+    if (!enemy.isClone) this.state.waveLeaks += 1;
     this.state.baseHp = Math.max(0, this.state.baseHp - enemy.leakDamage);
 
     // Leech steals coin on leak
@@ -685,6 +707,8 @@ export class GameEngine {
 
     this.state.economy.coin = Number((this.state.economy.coin + coinReward).toFixed(3));
     this.state.summary.enemiesKilled += 1;
+    // First kill of an original transaction = a signature for the player's pool.
+    if (!enemy.isClone) this.state.waveSignatures += 1;
     this.state.summary.totalCoinEarned = Number(
       (this.state.summary.totalCoinEarned + coinReward).toFixed(3),
     );
@@ -747,7 +771,23 @@ export class GameEngine {
       this.state.economy,
       this.state.wave,
       activeTile?.rewardMultiplier ?? 1,
+      {
+        state: this.state.consensus,
+        input: {
+          playerSignatures: this.state.waveSignatures,
+          playerLeaks: this.state.waveLeaks,
+          waveSize: Math.max(
+            this.state.waveOriginals,
+            this.state.waveSignatures + this.state.waveLeaks,
+          ),
+        },
+        rng: this.rng,
+      },
     );
+    this.syncRng();
+    this.state.waveSignatures = 0;
+    this.state.waveLeaks = 0;
+    this.state.waveOriginals = 0;
     this.state.lastSettlement = settlement;
     this.state.summary.blocksFoundTotal += settlement.blocks.blocksFound;
     this.state.summary.totalCoinEarned = Number(
@@ -767,7 +807,7 @@ export class GameEngine {
       ? ' >50% blocks mined — Frontier intel unlocked!'
       : '';
     this.events.emit('toast', {
-      message: `Wave ${this.state.wave} cleared! Found ${settlement.blocks.blocksFound}/${settlement.blocks.blocksPool} blocks.${intelMsg}`,
+      message: `Wave ${this.state.wave} cleared! Signed ${settlement.blocks.blocksFound}/${settlement.blocks.blocksPool} blocks (${(settlement.blocks.share * 100).toFixed(1)}% share), ${settlement.consensus?.playerConfirmations ?? 0} confirmations.${intelMsg}`,
       tone: 'success',
     });
 

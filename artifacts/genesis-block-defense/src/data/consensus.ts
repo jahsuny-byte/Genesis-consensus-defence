@@ -1,0 +1,32 @@
+/**
+ * Consensus (signature / confirmation) tuning. All values are placeholders to tune.
+ *
+ * Signature: the first kill of a transaction (creep). The signer's pool gets the share.
+ * Confirmation: a later kill of a respawned copy on another board. Rewards decay by order.
+ */
+export const CONSENSUS_CONFIG = {
+  /** Number of pools at the table, including the player. */
+  poolCount: 6,
+  /** Pool colors; index 0 is the player. */
+  poolColors: ['#f7931a', '#3b82f6', '#22c55e', '#ef4444', '#a855f7', '#eab308'],
+  poolNames: ['You', 'Azure', 'Verdant', 'Crimson', 'Violet', 'Gold'],
+  /** Bot pool strength: fraction of their own wave they sign. */
+  botSkillMin: 0.55,
+  botSkillMax: 0.85,
+  /** Per-wave random swing applied to bot performance (+/-). */
+  botJitter: 0.12,
+  /** Rolling share window, in waves. Smooths the signer bonus. */
+  shareWindowWaves: 5,
+  /** Signature reward = block reward * this. */
+  signatureRewardMult: 1.0,
+  /** First confirmation pays block reward * this, before decay and bonus. */
+  confirmationBaseMult: 0.35,
+  /** Each later confirmer gets this fraction of the previous one. */
+  confirmationDecay: 0.6,
+  /** Signer-share bonus curve (see signerBonus). */
+  bonusBandLow: 0.2,
+  bonusBandHigh: 0.4,
+  bonusAtBandHigh: 1.3,
+  bonusAtMajority: 2.0,
+  majorityShare: 0.51,
+};

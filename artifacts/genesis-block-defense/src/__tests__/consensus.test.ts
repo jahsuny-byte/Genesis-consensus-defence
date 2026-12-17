@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { SeededRng } from '@/core/rng';
+import {
+  confirmationReward,
+  createInitialConsensusState,
+  getRollingShare,
+  settleConsensusWave,
+  signerBonus,
+} from '@/systems/consensus';
+import { GameEngine, serializeGameState } from '@/core/state';
+
+describe('consensus: signatures, confirmations, signer bonus', () => {
+  it('signer bonus is flat below 20%, gentle to 40%, steep to 51%', () => {
+    expect(signerBonus(0.1)).toBe(1);
+    expect(signerBonus(0.2)).toBe(1);
+    expect(signerBonus(0.4)).toBeCloseTo(1.3, 5);
+    expect(signerBonus(0.51)).toBeCloseTo(2.0, 5);
+    expect(signerBonus(0.9)).toBeCloseTo(2.0, 5);
+    expect(signerBonus(0.45) - signerBonus(0.4)).toBeGreaterThan(signerBonus(0.25) - signerBonus(0.2));
+  });
+
+  it('confirmation rewards decay with order', () => {
+    const r1 = confirmationReward(1, 1, 1);
+    const r2 = confirmationReward(1, 2, 1);
+    const r5 = confirmationReward(1, 5, 1);
+    expect(r1).toBeGreaterThan(r2);
+    expect(r2).toBeGreaterThan(r5);
+    expect(confirmationReward(1, 1, 2)).toBeCloseTo(r1 * 2, 6);
+  });
+
+  it('player signatures come from kills and leaks go to bots', () => {
+    const st = createInitialConsensusState(new SeededRng(1));
+    const res = settleConsensusWave(st, { playerSignatures: 10, playerLeaks: 4, waveSize: 14, blockReward: 1 }, new SeededRng(2));
+    expect(res.signaturesByPool[0]).toBe(10);
+    expect(res.totalSignatures).toBeGreaterThan(10);
+    expect(res.signatureCoin).toBeCloseTo(10, 3);
+    expect(getRollingShare(st, 0)).toBeCloseTo(10 / res.totalSignatures, 6);
+  });
+
+  it('is deterministic for the same seed', () => {
+    const run = () => {
+      const st = createInitialConsensusState(new SeededRng(7));
+      const rng = new SeededRng(9);
+      const out = [];
+      for (let w = 0; w < 6; w++) out.push(settleConsensusWave(st, { playerSignatures: 8 + w, playerLeaks: w % 3, waveSize: 10 + w, blockReward: 0.85 }, rng));
+      return JSON.stringify({ st, out });
+    };
+    expect(run()).toBe(run());
+  });
+
+  it('two engines with the same seed produce identical state', () => {
+    const a = new GameEngine(1234);
+    const b = new GameEngine(1234);
+    expect(serializeGameState(a.state)).toBe(serializeGameState(b.state));
+    expect(a.state.consensus.pools).toHaveLength(6);
+  });
+});
