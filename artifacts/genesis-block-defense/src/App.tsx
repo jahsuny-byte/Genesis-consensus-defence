@@ -4,6 +4,7 @@ import { TopBar, WavePanel, DebugBar, TowerBuildBar } from '@/scenes/HudOverlay'
 import { IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
 import { TowerPanel } from '@/scenes/TowerPanel';
 import { BannerModal } from '@/scenes/BannerModal';
+import { BannerHubPanel } from '@/scenes/BannerHubPanel';
 import { BaseOverlay } from '@/scenes/BaseOverlay';
 import { GameOverModal } from '@/scenes/GameOverModal';
 import { DebugSaveModal } from '@/scenes/DebugSaveModal';
@@ -20,6 +21,7 @@ function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [baseOpen, setBaseOpen] = useState(true);
   const [towerOpen, setTowerOpen] = useState(false);
+  const [bannersOpen, setBannersOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const toastSeq = useRef(0);
 
@@ -67,15 +69,17 @@ function App() {
       <div ref={hostRef} className="fixed inset-0" data-testid="canvas-phaser" />
       <div className="scan" />
       <div className="fixed inset-0 pointer-events-none z-10">
-        <TopBar engine={engine} state={state} handle={handle} baseOpen={baseOpen} towerOpen={showTower}
-          onToggleBase={() => setBaseOpen((v) => !v)}
+        <TopBar engine={engine} state={state} handle={handle} baseOpen={baseOpen} towerOpen={showTower} bannersOpen={bannersOpen}
+          onToggleBase={() => { setBaseOpen((v) => !v); if (!baseOpen) setBannersOpen(false); }}
           onToggleTower={() => { if (showTower) { setTowerOpen(false); engine.selectTower(null); } else setTowerOpen(true); }}
+          onToggleBanners={() => { setBannersOpen((v) => !v); if (!bannersOpen) setBaseOpen(false); }}
           onOpenSave={() => setSaveOpen(true)} />
         <div className="absolute left-2 top-[76px] flex flex-col gap-2 max-sm:top-[150px]">
           <WavePanel engine={engine} state={state} />
           {showTower && <TowerPanel engine={engine} state={state} onClose={() => { setTowerOpen(false); engine.selectTower(null); }} />}
         </div>
         {baseOpen && <BaseOverlay engine={engine} state={state} onClose={() => setBaseOpen(false)} />}
+        {bannersOpen && <BannerHubPanel engine={engine} state={state} onClose={() => setBannersOpen(false)} />}
         <div className="absolute left-2 bottom-2 flex flex-col items-start gap-1.5">
           <TowerBuildBar engine={engine} state={state} />
           <DebugBar engine={engine} state={state} onOpenSave={() => setSaveOpen(true)} />

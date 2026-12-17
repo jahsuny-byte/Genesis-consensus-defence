@@ -1,0 +1,1202 @@
+import type { AttackModifierId } from './modifiers';
+
+export type BannerRarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export type RarityValueTable = Record<BannerRarity, number>;
+
+export const DEFAULT_RARITY_MULTIPLIERS: RarityValueTable = {
+  common: 1,
+  rare: 2,
+  epic: 3,
+  legendary: 5,
+};
+
+export type GenericStatId =
+  | 'damage'
+  | 'attack_speed'
+  | 'range'
+  | 'accuracy'
+  | 'crit_chance'
+  | 'crit_damage'
+  | 'energy_efficiency'
+  | 'bounty';
+
+export interface GenericStatDef {
+  id: GenericStatId;
+  name: string;
+  shortLabel: string;
+  description: string;
+  accentHex: string;
+  /** Base additive effect per 1.0 boost total */
+  perBoostUnit: number;
+  /** Optional override of the default 1/2/3/5 rarity table */
+  rarityTable?: RarityValueTable;
+  /** Hard ceiling for the computed stat (e.g. 1.0 = 100% crit/accuracy) */
+  cap?: number;
+  /** Whether diminishing returns can apply near the ceiling */
+  diminishingReturns?: boolean;
+  /** Fraction of remaining gap closed per boost unit when diminishing returns is active */
+  diminishingRate?: number;
+  unit: 'pct' | 'hex' | 'rate' | 'mult';
+}
+
+export const GENERIC_STATS: Record<GenericStatId, GenericStatDef> = {
+  damage: {
+    id: 'damage',
+    name: 'Damage',
+    shortLabel: 'DMG',
+    description: '+12% base damage per boost unit.',
+    accentHex: '#f87171',
+    perBoostUnit: 0.12,
+    unit: 'pct',
+  },
+  attack_speed: {
+    id: 'attack_speed',
+    name: 'Attack Speed',
+    shortLabel: 'SPD',
+    description: '+8% fire rate per boost unit (capped).',
+    accentHex: '#38bdf8',
+    perBoostUnit: 0.08,
+    cap: 5.0, // max shots/sec
+    diminishingReturns: true,
+    diminishingRate: 0.16,
+    unit: 'rate',
+  },
+  range: {
+    id: 'range',
+    name: 'Range',
+    shortLabel: 'RNG',
+    description: '+0.25 hex range per boost unit (capped).',
+    accentHex: '#34d399',
+    perBoostUnit: 0.25,
+    cap: 8.0, // max hexes
+    diminishingReturns: true,
+    diminishingRate: 0.14,
+    unit: 'hex',
+  },
+  accuracy: {
+    id: 'accuracy',
+    name: 'Accuracy',
+    shortLabel: 'ACC',
+    description: '+10% evasion bypass per boost unit (max 100%).',
+    accentHex: '#a78bfa',
+    perBoostUnit: 0.1,
+    cap: 1.0,
+    diminishingReturns: false,
+    unit: 'pct',
+  },
+  crit_chance: {
+    id: 'crit_chance',
+    name: 'Crit Chance',
+    shortLabel: 'CRIT%',
+    description: '+8% critical strike chance per boost unit (max 100%).',
+    accentHex: '#fbbf24',
+    perBoostUnit: 0.08,
+    cap: 1.0,
+    diminishingReturns: false,
+    unit: 'pct',
+  },
+  crit_damage: {
+    id: 'crit_damage',
+    name: 'Crit Damage',
+    shortLabel: 'CDMG',
+    description: '+20% critical strike multiplier per boost unit.',
+    accentHex: '#fb923c',
+    perBoostUnit: 0.2,
+    unit: 'mult',
+  },
+  energy_efficiency: {
+    id: 'energy_efficiency',
+    name: 'Energy Efficiency',
+    shortLabel: 'EFF',
+    description: '-8% skill energy cost per boost unit (capped at 80%).',
+    accentHex: '#2dd4bf',
+    perBoostUnit: 0.08,
+    cap: 0.8,
+    diminishingReturns: true,
+    diminishingRate: 0.18,
+    unit: 'pct',
+  },
+  bounty: {
+    id: 'bounty',
+    name: 'Bounty',
+    shortLabel: 'COIN',
+    description: '+15% coin bounty per kill per boost unit.',
+    accentHex: '#f59e0b',
+    perBoostUnit: 0.15,
+    unit: 'pct',
+  },
+};
+
+export const GENERIC_STAT_IDS: GenericStatId[] = Object.keys(
+  GENERIC_STATS,
+) as GenericStatId[];
+
+export type SkillEffectKey =
+  // Chain Lightning
+  | 'chain_bounces'
+  | 'chain_decay_reduction'
+  | 'chain_jump_range'
+  | 'chain_fork_chance'
+  | 'chain_static_slow'
+  | 'chain_arc_damage'
+  | 'chain_conductor_crit'
+  | 'chain_overcharge'
+  | 'chain_grounding'
+  | 'chain_surge_speed'
+  // Rail Penetration
+  | 'pierce_count'
+  | 'pierce_decay_reduction'
+  | 'pierce_range_retain'
+  | 'pierce_armor_ignore'
+  | 'pierce_cryo_slow'
+  | 'pierce_line_damage'
+  | 'pierce_shatter_crit'
+  | 'pierce_overpen'
+  | 'pierce_heavy_slug'
+  | 'pierce_velocity'
+  // Thermal Splash
+  | 'splash_radius'
+  | 'splash_density'
+  | 'splash_damage_ratio'
+  | 'splash_afterburn'
+  | 'splash_concussion_slow'
+  | 'splash_cluster_bombs'
+  | 'splash_focused_core'
+  | 'splash_shrapnel_shred'
+  | 'splash_shockwave'
+  | 'splash_volatile_kills'
+  // Consensus Aura
+  | 'aura_slow_power'
+  | 'aura_tick_damage'
+  | 'aura_pulse_echo'
+  | 'aura_chill_duration'
+  | 'aura_frostbite_amp'
+  | 'aura_armor_sap'
+  | 'aura_cryo_lock'
+  | 'aura_wide_field'
+  | 'aura_drain_bounty'
+  | 'aura_harmonic_haste'
+  // Hash Burn (DoT)
+  | 'dot_burn_power'
+  | 'dot_duration'
+  | 'dot_spread_radius'
+  | 'dot_armor_pierce'
+  | 'dot_stack_cap'
+  | 'dot_cauterize_slow'
+  | 'dot_volatile_pop'
+  | 'dot_searing_amp'
+  | 'dot_ember_bounty'
+  | 'dot_smolder_tick'
+  // Armor Shred
+  | 'shred_strip_amount'
+  | 'shred_max_stacks'
+  | 'shred_duration'
+  | 'shred_vuln_amp'
+  | 'shred_splash_fracture'
+  | 'shred_cripple_slow'
+  | 'shred_brittle_crit'
+  | 'shred_sunder_dmg'
+  | 'shred_corrosion_dot'
+  | 'shred_breach_bounty';
+
+export interface TowerSkillDef {
+  id: SkillEffectKey;
+  towerType: AttackModifierId;
+  name: string;
+  shortLabel: string;
+  description: string;
+  accentHex: string;
+  tags: string[];
+  /** Mutual exclusions: if the tower holds any of these, this skill is never offered */
+  conflictsWith?: SkillEffectKey[];
+  /** Fractional accumulation: whole steps apply each time total reaches an integer */
+  fractional?: boolean;
+  /** Effect value per 1.0 boost total */
+  perBoostUnit: number;
+  /** Optional 4-value rarity override */
+  rarityTable?: RarityValueTable;
+  /** Optional hard cap (e.g. 0% decay floor, 80% slow cap, 100% chance cap) */
+  cap?: number;
+  capDirection?: 'max' | 'min';
+  /** Base value before boosts (used for decay-reduction floors like 25% -> 0%) */
+  baseValue?: number;
+  unitLabel: string;
+}
+
+export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
+  // ==================== CHAIN LIGHTNING (10 skills) ====================
+  chain_bounces: {
+    id: 'chain_bounces',
+    towerType: 'chain',
+    name: 'Bounces',
+    shortLabel: 'BOUNCE',
+    description: 'Adds extra lightning bounces (fractional progress builds whole bounces).',
+    accentHex: '#38bdf8',
+    tags: ['arc', 'multi'],
+    fractional: true,
+    perBoostUnit: 0.35,
+    rarityTable: { common: 1, rare: 2, epic: 3, legendary: 5 },
+    unitLabel: 'bounces',
+  },
+  chain_decay_reduction: {
+    id: 'chain_decay_reduction',
+    towerType: 'chain',
+    name: 'Decay',
+    shortLabel: 'DECAY',
+    description: 'Reduces bounce damage decay toward 0% floor.',
+    accentHex: '#0ea5e9',
+    tags: ['arc', 'amp'],
+    perBoostUnit: 0.04,
+    baseValue: 0.25,
+    cap: 0,
+    capDirection: 'min',
+    unitLabel: '% decay',
+  },
+  chain_jump_range: {
+    id: 'chain_jump_range',
+    towerType: 'chain',
+    name: 'Arc Reach',
+    shortLabel: 'REACH',
+    description: '+0.35 hex jump reach between chained targets per boost.',
+    accentHex: '#7dd3fc',
+    tags: ['arc', 'range'],
+    perBoostUnit: 0.35,
+    cap: 5.0,
+    capDirection: 'max',
+    unitLabel: 'hex',
+  },
+  chain_fork_chance: {
+    id: 'chain_fork_chance',
+    towerType: 'chain',
+    name: 'Fork Chance',
+    shortLabel: 'FORK',
+    description: '+10% chance per boost for each bounce to split into 2 arcs (max 100%).',
+    accentHex: '#bae6fd',
+    tags: ['arc', 'multi'],
+    perBoostUnit: 0.1,
+    cap: 1.0,
+    capDirection: 'max',
+    unitLabel: '%',
+  },
+  chain_static_slow: {
+    id: 'chain_static_slow',
+    towerType: 'chain',
+    name: 'Static Shock',
+    shortLabel: 'STATIC',
+    description: 'Chained hits slow enemies by +6% per boost (max 60%).',
+    accentHex: '#60a5fa',
+    tags: ['control', 'arc'],
+    perBoostUnit: 0.06,
+    cap: 0.6,
+    capDirection: 'max',
+    unitLabel: '% slow',
+  },
+  chain_arc_damage: {
+    id: 'chain_arc_damage',
+    towerType: 'chain',
+    name: 'High Voltage',
+    shortLabel: 'VOLT',
+    description: '+14% bonus damage on chained targets per boost.',
+    accentHex: '#38bdf8',
+    tags: ['amp', 'arc'],
+    perBoostUnit: 0.14,
+    unitLabel: '%',
+  },
+  chain_conductor_crit: {
+    id: 'chain_conductor_crit',
+    towerType: 'chain',
+    name: 'Live Wire',
+    shortLabel: 'WIRE',
+    description: '+7% crit chance on bounced arcs per boost (max 100%).',
+    accentHex: '#fbbf24',
+    tags: ['amp', 'crit'],
+    perBoostUnit: 0.07,
+    cap: 1.0,
+    capDirection: 'max',
+    unitLabel: '% crit',
+  },
+  chain_overcharge: {
+    id: 'chain_overcharge',
+    towerType: 'chain',
+    name: 'Overcharge',
+    shortLabel: 'OVRCHG',
+    description: '+22% primary hit damage per boost. Conflicts with Grounding.',
+    accentHex: '#f43f5e',
+    tags: ['amp', 'single'],
+    conflictsWith: ['chain_grounding'],
+    perBoostUnit: 0.22,
+    unitLabel: '%',
+  },
+  chain_grounding: {
+    id: 'chain_grounding',
+    towerType: 'chain',
+    name: 'Grounding',
+    shortLabel: 'GROUND',
+    description: 'Strips +1.5 flat armor on every chained target per boost. Conflicts with Overcharge.',
+    accentHex: '#facc15',
+    tags: ['control', 'shred'],
+    conflictsWith: ['chain_overcharge'],
+    perBoostUnit: 1.5,
+    unitLabel: 'armor',
+  },
+  chain_surge_speed: {
+    id: 'chain_surge_speed',
+    towerType: 'chain',
+    name: 'Capacitor Surge',
+    shortLabel: 'SURGE',
+    description: '+7% fire rate per boost when chaining through enemies.',
+    accentHex: '#22d3ee',
+    tags: ['multi', 'speed'],
+    perBoostUnit: 0.07,
+    cap: 1.5,
+    capDirection: 'max',
+    unitLabel: '% spd',
+  },
+
+  // ==================== RAIL PENETRATION (10 skills) ====================
+  pierce_count: {
+    id: 'pierce_count',
+    towerType: 'penetration',
+    name: 'Extra Pierces',
+    shortLabel: 'PIERCE+',
+    description: 'Adds extra targets pierced in a line (fractional progress builds whole pierces).',
+    accentHex: '#22d3ee',
+    tags: ['line', 'multi'],
+    fractional: true,
+    perBoostUnit: 0.4,
+    unitLabel: 'pierces',
+  },
+  pierce_decay_reduction: {
+    id: 'pierce_decay_reduction',
+    towerType: 'penetration',
+    name: 'Decay',
+    shortLabel: 'DECAY',
+    description: 'Reduces pierce damage loss toward 0% floor.',
+    accentHex: '#06b6d4',
+    tags: ['line', 'amp'],
+    perBoostUnit: 0.06,
+    baseValue: 0.5,
+    cap: 0,
+    capDirection: 'min',
+    unitLabel: '% decay',
+  },
+  pierce_range_retain: {
+    id: 'pierce_range_retain',
+    towerType: 'penetration',
+    name: 'Rail Extension',
+    shortLabel: 'EXTEND',
+    description: '+8% pierce range retention per boost (max 95%).',
+    accentHex: '#67e8f9',
+    tags: ['line', 'range'],
+    perBoostUnit: 0.08,
+    cap: 0.95,
+    capDirection: 'max',
+    unitLabel: '%',
+  },
+  pierce_armor_ignore: {
+    id: 'pierce_armor_ignore',
+    towerType: 'penetration',
+    name: 'Sabot Tip',
+    shortLabel: 'SABOT',
+    description: 'Ignores +12% of enemy armor per boost (max 100%).',
+    accentHex: '#facc15',
+    tags: ['amp', 'shred'],
+    perBoostUnit: 0.12,
+    cap: 1.0,
+    capDirection: 'max',
+    unitLabel: '%',
+  },
+  pierce_cryo_slow: {
+    id: 'pierce_cryo_slow',
+    towerType: 'penetration',
+    name: 'Cryo Lance',
+    shortLabel: 'CRYO',
+    description: 'Pierced enemies are slowed by +8% per boost (max 70%).',
+    accentHex: '#38bdf8',
+    tags: ['control', 'line'],
+    perBoostUnit: 0.08,
+    cap: 0.7,
+    capDirection: 'max',
+    unitLabel: '% slow',
+  },
+  pierce_line_damage: {
+    id: 'pierce_line_damage',
+    towerType: 'penetration',
+    name: 'Kinetic Rail',
+    shortLabel: 'KINETIC',
+    description: '+15% damage per boost to all targets along the rail beam.',
+    accentHex: '#22d3ee',
+    tags: ['amp', 'line'],
+    perBoostUnit: 0.15,
+    unitLabel: '%',
+  },
+  pierce_shatter_crit: {
+    id: 'pierce_shatter_crit',
+    towerType: 'penetration',
+    name: 'Hypervelocity Crit',
+    shortLabel: 'H-CRIT',
+    description: '+25% crit damage on rail shots per boost.',
+    accentHex: '#fbbf24',
+    tags: ['amp', 'crit'],
+    perBoostUnit: 0.25,
+    unitLabel: '%',
+  },
+  pierce_overpen: {
+    id: 'pierce_overpen',
+    towerType: 'penetration',
+    name: 'Overpenetration',
+    shortLabel: 'OVERPEN',
+    description: 'Each pierced target deals +8% bonus damage to the next. Conflicts with Heavy Slug.',
+    accentHex: '#0ea5e9',
+    tags: ['multi', 'amp'],
+    conflictsWith: ['pierce_heavy_slug'],
+    perBoostUnit: 0.08,
+    unitLabel: '%/hit',
+  },
+  pierce_heavy_slug: {
+    id: 'pierce_heavy_slug',
+    towerType: 'penetration',
+    name: 'Heavy Slug',
+    shortLabel: 'SLUG',
+    description: '+28% damage to the primary target per boost. Conflicts with Overpenetration.',
+    accentHex: '#f87171',
+    tags: ['single', 'amp'],
+    conflictsWith: ['pierce_overpen'],
+    perBoostUnit: 0.28,
+    unitLabel: '%',
+  },
+  pierce_velocity: {
+    id: 'pierce_velocity',
+    towerType: 'penetration',
+    name: 'Coil Accelerator',
+    shortLabel: 'COIL',
+    description: '+0.3 hex bonus range per boost.',
+    accentHex: '#34d399',
+    tags: ['range', 'line'],
+    perBoostUnit: 0.3,
+    cap: 4.0,
+    capDirection: 'max',
+    unitLabel: 'hex',
+  },
+
+  // ==================== THERMAL SPLASH (10 skills) ====================
+  splash_radius: {
+    id: 'splash_radius',
+    towerType: 'splash',
+    name: 'Blast Radius',
+    shortLabel: 'RADIUS',
+    description: '+0.22 hex explosion radius per boost (max +3.0 hex).',
+    accentHex: '#f97316',
+    tags: ['aoe', 'range'],
+    perBoostUnit: 0.22,
+    cap: 3.0,
+    capDirection: 'max',
+    unitLabel: 'hex',
+  },
+  splash_density: {
+    id: 'splash_density',
+    towerType: 'splash',
+    name: 'Decay',
+    shortLabel: 'DECAY',
+    description: 'Reduces edge falloff decay toward 0% floor (full blast damage everywhere).',
+    accentHex: '#fb923c',
+    tags: ['aoe', 'amp'],
+    perBoostUnit: 0.08,
+    baseValue: 0.5,
+    cap: 0,
+    capDirection: 'min',
+    unitLabel: '% decay',
+  },
+  splash_damage_ratio: {
+    id: 'splash_damage_ratio',
+    towerType: 'splash',
+    name: 'Payload',
+    shortLabel: 'PAYLOAD',
+    description: '+10% splash damage ratio per boost.',
+    accentHex: '#ea580c',
+    tags: ['aoe', 'amp'],
+    perBoostUnit: 0.1,
+    unitLabel: '%',
+  },
+  splash_afterburn: {
+    id: 'splash_afterburn',
+    towerType: 'splash',
+    name: 'Thermite Burn',
+    shortLabel: 'BURN',
+    description: 'Splash ignites enemies for +10% hit damage/sec DoT per boost.',
+    accentHex: '#10b981',
+    tags: ['aoe', 'dot'],
+    perBoostUnit: 0.1,
+    unitLabel: '%/s',
+  },
+  splash_concussion_slow: {
+    id: 'splash_concussion_slow',
+    towerType: 'splash',
+    name: 'Concussion',
+    shortLabel: 'CONCUSS',
+    description: 'Blast wave slows enemies by +6% per boost (max 60%).',
+    accentHex: '#60a5fa',
+    tags: ['aoe', 'control'],
+    perBoostUnit: 0.06,
+    cap: 0.6,
+    capDirection: 'max',
+    unitLabel: '% slow',
+  },
+  splash_cluster_bombs: {
+    id: 'splash_cluster_bombs',
+    towerType: 'splash',
+    name: 'Cluster Shells',
+    shortLabel: 'CLUSTER',
+    description: 'Adds secondary bomblets (fractional progress builds whole bomblets). Conflicts with Focused Core.',
+    accentHex: '#f59e0b',
+    tags: ['aoe', 'multi'],
+    conflictsWith: ['splash_focused_core'],
+    fractional: true,
+    perBoostUnit: 0.35,
+    unitLabel: 'shells',
+  },
+  splash_focused_core: {
+    id: 'splash_focused_core',
+    towerType: 'splash',
+    name: 'Focused Core',
+    shortLabel: 'CORE',
+    description: '+26% direct hit damage per boost. Conflicts with Cluster Shells.',
+    accentHex: '#ef4444',
+    tags: ['single', 'amp'],
+    conflictsWith: ['splash_cluster_bombs'],
+    perBoostUnit: 0.26,
+    unitLabel: '%',
+  },
+  splash_shrapnel_shred: {
+    id: 'splash_shrapnel_shred',
+    towerType: 'splash',
+    name: 'Shrapnel',
+    shortLabel: 'SHRAP',
+    description: 'Explosion strips +1.5 flat armor per boost.',
+    accentHex: '#facc15',
+    tags: ['aoe', 'shred'],
+    perBoostUnit: 1.5,
+    unitLabel: 'armor',
+  },
+  splash_shockwave: {
+    id: 'splash_shockwave',
+    towerType: 'splash',
+    name: 'Shockwave',
+    shortLabel: 'WAVE',
+    description: '+12% bonus blast damage against slowed enemies per boost.',
+    accentHex: '#818cf8',
+    tags: ['control', 'amp'],
+    perBoostUnit: 0.12,
+    unitLabel: '%',
+  },
+  splash_volatile_kills: {
+    id: 'splash_volatile_kills',
+    towerType: 'splash',
+    name: 'Chain Detonation',
+    shortLabel: 'DETONATE',
+    description: 'Enemies killed by splash explode for +25% damage per boost.',
+    accentHex: '#f97316',
+    tags: ['aoe', 'multi'],
+    perBoostUnit: 0.25,
+    unitLabel: '%',
+  },
+
+  // ==================== CONSENSUS AURA (10 skills) ====================
+  aura_slow_power: {
+    id: 'aura_slow_power',
+    towerType: 'aura',
+    name: 'Gravity Well',
+    shortLabel: 'SLOW',
+    description: '+6% aura slow strength per boost (global cap 80%).',
+    accentHex: '#818cf8',
+    tags: ['control', 'aoe'],
+    perBoostUnit: 0.06,
+    cap: 0.8,
+    capDirection: 'max',
+    unitLabel: '% slow',
+  },
+  aura_tick_damage: {
+    id: 'aura_tick_damage',
+    towerType: 'aura',
+    name: 'Resonance',
+    shortLabel: 'PULSE',
+    description: '+12% aura pulse tick damage ratio per boost.',
+    accentHex: '#a78bfa',
+    tags: ['amp', 'aoe'],
+    perBoostUnit: 0.12,
+    unitLabel: '%',
+  },
+  aura_pulse_echo: {
+    id: 'aura_pulse_echo',
+    towerType: 'aura',
+    name: 'Echo Pulses',
+    shortLabel: 'ECHO',
+    description: 'Adds extra pulse echoes per cycle (fractional progress builds whole echoes).',
+    accentHex: '#6366f1',
+    tags: ['multi', 'aoe'],
+    fractional: true,
+    perBoostUnit: 0.3,
+    unitLabel: 'echoes',
+  },
+  aura_chill_duration: {
+    id: 'aura_chill_duration',
+    towerType: 'aura',
+    name: 'Lingering Chill',
+    shortLabel: 'CHILL',
+    description: '+0.4s slow duration after leaving aura per boost.',
+    accentHex: '#38bdf8',
+    tags: ['control', 'duration'],
+    perBoostUnit: 0.4,
+    unitLabel: 'sec',
+  },
+  aura_frostbite_amp: {
+    id: 'aura_frostbite_amp',
+    towerType: 'aura',
+    name: 'Frostbite',
+    shortLabel: 'FROST',
+    description: '+15% pulse damage per boost to slowed enemies.',
+    accentHex: '#60a5fa',
+    tags: ['control', 'amp'],
+    perBoostUnit: 0.15,
+    unitLabel: '%',
+  },
+  aura_armor_sap: {
+    id: 'aura_armor_sap',
+    towerType: 'aura',
+    name: 'Consensus Sap',
+    shortLabel: 'SAP',
+    description: 'Pulses strip +1.5 flat armor per boost.',
+    accentHex: '#facc15',
+    tags: ['control', 'shred'],
+    perBoostUnit: 1.5,
+    unitLabel: 'armor',
+  },
+  aura_cryo_lock: {
+    id: 'aura_cryo_lock',
+    towerType: 'aura',
+    name: 'Cryo Lock',
+    shortLabel: 'LOCK',
+    description: 'Periodically triggers an 80% freeze pulse; +10% frequency per boost. Conflicts with Wide Field.',
+    accentHex: '#22d3ee',
+    tags: ['control', 'single'],
+    conflictsWith: ['aura_wide_field'],
+    perBoostUnit: 0.1,
+    unitLabel: '% freq',
+  },
+  aura_wide_field: {
+    id: 'aura_wide_field',
+    towerType: 'aura',
+    name: 'Wide Field',
+    shortLabel: 'FIELD',
+    description: '+0.4 hex aura radius per boost. Conflicts with Cryo Lock.',
+    accentHex: '#34d399',
+    tags: ['range', 'aoe'],
+    conflictsWith: ['aura_cryo_lock'],
+    perBoostUnit: 0.4,
+    cap: 4.0,
+    capDirection: 'max',
+    unitLabel: 'hex',
+  },
+  aura_drain_bounty: {
+    id: 'aura_drain_bounty',
+    towerType: 'aura',
+    name: 'Stake Tax',
+    shortLabel: 'TAX',
+    description: '+18% coin bounty per boost on kills inside the aura.',
+    accentHex: '#f59e0b',
+    tags: ['econ', 'aoe'],
+    perBoostUnit: 0.18,
+    unitLabel: '%',
+  },
+  aura_harmonic_haste: {
+    id: 'aura_harmonic_haste',
+    towerType: 'aura',
+    name: 'Harmonic Tempo',
+    shortLabel: 'TEMPO',
+    description: '+9% pulse frequency per boost.',
+    accentHex: '#c084fc',
+    tags: ['speed', 'aoe'],
+    perBoostUnit: 0.09,
+    unitLabel: '%',
+  },
+
+  // ==================== HASH BURN / DOT (10 skills) ====================
+  dot_burn_power: {
+    id: 'dot_burn_power',
+    towerType: 'dot',
+    name: 'Burn Intensity',
+    shortLabel: 'BURN+',
+    description: '+10% hit damage/sec burn potency per boost.',
+    accentHex: '#10b981',
+    tags: ['dot', 'amp'],
+    perBoostUnit: 0.1,
+    unitLabel: '%/s',
+  },
+  dot_duration: {
+    id: 'dot_duration',
+    towerType: 'dot',
+    name: 'Fuel Reserves',
+    shortLabel: 'FUEL',
+    description: '+0.6s burn duration per boost.',
+    accentHex: '#34d399',
+    tags: ['dot', 'duration'],
+    perBoostUnit: 0.6,
+    unitLabel: 'sec',
+  },
+  dot_spread_radius: {
+    id: 'dot_spread_radius',
+    towerType: 'dot',
+    name: 'Contagion',
+    shortLabel: 'SPREAD',
+    description: 'Burning enemies spread burn on death (+0.45 hex radius per boost).',
+    accentHex: '#2dd4bf',
+    tags: ['dot', 'aoe'],
+    perBoostUnit: 0.45,
+    cap: 4.0,
+    capDirection: 'max',
+    unitLabel: 'hex',
+  },
+  dot_armor_pierce: {
+    id: 'dot_armor_pierce',
+    towerType: 'dot',
+    name: 'Acidic Hash',
+    shortLabel: 'ACID',
+    description: 'Burn strips +1.2 armor on application per boost.',
+    accentHex: '#facc15',
+    tags: ['dot', 'shred'],
+    perBoostUnit: 1.2,
+    unitLabel: 'armor',
+  },
+  dot_stack_cap: {
+    id: 'dot_stack_cap',
+    towerType: 'dot',
+    name: 'Extra Burn Stacks',
+    shortLabel: 'STACKS',
+    description: 'Adds stackable burn layers (fractional progress builds whole stacks).',
+    accentHex: '#059669',
+    tags: ['dot', 'multi'],
+    fractional: true,
+    perBoostUnit: 0.35,
+    unitLabel: 'stacks',
+  },
+  dot_cauterize_slow: {
+    id: 'dot_cauterize_slow',
+    towerType: 'dot',
+    name: 'Cauterize',
+    shortLabel: 'CAUT',
+    description: 'Burning hits slow enemies by +6% per boost (max 50%).',
+    accentHex: '#60a5fa',
+    tags: ['dot', 'control'],
+    perBoostUnit: 0.06,
+    cap: 0.5,
+    capDirection: 'max',
+    unitLabel: '% slow',
+  },
+  dot_volatile_pop: {
+    id: 'dot_volatile_pop',
+    towerType: 'dot',
+    name: 'Flashpoint',
+    shortLabel: 'FLASH',
+    description: 'Re-hitting a burning enemy deals +16% instant burst damage per boost. Conflicts with Smolder.',
+    accentHex: '#f97316',
+    tags: ['dot', 'single'],
+    conflictsWith: ['dot_smolder_tick'],
+    perBoostUnit: 0.16,
+    unitLabel: '%',
+  },
+  dot_smolder_tick: {
+    id: 'dot_smolder_tick',
+    towerType: 'dot',
+    name: 'Smolder',
+    shortLabel: 'SMOLD',
+    description: '+18% burn damage per boost + longer lingering burn. Conflicts with Flashpoint.',
+    accentHex: '#10b981',
+    tags: ['dot', 'duration'],
+    conflictsWith: ['dot_volatile_pop'],
+    perBoostUnit: 0.18,
+    unitLabel: '%',
+  },
+  dot_searing_amp: {
+    id: 'dot_searing_amp',
+    towerType: 'dot',
+    name: 'Searing Heat',
+    shortLabel: 'SEAR',
+    description: '+14% direct hit damage per boost.',
+    accentHex: '#f87171',
+    tags: ['amp', 'single'],
+    perBoostUnit: 0.14,
+    unitLabel: '%',
+  },
+  dot_ember_bounty: {
+    id: 'dot_ember_bounty',
+    towerType: 'dot',
+    name: 'Ash Harvest',
+    shortLabel: 'ASH',
+    description: '+18% coin bounty per boost on kills.',
+    accentHex: '#f59e0b',
+    tags: ['econ', 'dot'],
+    perBoostUnit: 0.18,
+    unitLabel: '%',
+  },
+
+  // ==================== ARMOR SHRED (10 skills) ====================
+  shred_strip_amount: {
+    id: 'shred_strip_amount',
+    towerType: 'armor_reduction',
+    name: 'Deep Shred',
+    shortLabel: 'SHRED+',
+    description: '+1.5 flat armor stripped per hit per boost.',
+    accentHex: '#facc15',
+    tags: ['shred', 'amp'],
+    perBoostUnit: 1.5,
+    unitLabel: 'armor',
+  },
+  shred_max_stacks: {
+    id: 'shred_max_stacks',
+    towerType: 'armor_reduction',
+    name: 'Max Stacks',
+    shortLabel: 'STACKS',
+    description: 'Raises max armor shred stacks (fractional progress builds whole stacks).',
+    accentHex: '#eab308',
+    tags: ['shred', 'multi'],
+    fractional: true,
+    perBoostUnit: 0.45,
+    unitLabel: 'stacks',
+  },
+  shred_duration: {
+    id: 'shred_duration',
+    towerType: 'armor_reduction',
+    name: 'Fracture Hold',
+    shortLabel: 'HOLD',
+    description: '+0.8s shred duration per boost.',
+    accentHex: '#fde047',
+    tags: ['shred', 'duration'],
+    perBoostUnit: 0.8,
+    unitLabel: 'sec',
+  },
+  shred_vuln_amp: {
+    id: 'shred_vuln_amp',
+    towerType: 'armor_reduction',
+    name: 'Exposed Core',
+    shortLabel: 'VULN',
+    description: 'Targets at max shred take +10% bonus damage per boost.',
+    accentHex: '#f87171',
+    tags: ['shred', 'amp'],
+    perBoostUnit: 0.1,
+    unitLabel: '%',
+  },
+  shred_splash_fracture: {
+    id: 'shred_splash_fracture',
+    towerType: 'armor_reduction',
+    name: 'Fracture Spray',
+    shortLabel: 'SPRAY',
+    description: 'Shred splashes to nearby enemies (+0.35 hex radius per boost). Conflicts with Sunder.',
+    accentHex: '#fb923c',
+    tags: ['shred', 'aoe'],
+    conflictsWith: ['shred_sunder_dmg'],
+    perBoostUnit: 0.35,
+    cap: 3.0,
+    capDirection: 'max',
+    unitLabel: 'hex',
+  },
+  shred_sunder_dmg: {
+    id: 'shred_sunder_dmg',
+    towerType: 'armor_reduction',
+    name: 'Sunder',
+    shortLabel: 'SUNDER',
+    description: '+24% direct hit damage per boost. Conflicts with Fracture Spray.',
+    accentHex: '#ef4444',
+    tags: ['single', 'amp'],
+    conflictsWith: ['shred_splash_fracture'],
+    perBoostUnit: 0.24,
+    unitLabel: '%',
+  },
+  shred_cripple_slow: {
+    id: 'shred_cripple_slow',
+    towerType: 'armor_reduction',
+    name: 'Cripple',
+    shortLabel: 'CRIP',
+    description: 'Shredded hits slow enemies by +6% per boost (max 55%).',
+    accentHex: '#60a5fa',
+    tags: ['shred', 'control'],
+    perBoostUnit: 0.06,
+    cap: 0.55,
+    capDirection: 'max',
+    unitLabel: '% slow',
+  },
+  shred_brittle_crit: {
+    id: 'shred_brittle_crit',
+    towerType: 'armor_reduction',
+    name: 'Brittle Plate',
+    shortLabel: 'BRIT',
+    description: '+8% crit chance against shredded targets per boost (max 100%).',
+    accentHex: '#fbbf24',
+    tags: ['shred', 'crit'],
+    perBoostUnit: 0.08,
+    cap: 1.0,
+    capDirection: 'max',
+    unitLabel: '% crit',
+  },
+  shred_corrosion_dot: {
+    id: 'shred_corrosion_dot',
+    towerType: 'armor_reduction',
+    name: 'Corrosion',
+    shortLabel: 'CORR',
+    description: 'Hits also apply +8% hit damage/sec corrosive DoT per boost.',
+    accentHex: '#10b981',
+    tags: ['shred', 'dot'],
+    perBoostUnit: 0.08,
+    unitLabel: '%/s',
+  },
+  shred_breach_bounty: {
+    id: 'shred_breach_bounty',
+    towerType: 'armor_reduction',
+    name: 'Salvage Rights',
+    shortLabel: 'SALV',
+    description: '+18% coin bounty per boost on kills.',
+    accentHex: '#f59e0b',
+    tags: ['econ', 'shred'],
+    perBoostUnit: 0.18,
+    unitLabel: '%',
+  },
+};
+
+export function getSkillsForTowerType(towerType: AttackModifierId): TowerSkillDef[] {
+  return Object.values(TOWER_SKILLS).filter((s) => s.towerType === towerType);
+}
+
+export function getEntryRarityBoost(
+  entryId: string,
+  kind: 'skill' | 'stat',
+  rarity: BannerRarity,
+): number {
+  if (kind === 'stat') {
+    const def = GENERIC_STATS[entryId as GenericStatId];
+    return def?.rarityTable?.[rarity] ?? DEFAULT_RARITY_MULTIPLIERS[rarity];
+  }
+  const def = TOWER_SKILLS[entryId as SkillEffectKey];
+  return def?.rarityTable?.[rarity] ?? DEFAULT_RARITY_MULTIPLIERS[rarity];
+}
+
+export function getEntryName(entryId: string, kind: 'skill' | 'stat'): string {
+  if (kind === 'stat') {
+    return GENERIC_STATS[entryId as GenericStatId]?.name ?? entryId;
+  }
+  return TOWER_SKILLS[entryId as SkillEffectKey]?.name ?? entryId;
+}
+
+export function getEntryShortLabel(entryId: string, kind: 'skill' | 'stat'): string {
+  if (kind === 'stat') {
+    return GENERIC_STATS[entryId as GenericStatId]?.shortLabel ?? entryId;
+  }
+  return TOWER_SKILLS[entryId as SkillEffectKey]?.shortLabel ?? entryId;
+}
+
+export function getEntryAccent(entryId: string, kind: 'skill' | 'stat'): string {
+  if (kind === 'stat') {
+    return GENERIC_STATS[entryId as GenericStatId]?.accentHex ?? '#94a3b8';
+  }
+  return TOWER_SKILLS[entryId as SkillEffectKey]?.accentHex ?? '#38bdf8';
+}
+
+// ==================== DIFFICULTY LEVERS ====================
+
+export type DifficultyPresetId = 'standard' | 'hardcore' | 'sandbox';
+
+export interface DifficultyConfig {
+  id: DifficultyPresetId;
+  label: string;
+  /** Base rarity weights before wave/tier shift */
+  baseRarityWeights: Record<BannerRarity, number>;
+  /** How strongly wave number shifts odds toward higher rarities */
+  waveRarityShift: number;
+  /** Explicit tower level thresholds that grant a banner, then every repeatInterval levels */
+  levelUpThresholds: number[];
+  levelUpRepeatInterval: number;
+  /** Wave cadence range for banner events (inclusive) */
+  bannerEventMinWaves: number;
+  bannerEventMaxWaves: number;
+  /** How many unassigned banners each banner event offers */
+  picksPerEvent: number;
+  /** Override stat caps if desired */
+  statCapOverrides: Partial<Record<GenericStatId, number>>;
+  /** Enable diminishing returns near caps for stats that opt in */
+  enableDiminishingReturns: boolean;
+  /** Global multiplier on skill magnitude tables */
+  skillMagnitudeScale: number;
+  /** Starting reroll supply */
+  startingRerolls: number;
+  /** Maximum number of banners that can be banked at once */
+  bankingCap: number;
+  /** How many banked banners are exchanged for 1 player-targeted banner */
+  bankExchangeCost: number;
+}
+
+export const DIFFICULTY_PRESETS: Record<DifficultyPresetId, DifficultyConfig> = {
+  standard: {
+    id: 'standard',
+    label: 'Standard',
+    baseRarityWeights: { common: 55, rare: 28, epic: 13, legendary: 4 },
+    waveRarityShift: 1.0,
+    levelUpThresholds: [3, 6, 10, 15],
+    levelUpRepeatInterval: 5,
+    bannerEventMinWaves: 3,
+    bannerEventMaxWaves: 4,
+    picksPerEvent: 2,
+    statCapOverrides: {},
+    enableDiminishingReturns: true,
+    skillMagnitudeScale: 1.0,
+    startingRerolls: 3,
+    bankingCap: 12,
+    bankExchangeCost: 2,
+  },
+  hardcore: {
+    id: 'hardcore',
+    label: 'Hardcore',
+    baseRarityWeights: { common: 65, rare: 23, epic: 9, legendary: 3 },
+    waveRarityShift: 0.75,
+    levelUpThresholds: [3, 6, 10, 15],
+    levelUpRepeatInterval: 5,
+    bannerEventMinWaves: 4,
+    bannerEventMaxWaves: 4,
+    picksPerEvent: 1,
+    statCapOverrides: { attack_speed: 4.0, range: 7.0 },
+    enableDiminishingReturns: true,
+    skillMagnitudeScale: 0.9,
+    startingRerolls: 1,
+    bankingCap: 8,
+    bankExchangeCost: 3,
+  },
+  sandbox: {
+    id: 'sandbox',
+    label: 'Sandbox',
+    baseRarityWeights: { common: 35, rare: 32, epic: 22, legendary: 11 },
+    waveRarityShift: 1.4,
+    levelUpThresholds: [2, 4, 7, 10],
+    levelUpRepeatInterval: 3,
+    bannerEventMinWaves: 3,
+    bannerEventMaxWaves: 3,
+    picksPerEvent: 3,
+    statCapOverrides: {},
+    enableDiminishingReturns: false,
+    skillMagnitudeScale: 1.15,
+    startingRerolls: 10,
+    bankingCap: 24,
+    bankExchangeCost: 2,
+  },
+};
+
+export function isBannerLevel(level: number, diff: DifficultyConfig): boolean {
+  if (diff.levelUpThresholds.includes(level)) return true;
+  const lastThreshold = diff.levelUpThresholds[diff.levelUpThresholds.length - 1] ?? 15;
+  if (level > lastThreshold && diff.levelUpRepeatInterval > 0) {
+    return (level - lastThreshold) % diff.levelUpRepeatInterval === 0;
+  }
+  return false;
+}
+
+export function getNextBannerLevel(currentLevel: number, diff: DifficultyConfig): number {
+  for (const t of diff.levelUpThresholds) {
+    if (t > currentLevel) return t;
+  }
+  const last = diff.levelUpThresholds[diff.levelUpThresholds.length - 1] ?? 15;
+  const step = Math.max(1, diff.levelUpRepeatInterval);
+  const k = Math.floor((currentLevel - last) / step) + 1;
+  return last + k * step;
+}
+
+// ==================== COMBINATION NAMES & CODEX ====================
+
+export interface AuthoredCombination {
+  name: string;
+  blurb: string;
+}
+
+export interface CodexEntry {
+  key: string;
+  towerType: AttackModifierId;
+  entryIds: string[];
+  name: string;
+  blurb: string;
+  discoveredWave: number;
+}
+
+export function makeCombinationKey(towerType: AttackModifierId, entryIds: string[]): string {
+  return `${towerType}::${[...entryIds].sort().join('|')}`;
+}
+
+export const TOWER_TYPE_DISPLAY_PREFIX: Record<AttackModifierId, string> = {
+  chain: 'Lightning',
+  penetration: 'Railgun',
+  splash: 'Thermal',
+  aura: 'Aura',
+  dot: 'Burn',
+  armor_reduction: 'Shred',
+  stacking_damage: 'Stack',
+  long_range: 'Sniper',
+};
+
+const AUTHORED_COMBINATIONS: Record<string, AuthoredCombination> = {
+  [makeCombinationKey('chain', ['chain_bounces', 'chain_decay_reduction', 'damage'])]: {
+    name: 'Tesla Sovereign',
+    blurb: 'Unattenuated arcs leap across the lane with lethal industrial voltage.',
+  },
+  [makeCombinationKey('chain', ['chain_bounces', 'chain_fork_chance', 'attack_speed'])]: {
+    name: 'Storm Lattice',
+    blurb: 'Rapidly branching lightning webs saturate dense waves.',
+  },
+  [makeCombinationKey('chain', ['chain_static_slow', 'chain_grounding', 'range'])]: {
+    name: 'Faraday Cage',
+    blurb: 'Pins down and strips armored packs across a wide perimeter.',
+  },
+  [makeCombinationKey('penetration', ['pierce_count', 'pierce_decay_reduction', 'damage'])]: {
+    name: 'Gauss Lance',
+    blurb: 'Punches clean through entire columns without losing kinetic punch.',
+  },
+  [makeCombinationKey('penetration', ['pierce_armor_ignore', 'crit_chance', 'crit_damage'])]: {
+    name: 'Zero-Day Rail',
+    blurb: 'Armor-piercing critical slugs engineered to erase bosses.',
+  },
+  [makeCombinationKey('splash', ['splash_radius', 'splash_density', 'damage'])]: {
+    name: 'Thermobaric Core',
+    blurb: 'Massive flat-damage blasts turn choke points into craters.',
+  },
+  [makeCombinationKey('splash', ['splash_cluster_bombs', 'splash_afterburn', 'attack_speed'])]: {
+    name: 'Napalm Battery',
+    blurb: 'Blankets the lane in overlapping cluster shells and lingering thermite.',
+  },
+  [makeCombinationKey('aura', ['aura_slow_power', 'aura_cryo_lock', 'range'])]: {
+    name: 'Absolute Consensus',
+    blurb: 'Freezes enemy advances to a crawl across an enormous radius.',
+  },
+  [makeCombinationKey('dot', ['dot_burn_power', 'dot_spread_radius', 'dot_duration'])]: {
+    name: 'Mempool Wildfire',
+    blurb: 'Self-propagating thermal burns consume wave after wave.',
+  },
+  [makeCombinationKey('armor_reduction', ['shred_strip_amount', 'shred_max_stacks', 'shred_vuln_amp'])]: {
+    name: 'Zero-Knowledge Breaker',
+    blurb: 'Shatters enemy plating and leaves hardened targets critically exposed.',
+  },
+};
+
+export function resolveCombinationInfo(
+  towerType: AttackModifierId,
+  slots: { entryId: string; kind: 'skill' | 'stat' }[],
+): { key: string; name: string; blurb: string; authored: boolean } | null {
+  if (slots.length < 3) return null;
+  const ids = slots.slice(0, 3).map((s) => s.entryId);
+  const key = makeCombinationKey(towerType, ids);
+  const authored = AUTHORED_COMBINATIONS[key];
+  if (authored) {
+    return { key, name: authored.name, blurb: authored.blurb, authored: true };
+  }
+  const prefix = TOWER_TYPE_DISPLAY_PREFIX[towerType] ?? towerType;
+  const entryNames = slots.slice(0, 3).map((s) => getEntryName(s.entryId, s.kind));
+  return {
+    key,
+    name: `${prefix}: ${entryNames.join(', ')}`,
+    blurb: `A 3-slot ${prefix.toLowerCase()} build combining ${entryNames.join(', ')}.`,
+    authored: false,
+  };
+}

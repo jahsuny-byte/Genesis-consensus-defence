@@ -1,78 +1,347 @@
 import { useState } from 'react';
-import { Crosshair, Gift, Plus, Radar, Sparkles, X } from 'lucide-react';
+import {
+  Archive,
+  ArrowDown,
+  ArrowUp,
+  Copy,
+  Crosshair,
+  Gift,
+  Pencil,
+  Plus,
+  Radar,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
 import { computeTowerStats } from '@/systems/targeting';
 import { TARGETING_PRIORITIES, type TargetingPriority } from '@/data/towers';
-import { ATTACK_MODIFIERS, STAT_MODIFIERS, type AttackModifierId, type StatModifierId } from '@/data/modifiers';
-import { BANNER_CONFIG, getInflatedUpgradeCost } from '@/data/banners';
+import {
+  GENERIC_STATS,
+  GENERIC_STAT_IDS,
+  TOWER_SKILLS,
+  getEntryAccent,
+  getEntryName,
+  getEntryShortLabel,
+  getNextBannerLevel,
+  getSkillsForTowerType,
+  type SkillEffectKey,
+} from '@/data/bannerRules';
+import { BANNER_RARITIES, type AutoPickFallback } from '@/data/banners';
+import { evaluateTowerSkill } from '@/systems/bannerSystem';
 import { Section, Stat, fmt } from './ui';
 
 export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; state: GameState; onClose: () => void }) {
   const [newName, setNewName] = useState('');
+  const [editingName, setEditingName] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [priorityPick, setPriorityPick] = useState('');
+
   const tower = state.towers.find((t) => t.id === state.selectedTowerId) ?? null;
   const groupId = tower ? tower.groupId : state.selectedGroupId ?? state.towerGroups[0]?.id;
-  const group = state.towerGroups.find((g) => g.id === groupId) ?? (tower ? engine.getEffectiveRuleForTower(tower) : state.towerGroups[0]);
-  const stats = tower ? computeTowerStats(tower, false) : null;
-  const w = state.wave;
-  const nextBanner = w < 1 ? 1 : Math.ceil((w + 1) / BANNER_CONFIG.everyNWaves) * BANNER_CONFIG.everyNWaves;
-  const densityCost = getInflatedUpgradeCost(20, state.upgradePurchaseCounts['splash_density'] ?? 0);
+  const group =
+    state.towerGroups.find((g) => g.id === groupId) ??
+    (tower ? engine.getEffectiveRuleForTower(tower) : state.towerGroups[0]);
+  const stats = tower ? computeTowerStats(tower, false, state.difficultyConfig) : null;
+
+  const towerDisplayName = tower ? engine.getTowerDisplayName(tower) : '';
+  const nextBannerLvl = tower ? getNextBannerLevel(tower.level, state.difficultyConfig) : 3;
+
+  const availablePriorityEntries = tower
+    ? [
+        ...getSkillsForTowerType(tower.towerType).map((s) => ({
+          id: s.id,
+          label: `[Skill] ${s.name}`,
+        })),
+        ...GENERIC_STAT_IDS.map((id) => ({
+          id,
+          label: `[Stat] ${GENERIC_STATS[id].name}`,
+        })),
+      ].filter((e) => !tower.priorityList.includes(e.id))
+    : [];
 
   return (
-    <div className="panel pointer-events-auto w-[320px] max-h-[calc(100dvh-180px)] overflow-y-auto p-4 rise" data-testid="panel-tower">
+    <div className="panel pointer-events-auto w-[340px] max-h-[calc(100dvh-180px)] overflow-y-auto p-4 rise" data-testid="panel-tower">
       <button className="absolute top-3 right-3 text-[hsl(var(--muted-foreground))] hover:text-white" onClick={onClose} data-testid="button-close-tower"><X size={15} /></button>
 
       {tower && stats ? (
-        <Section title={`Hash Turret · Lv.${tower.level}`} icon={<Crosshair size={12} />}>
-          <div className="mb-2">
-            <div className="flex justify-between items-center mono text-[10px]">
-              <span className="text-[var(--cyan)]">EXP {Math.floor(tower.exp)} / {tower.expToNextLevel}</span>
-              {tower.pendingLevelUps > 0 && <span className="text-[var(--amber)] font-bold">+{tower.pendingLevelUps} LVL READY</span>}
+        <>
+          <Section title={`Lv.${tower.level} · Next Banner Lv.${nextBannerLvl}`} icon={<Crosshair size={12} />}>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              {editingName ? (
+                <div className="flex gap-1 flex-1">
+                  <input
+                    className="sel flex-1 !h-7 text-[12px]"
+                    value={renameDraft}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    placeholder="Custom tower name"
+                    data-testid="input-rename-tower"
+                  />
+                  <button
+                    className="btn btn-sm btn-primary !h-7"
+                    onClick={() => {
+                      engine.renameTower(tower.id, renameDraft);
+                      setEditingName(false);
+                    }}
+                    data-testid="button-save-rename"
+                  >
+                    Save
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="text-[14px] font-bold truncate" data-testid="text-tower-display-name">
+                    {towerDisplayName}
+                  </div>
+                  <button
+                    className="btn btn-sm !h-6 !px-1.5"
+                    onClick={() => {
+                      setRenameDraft(tower.displayName ?? '');
+                      setEditingName(true);
+                    }}
+                    title="Cosmetic rename"
+                    data-testid="button-rename-tower"
+                  >
+                    <Pencil size={11} />
+                  </button>
+                </>
+              )}
             </div>
-            <div className="bar mt-1"><i style={{ width: `${Math.min(100, (tower.exp / Math.max(1, tower.expToNextLevel)) * 100)}%`, background: 'var(--cyan)' }} /></div>
-          </div>
-          <div className="grid grid-cols-2 gap-x-4">
-            <Stat k="DMG" v={fmt(stats.damage, 1)} color="var(--amber)" />
-            <Stat k="SPD" v={`${fmt(stats.attackSpeed, 2)}/s`} />
-            <Stat k="RNG" v={`${fmt(stats.rangeHex, 1)} hex`} />
-            <Stat k="ACC" v={`${fmt(stats.accuracy * 100, 0)}%`} />
-            <Stat k="CRIT" v={`${fmt(stats.critChance * 100, 0)}% x${fmt(stats.critMultiplier, 1)}`} />
-            <Stat k="BOUNTY" v={`x${fmt(stats.bountyMultiplier, 2)}`} color="var(--emerald)" />
-            <Stat k="KILLS" v={tower.kills} color="var(--cyan)" />
-            <Stat k="DAMAGE" v={fmt(tower.totalDamage)} />
-          </div>
-          <div className="flex flex-wrap gap-1 mt-2">
-            {Object.entries(tower.attackModifiers).filter(([, l]) => (l ?? 0) > 0).map(([id, l]) => {
-              const d = ATTACK_MODIFIERS[id as AttackModifierId];
-              return <span key={id} className="mono text-[10px] px-1.5 py-[2px] border" style={{ color: d.accentHex, borderColor: d.accentHex }}>{d.shortLabel} {l}/{d.maxLevel}{(l ?? 0) >= d.maxLevel ? ' ULT' : ''}</span>;
-            })}
-            {Object.entries(tower.statModifiers).filter(([, l]) => (l ?? 0) > 0).map(([id, l]) => {
-              const d = STAT_MODIFIERS[id as StatModifierId];
-              return <span key={id} className="mono text-[10px] px-1.5 py-[2px] bg-white/5" style={{ color: d.accentHex }}>{d.shortLabel} {l}</span>;
-            })}
-            {Object.keys(tower.attackModifiers).length + Object.keys(tower.statModifiers).length === 0 && <span className="text-[11px] text-[hsl(var(--muted-foreground))]">No modifiers installed yet (1 attack slot).</span>}
-          </div>
-          {(tower.attackModifiers.splash ?? 0) > 0 && tower.splashDensityLevel < 5 && (
-            <button className="btn btn-amber w-full mt-2" onClick={() => engine.upgradeSplashDensity(tower.id)} data-testid="button-splash-density">
-              <Sparkles size={13} />Upgrade Splash Density {tower.splashDensityLevel}/5 · <span className="mono">{densityCost} H</span>
+
+            <div className="mb-2">
+              <div className="flex justify-between items-center mono text-[10px]">
+                <span className="text-[var(--cyan)]">EXP {Math.floor(tower.exp)} / {tower.expToNextLevel}</span>
+                {tower.assignedBanners.length > 0 && (
+                  <span className="text-[var(--amber)] font-bold">
+                    {tower.assignedBanners.length} BANNER{tower.assignedBanners.length > 1 ? 'S' : ''}
+                  </span>
+                )}
+              </div>
+              <div className="bar mt-1">
+                <i style={{ width: `${Math.min(100, (tower.exp / Math.max(1, tower.expToNextLevel)) * 100)}%`, background: 'var(--cyan)' }} />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-x-4">
+              <Stat k="DMG" v={fmt(stats.damage, 1)} color="var(--amber)" />
+              <Stat k="SPD" v={`${fmt(stats.attackSpeed, 2)}/s`} />
+              <Stat k="RNG" v={`${fmt(stats.rangeHex, 2)} hex`} />
+              <Stat k="ACC" v={`${fmt(stats.accuracy * 100, 0)}%`} />
+              <Stat k="CRIT" v={`${fmt(stats.critChance * 100, 0)}% x${fmt(stats.critMultiplier, 2)}`} />
+              <Stat k="BOUNTY" v={`x${fmt(stats.bountyMultiplier, 2)}`} color="var(--emerald)" />
+              <Stat k="EFF" v={`${fmt((1 - stats.energyCostMultiplier) * 100, 0)}%`} />
+              <Stat k="KILLS" v={tower.kills} color="var(--cyan)" />
+            </div>
+
+            {/* 3 SLOTS */}
+            <div className="mt-3">
+              <div className="label !text-[9px] mb-1">Tower Slots ({tower.slots.length}/3)</div>
+              <div className="grid gap-1.5">
+                {[0, 1, 2].map((idx) => {
+                  const slot = tower.slots[idx];
+                  if (!slot) {
+                    return (
+                      <div key={idx} className="px-2 py-1.5 border border-dashed border-white/15 mono text-[10px] text-[hsl(var(--muted-foreground))]">
+                        Slot {idx + 1} · Empty
+                      </div>
+                    );
+                  }
+                  const accent = getEntryAccent(slot.entryId, slot.kind);
+                  const skillDef = slot.kind === 'skill' ? TOWER_SKILLS[slot.entryId as SkillEffectKey] : null;
+                  const skillEval = skillDef ? evaluateTowerSkill(skillDef.id, slot.boostTotal, state.difficultyConfig) : null;
+                  return (
+                    <div
+                      key={idx}
+                      className="px-2 py-1.5 border bg-white/[.03] flex items-center justify-between gap-2"
+                      style={{ borderColor: accent, boxShadow: `inset 3px 0 0 ${accent}` }}
+                      data-testid={`tower-slot-${idx}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold truncate">
+                          {getEntryName(slot.entryId, slot.kind)}
+                        </div>
+                        <div className="mono text-[9px] text-[hsl(var(--muted-foreground))]">
+                          {slot.kind === 'skill' ? 'SKILL' : 'STAT'} · Boost {slot.boostTotal}
+                          {skillDef?.fractional && skillEval
+                            ? ` · +${skillEval.wholeSteps} (${skillEval.effectiveValue.toFixed(2)})`
+                            : ''}
+                        </div>
+                      </div>
+                      <span className="mono text-[10px] font-bold" style={{ color: accent }}>
+                        {getEntryShortLabel(slot.entryId, slot.kind)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* ASSIGNED BANNERS (visibility of rarity before spending + manual override) */}
+            <div className="mt-3">
+              <div className="label !text-[9px] mb-1">Assigned Banners ({tower.assignedBanners.length})</div>
+              {tower.assignedBanners.length === 0 ? (
+                <div className="text-[11px] text-[hsl(var(--muted-foreground))]">
+                  No banners waiting. Next level-up banner at Lv.{nextBannerLvl}.
+                </div>
+              ) : (
+                <div className="grid gap-1.5">
+                  {tower.assignedBanners.map((tok) => {
+                    const rd = BANNER_RARITIES[tok.rarity];
+                    return (
+                      <div key={tok.id} className="flex items-center gap-1.5">
+                        <button
+                          className="btn btn-sm flex-1 !justify-between"
+                          style={{ borderColor: rd.borderHex, color: rd.colorHex }}
+                          onClick={() => engine.openBannerToken(tok.id, tower.id)}
+                          data-testid={`button-open-assigned-${tok.id}`}
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <Gift size={12} />
+                            {rd.shortLabel} ({rd.multiplier}×)
+                          </span>
+                          <span className="mono text-[9px] opacity-80">OPEN</span>
+                        </button>
+                        <button
+                          className="btn btn-sm !px-2"
+                          onClick={() => engine.bankBanner(tok.id)}
+                          disabled={state.bankedBanners.length >= state.difficultyConfig.bankingCap}
+                          title="Bank this banner"
+                          data-testid={`button-bank-assigned-${tok.id}`}
+                        >
+                          <Archive size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* PRIORITY LIST & AUTO-PICK */}
+            <div className="mt-3 p-2 border border-[var(--line)] bg-white/[.02]">
+              <div className="flex items-center justify-between mb-1">
+                <span className="label !text-[9px]">Priority List ({tower.priorityList.length}/3)</span>
+                {group && (
+                  <button
+                    className="btn btn-sm !h-5 !px-1.5 !text-[9px]"
+                    onClick={() => engine.copyPriorityListToGroup(tower.id, group.id)}
+                    title={`Copy priority list to ${group.name}`}
+                    data-testid="button-copy-priority-group"
+                  >
+                    <Copy size={10} />Copy to Group
+                  </button>
+                )}
+              </div>
+
+              {tower.priorityList.length > 0 && (
+                <div className="grid gap-1 mb-1.5">
+                  {tower.priorityList.map((entryId, i) => {
+                    const kind = GENERIC_STAT_IDS.includes(entryId as never) ? 'stat' : 'skill';
+                    return (
+                      <div key={entryId} className="flex items-center justify-between gap-1 px-1.5 py-1 bg-white/[.04] text-[11px]">
+                        <span className="truncate">
+                          <span className="mono text-[9px] text-[var(--cyan)] mr-1">#{i + 1}</span>
+                          {getEntryName(entryId, kind)}
+                        </span>
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            className="p-0.5 hover:text-white text-[hsl(var(--muted-foreground))]"
+                            disabled={i === 0}
+                            onClick={() => {
+                              const next = [...tower.priorityList];
+                              [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                              engine.setTowerPriorityList(tower.id, next);
+                            }}
+                          >
+                            <ArrowUp size={11} />
+                          </button>
+                          <button
+                            className="p-0.5 hover:text-white text-[hsl(var(--muted-foreground))]"
+                            disabled={i === tower.priorityList.length - 1}
+                            onClick={() => {
+                              const next = [...tower.priorityList];
+                              [next[i + 1], next[i]] = [next[i], next[i + 1]];
+                              engine.setTowerPriorityList(tower.id, next);
+                            }}
+                          >
+                            <ArrowDown size={11} />
+                          </button>
+                          <button
+                            className="p-0.5 hover:text-[var(--danger)] text-[hsl(var(--muted-foreground))]"
+                            onClick={() =>
+                              engine.setTowerPriorityList(
+                                tower.id,
+                                tower.priorityList.filter((id) => id !== entryId),
+                              )
+                            }
+                          >
+                            <X size={11} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {tower.priorityList.length < 3 && (
+                <div className="flex gap-1 mb-2">
+                  <select
+                    className="sel flex-1 !h-7 text-[11px]"
+                    value={priorityPick}
+                    onChange={(e) => setPriorityPick(e.target.value)}
+                    data-testid="select-add-priority"
+                  >
+                    <option value="">Add priority entry...</option>
+                    {availablePriorityEntries.map((e) => (
+                      <option key={e.id} value={e.id}>{e.label}</option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn btn-sm !h-7"
+                    disabled={!priorityPick}
+                    onClick={() => {
+                      if (!priorityPick) return;
+                      engine.setTowerPriorityList(tower.id, [...tower.priorityList, priorityPick]);
+                      setPriorityPick('');
+                    }}
+                    data-testid="button-add-priority"
+                  >
+                    <Plus size={11} />
+                  </button>
+                </div>
+              )}
+
+              <div className="label !text-[9px] mb-1">Auto-Pick Fallback</div>
+              <select
+                className="sel !h-7 text-[11px]"
+                value={tower.autoPickFallback}
+                onChange={(e) => engine.setTowerAutoPickFallback(tower.id, e.target.value as AutoPickFallback)}
+                data-testid="select-autopick-fallback"
+              >
+                <option value="ask">Ask Player</option>
+                <option value="random">Pick Randomly</option>
+                <option value="highest_total">Boost Highest-Total Slot</option>
+              </select>
+            </div>
+
+            {/* SELL TOWER */}
+            <button
+              className="btn btn-sm w-full mt-2 !border-[rgba(239,68,68,.4)] !text-[#fca5a5] hover:!bg-[rgba(239,68,68,.15)]"
+              onClick={() => engine.sellTower(tower.id)}
+              data-testid="button-sell-tower"
+            >
+              <Trash2 size={12} />Sell Tower (+{Math.round(tower.totalHashInvested * 0.7)} H · keeps bank)
             </button>
-          )}
-          {state.pendingBannersByTower[tower.id] ? (
-            <button className="btn btn-amber w-full mt-2" onClick={() => engine.openBannerForTower(tower.id)} data-testid="button-open-banner">
-              <Gift size={13} />Resume Upgrade Banner
-            </button>
-          ) : tower.pendingLevelUps > 0 ? (
-            <button className="btn btn-amber w-full mt-2" onClick={() => engine.openLevelUpBanner(tower.id)} data-testid="button-level-up-banner">
-              <Sparkles size={13} />Level Up Upgrade ({tower.pendingLevelUps} ready)
-            </button>
-          ) : (
-            <button className="btn btn-primary w-full mt-2" onClick={() => engine.openBannerForTower(tower.id)} data-testid="button-open-banner"><Gift size={13} />Open Upgrade Banner</button>
-          )}
-          <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1 text-center">auto banner after wave {nextBanner}</div>
-        </Section>
+          </Section>
+        </>
       ) : (
         <Section title="Squad Command" icon={<Radar size={12} />}>
           <div className="text-[12px] text-[hsl(var(--muted-foreground))]">
-            {state.towers.length === 0 ? <>No turrets deployed. Click a buildable hex to place one for <span className="mono text-[var(--amber)]">{engine.getNextTowerCost()} Hash</span>.</> : <>Select a turret on the map, or tune a squad below. {state.towers.length} turret(s) online.</>}
+            {state.towers.length === 0 ? (
+              <>No turrets deployed. Click a buildable hex to place one for <span className="mono text-[var(--amber)]">{engine.getNextTowerCost()} Hash</span>.</>
+            ) : (
+              <>Select a turret on the map, or tune a squad below. {state.towers.length} turret(s) online.</>
+            )}
           </div>
         </Section>
       )}

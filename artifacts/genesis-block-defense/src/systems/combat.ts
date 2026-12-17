@@ -7,6 +7,13 @@ import {
   type AttackModifierId,
   type StatModifierId,
 } from '@/data/modifiers';
+import {
+  DIFFICULTY_PRESETS,
+  type DifficultyConfig,
+  type SkillEffectKey,
+} from '@/data/bannerRules';
+import type { AutoPickFallback, BannerToken } from '@/data/banners';
+import { evaluateTowerSkill, type TowerSlotEntry } from './bannerSystem';
 
 export interface ActiveDot {
   damagePerSec: number;
@@ -77,8 +84,21 @@ export interface CombatTower {
   y: number;
   cooldown: number;
   auraFreezeTimer: number;
+  towerType: AttackModifierId;
   attackModifiers: Partial<Record<AttackModifierId, number>>;
   statModifiers: Partial<Record<StatModifierId, number>>;
+  /** Exactly up to 3 slots holding unique skills or generic stats with boost totals */
+  slots: TowerSlotEntry[];
+  /** Banners assigned to this tower (rarity always visible before spending) */
+  assignedBanners: BannerToken[];
+  /** Optional ordered priority list of up to 3 entry IDs */
+  priorityList: string[];
+  /** Fallback when auto-picking and none of the priority entries are offered */
+  autoPickFallback: AutoPickFallback;
+  /** Cosmetic custom name (null = use authored combination name or generated placeholder) */
+  displayName: string | null;
+  /** Total Hash spent building this tower (for sell refund) */
+  totalHashInvested: number;
   /** Secondary upgrade axis for splash density (0..5) */
   splashDensityLevel: number;
   groupId: string;
@@ -88,6 +108,16 @@ export interface CombatTower {
   level: number;
   expToNextLevel: number;
   pendingLevelUps: number;
+}
+
+function getSlotSkillEval(
+  tower: CombatTower,
+  skillId: SkillEffectKey,
+  difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
+) {
+  const slot = tower.slots?.find((s) => s.kind === 'skill' && s.entryId === skillId);
+  if (!slot) return null;
+  return evaluateTowerSkill(skillId, slot.boostTotal, difficulty);
 }
 
 /**
@@ -176,33 +206,55 @@ export function resolveTowerAttack(
   allEnemies: CombatEnemy[],
   rng: SeededRng,
   callbacks: CombatCallbacks,
+  difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
 ): void {
   const auraLevel = tower.attackModifiers.aura ?? 0;
 
   // 1. AURA modifier: tower pulses instead of firing
   if (auraLevel > 0) {
     const def = ATTACK_MODIFIERS.aura;
-    const isUltimate = auraLevel >= def.maxLevel;
-    let slowAmt =
-      (def.params.auraSlowPercent ?? 0.2) +
-      (auraLevel - 1) * (def.params.auraSlowPerLevel ?? 0.08);
+    const slowSkill = getSlotSkillEval(tower, 'aura_slow_power', difficulty);
+    const tickSkill = getSlotSkillEval(tower, 'aura_tick_damage', difficulty);
+    const echoSkill = getSlotSkillEval(tower, 'aura_pulse_echo', difficulty);
+    const chillSkill = getSlotSkillEval(tower, 'aura_chill_duration', difficulty);
+    const frostSkill = getSlotSkillEval(tower, 'aura_frostbite_amp', difficulty);
+    const sapSkill = getSlotSkillEval(tower, 'aura_armor_sap', difficulty);
+    const lockSkill = getSlotSkillEval(tower, 'aura_cryo_lock', difficulty);
+
+    let slowAmt = Math.min(
+      GLOBAL_MAX_SLOW,
+      (def.params.auraSlowPercent ?? 0.2) + (slowSkill?.effectiveValue ?? 0),
+    );
     let freezePulse = false;
 
-    if (isUltimate && tower.auraFreezeTimer <= 0) {
+    if (lockSkill && tower.auraFreezeTimer <= 0) {
       slowAmt = GLOBAL_MAX_SLOW;
       freezePulse = true;
-      tower.auraFreezeTimer = def.params.auraFreezeIntervalSec ?? 4.5;
+      const baseInterval = def.params.auraFreezeIntervalSec ?? 4.5;
+      tower.auraFreezeTimer = Math.max(1.5, baseInterval / (1 + lockSkill.effectiveValue));
     }
 
-    const tickDamage = stats.damage * (def.params.auraTickDamageRatio ?? 0.35);
+    const baseTickRatio = (def.params.auraTickDamageRatio ?? 0.35) + (tickSkill?.effectiveValue ?? 0);
+    const tickDamage = stats.damage * baseTickRatio;
+    const slowDur = (freezePulse ? 1.5 : 1.1) + (chillSkill?.effectiveValue ?? 0);
+    const pulses = 1 + (echoSkill?.wholeSteps ?? 0);
     let hitAny = false;
 
-    for (const enemy of allEnemies) {
-      if (!enemy.alive) continue;
-      if (distancePx(tower, enemy) <= stats.rangePx) {
-        hitAny = true;
-        applySlow(enemy, slowAmt, freezePulse ? 1.5 : 1.1);
-        applyDirectDamage(enemy, tickDamage, tower, stats, false, rng, callbacks, false);
+    for (let p = 0; p < pulses; p++) {
+      for (const enemy of allEnemies) {
+        if (!enemy.alive) continue;
+        if (distancePx(tower, enemy) <= stats.rangePx) {
+          hitAny = true;
+          const alreadySlowed = getEffectiveSlow(enemy.slows) > 0;
+          applySlow(enemy, slowAmt, slowDur);
+          if (sapSkill && sapSkill.effectiveValue > 0) {
+            enemy.armor = Math.max(0, enemy.armor - sapSkill.effectiveValue * 0.25);
+          }
+          const dmg = alreadySlowed && frostSkill
+            ? tickDamage * (1 + frostSkill.effectiveValue)
+            : tickDamage;
+          applyDirectDamage(enemy, dmg, tower, stats, false, rng, callbacks, false, difficulty);
+        }
       }
     }
 
@@ -222,7 +274,7 @@ export function resolveTowerAttack(
 
   if (!primaryTarget || !primaryTarget.alive) return;
 
-  const trueSight = (tower.statModifiers.accuracy ?? 0) >= 5;
+  const trueSight = stats.accuracy >= 1.0;
   const hitSuccess = rollHit(primaryTarget.evasion, stats.accuracy, trueSight, rng);
 
   // Basic shot visual if no overriding beam/chain
@@ -250,8 +302,22 @@ export function resolveTowerAttack(
     return;
   }
 
-  const isCrit = rng.chance(stats.critChance);
-  const rawHit = isCrit ? stats.damage * stats.critMultiplier : stats.damage;
+  const brittleSkill = getSlotSkillEval(tower, 'shred_brittle_crit', difficulty);
+  const effectiveCritChance = Math.min(
+    1.0,
+    stats.critChance + (brittleSkill && primaryTarget.armorShred ? brittleSkill.effectiveValue : 0),
+  );
+  const isCrit = rng.chance(effectiveCritChance);
+
+  let primaryMult = 1.0;
+  const overchargeSkill = getSlotSkillEval(tower, 'chain_overcharge', difficulty);
+  const heavySlugSkill = getSlotSkillEval(tower, 'pierce_heavy_slug', difficulty);
+  const focusedCoreSkill = getSlotSkillEval(tower, 'splash_focused_core', difficulty);
+  if (overchargeSkill) primaryMult += overchargeSkill.effectiveValue;
+  if (heavySlugSkill) primaryMult += heavySlugSkill.effectiveValue;
+  if (focusedCoreSkill) primaryMult += focusedCoreSkill.effectiveValue;
+
+  const rawHit = (isCrit ? stats.damage * stats.critMultiplier : stats.damage) * primaryMult;
 
   if (chainLevel === 0 && pierceLevel === 0) {
     callbacks.onVfx({
@@ -274,14 +340,25 @@ export function resolveTowerAttack(
     rng,
     callbacks,
     true,
+    difficulty,
   );
 
   // 2. CHAIN modifier: bounces to furthest target within tower range measured from enemy hit
   if (chainLevel > 0) {
     const def = ATTACK_MODIFIERS.chain;
-    const bounceCount = (def.params.baseBounces ?? 1) + (chainLevel - 1);
-    const bounceRatio = def.params.bounceDamageRatio ?? 0.75;
-    const forkedUltimate = chainLevel >= def.maxLevel;
+    const bounceSkill = getSlotSkillEval(tower, 'chain_bounces', difficulty);
+    const decaySkill = getSlotSkillEval(tower, 'chain_decay_reduction', difficulty);
+    const jumpSkill = getSlotSkillEval(tower, 'chain_jump_range', difficulty);
+    const forkSkill = getSlotSkillEval(tower, 'chain_fork_chance', difficulty);
+    const staticSkill = getSlotSkillEval(tower, 'chain_static_slow', difficulty);
+    const arcDmgSkill = getSlotSkillEval(tower, 'chain_arc_damage', difficulty);
+    const groundSkill = getSlotSkillEval(tower, 'chain_grounding', difficulty);
+
+    const bounceCount = (def.params.baseBounces ?? 1) + (bounceSkill?.wholeSteps ?? 0);
+    // Decay starts at 25% (0.75 retained), floored at 0% decay (1.0 retained)
+    const decay = decaySkill ? decaySkill.effectiveValue : 0.25;
+    const bounceRatio = Math.min(1.0, Math.max(0.1, 1 - decay));
+    const jumpRangePx = stats.rangePx + (jumpSkill?.effectiveValue ?? 0) * HEX_SIZE * Math.sqrt(3);
 
     const visited = new Set<string>([primaryTarget.id]);
     const chainPoints: Point2D[] = [
@@ -290,7 +367,8 @@ export function resolveTowerAttack(
     ];
 
     let currentSource: Point2D = { x: primaryTarget.x, y: primaryTarget.y };
-    let currentDamage = rawHit;
+    let currentDamage = rawHit * (1 + (arcDmgSkill?.effectiveValue ?? 0));
+    let anyForked = false;
 
     for (let b = 0; b < bounceCount; b++) {
       currentDamage *= bounceRatio;
@@ -299,18 +377,25 @@ export function resolveTowerAttack(
           (e) =>
             e.alive &&
             !visited.has(e.id) &&
-            distancePx(currentSource, e) <= stats.rangePx,
+            distancePx(currentSource, e) <= jumpRangePx,
         )
-        .sort((a, c) => distancePx(currentSource, c) - distancePx(currentSource, a)); // furthest first
+        .sort((a, c) => distancePx(currentSource, c) - distancePx(currentSource, a));
 
       if (candidates.length === 0) break;
 
-      const targetsThisBounce = forkedUltimate ? candidates.slice(0, 2) : [candidates[0]];
+      const doFork = forkSkill ? rng.chance(forkSkill.effectiveValue) : false;
+      if (doFork) anyForked = true;
+      const targetsThisBounce = doFork ? candidates.slice(0, 2) : [candidates[0]];
       for (const nextTarget of targetsThisBounce) {
         visited.add(nextTarget.id);
-        applyDirectDamage(nextTarget, currentDamage, tower, stats, false, rng, callbacks, true);
-        if (forkedUltimate && targetsThisBounce.length > 1 && nextTarget !== targetsThisBounce[0]) {
-          // Draw separate fork lightning line
+        if (staticSkill && staticSkill.effectiveValue > 0) {
+          applySlow(nextTarget, staticSkill.effectiveValue, 1.5);
+        }
+        if (groundSkill && groundSkill.effectiveValue > 0) {
+          nextTarget.armor = Math.max(0, nextTarget.armor - groundSkill.effectiveValue);
+        }
+        applyDirectDamage(nextTarget, currentDamage, tower, stats, false, rng, callbacks, true, difficulty);
+        if (doFork && targetsThisBounce.length > 1 && nextTarget !== targetsThisBounce[0]) {
           callbacks.onVfx({
             kind: 'chain',
             points: [currentSource, { x: nextTarget.x, y: nextTarget.y }],
@@ -331,17 +416,23 @@ export function resolveTowerAttack(
       color: def.color,
       ttl: 0.24,
       maxTtl: 0.24,
-      forked: forkedUltimate,
+      forked: anyForked,
     });
   }
 
-  // 3. PENETRATION modifier: straight line to first target within 50% range from last hit, 50% range decay per hit
+  // 3. PENETRATION modifier
   if (pierceLevel > 0) {
     const def = ATTACK_MODIFIERS.penetration;
-    const pierceDmgRatio = def.params.pierceDamageRatio ?? 0.5;
-    const rangeDecay = def.params.pierceRangeDecay ?? 0.5;
-    const isUltimate = pierceLevel >= def.maxLevel;
-    const maxPierces = 1 + pierceLevel;
+    const countSkill = getSlotSkillEval(tower, 'pierce_count', difficulty);
+    const decaySkill = getSlotSkillEval(tower, 'pierce_decay_reduction', difficulty);
+    const rangeRetainSkill = getSlotSkillEval(tower, 'pierce_range_retain', difficulty);
+    const cryoSkill = getSlotSkillEval(tower, 'pierce_cryo_slow', difficulty);
+    const overpenSkill = getSlotSkillEval(tower, 'pierce_overpen', difficulty);
+
+    const decay = decaySkill ? decaySkill.effectiveValue : 0.5;
+    const pierceDmgRatio = Math.min(1.0, Math.max(0.1, 1 - decay));
+    const rangeDecay = Math.min(0.95, (def.params.pierceRangeDecay ?? 0.5) + (rangeRetainSkill?.effectiveValue ?? 0));
+    const maxPierces = 2 + (countSkill?.wholeSteps ?? 0);
 
     const dx = primaryTarget.x - tower.x;
     const dy = primaryTarget.y - tower.y;
@@ -349,15 +440,15 @@ export function resolveTowerAttack(
     const dirX = dx / len;
     const dirY = dy / len;
 
-    if (isUltimate) {
-      applySlow(primaryTarget, def.params.pierceUltimateSlow ?? 0.5, 2.0);
+    if (cryoSkill && cryoSkill.effectiveValue > 0) {
+      applySlow(primaryTarget, cryoSkill.effectiveValue, 2.0);
     }
 
     const hitSet = new Set<string>([primaryTarget.id]);
     let lastPos: Point2D = { x: primaryTarget.x, y: primaryTarget.y };
     let searchRange = stats.rangePx * (def.params.pierceRangeRatio ?? 0.5);
     let pierceDmg = rawHit * pierceDmgRatio;
-    let slowStrength = (def.params.pierceUltimateSlow ?? 0.5) * 0.5;
+    let slowStrength = (cryoSkill?.effectiveValue ?? 0) * 0.5;
     let endPos: Point2D = {
       x: primaryTarget.x + dirX * searchRange,
       y: primaryTarget.y + dirY * searchRange,
@@ -382,15 +473,15 @@ export function resolveTowerAttack(
 
       if (!bestCandidate) break;
       hitSet.add(bestCandidate.id);
-      applyDirectDamage(bestCandidate, pierceDmg, tower, stats, false, rng, callbacks, true);
-      if (isUltimate && slowStrength > 0.05) {
+      applyDirectDamage(bestCandidate, pierceDmg, tower, stats, false, rng, callbacks, true, difficulty);
+      if (slowStrength > 0.05) {
         applySlow(bestCandidate, slowStrength, 1.8);
         slowStrength *= 0.5;
       }
       lastPos = { x: bestCandidate.x, y: bestCandidate.y };
       endPos = lastPos;
       searchRange *= rangeDecay;
-      pierceDmg *= 0.85;
+      pierceDmg *= overpenSkill ? 1 + overpenSkill.effectiveValue : 0.85;
     }
 
     callbacks.onVfx({
@@ -400,24 +491,25 @@ export function resolveTowerAttack(
       color: def.color,
       ttl: 0.22,
       maxTtl: 0.22,
-      slowed: isUltimate,
+      slowed: Boolean(cryoSkill),
     });
   }
 
-  // 4. SPLASH modifier: explosion radius 1 hex (+0.25/lvl), 50% damage, density flattens falloff; ultimate secondary blast on kill
+  // 4. SPLASH modifier
   if (splashLevel > 0) {
     const def = ATTACK_MODIFIERS.splash;
-    const radiusHex =
-      (def.params.splashRadiusHex ?? 1.0) +
-      (splashLevel - 1) * (def.params.splashRadiusPerLevel ?? 0.25);
+    const radiusSkill = getSlotSkillEval(tower, 'splash_radius', difficulty);
+    const densitySkill = getSlotSkillEval(tower, 'splash_density', difficulty);
+    const payloadSkill = getSlotSkillEval(tower, 'splash_damage_ratio', difficulty);
+    const clusterSkill = getSlotSkillEval(tower, 'splash_cluster_bombs', difficulty);
+    const volatileSkill = getSlotSkillEval(tower, 'splash_volatile_kills', difficulty);
+
+    const radiusHex = (def.params.splashRadiusHex ?? 1.0) + (radiusSkill?.effectiveValue ?? 0);
     const radiusPx = radiusHex * HEX_SIZE * Math.sqrt(3);
-    const baseSplashDmg = rawHit * (def.params.splashDamageRatio ?? 0.5);
-    // Density (0..1) flattens center-to-edge falloff
-    const density = Math.min(
-      1,
-      0.25 + tower.splashDensityLevel * (def.params.splashDensityPerLevel ?? 0.12),
-    );
-    const isUltimate = splashLevel >= def.maxLevel;
+    const baseSplashDmg = rawHit * ((def.params.splashDamageRatio ?? 0.5) + (payloadSkill?.effectiveValue ?? 0));
+    const edgeDecay = densitySkill ? densitySkill.effectiveValue : 0.5;
+    const density = Math.min(1, Math.max(0.25, 1 - edgeDecay));
+    const canChainExplode = Boolean(volatileSkill && volatileSkill.effectiveValue > 0);
 
     triggerSplash(
       { x: primaryTarget.x, y: primaryTarget.y },
@@ -430,14 +522,16 @@ export function resolveTowerAttack(
       allEnemies,
       rng,
       callbacks,
-      isUltimate,
+      canChainExplode,
+      difficulty,
     );
 
-    if (primaryKilled && isUltimate) {
+    const extraClusters = clusterSkill?.wholeSteps ?? 0;
+    for (let c = 0; c < extraClusters; c++) {
       triggerSplash(
-        { x: primaryTarget.x, y: primaryTarget.y },
+        { x: primaryTarget.x + (c % 2 === 0 ? 18 : -18), y: primaryTarget.y + 12 },
         radiusPx * 0.65,
-        baseSplashDmg * 0.6,
+        baseSplashDmg * 0.55,
         density,
         primaryTarget.id,
         tower,
@@ -446,6 +540,24 @@ export function resolveTowerAttack(
         rng,
         callbacks,
         false,
+        difficulty,
+      );
+    }
+
+    if (primaryKilled && canChainExplode && volatileSkill) {
+      triggerSplash(
+        { x: primaryTarget.x, y: primaryTarget.y },
+        radiusPx * 0.65,
+        baseSplashDmg * (0.4 + volatileSkill.effectiveValue),
+        density,
+        primaryTarget.id,
+        tower,
+        stats,
+        allEnemies,
+        rng,
+        callbacks,
+        false,
+        difficulty,
       );
     }
   }
@@ -463,6 +575,7 @@ function triggerSplash(
   rng: SeededRng,
   callbacks: CombatCallbacks,
   canChainExplode: boolean,
+  difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
 ): void {
   callbacks.onVfx({
     kind: 'splash',
@@ -473,6 +586,10 @@ function triggerSplash(
     maxTtl: 0.26,
   });
 
+  const concussSkill = getSlotSkillEval(tower, 'splash_concussion_slow', difficulty);
+  const shrapSkill = getSlotSkillEval(tower, 'splash_shrapnel_shred', difficulty);
+  const shockSkill = getSlotSkillEval(tower, 'splash_shockwave', difficulty);
+
   const killedBySplash: CombatEnemy[] = [];
   for (const e of allEnemies) {
     if (!e.alive || e.id === excludeId) continue;
@@ -480,15 +597,23 @@ function triggerSplash(
     if (d <= radiusPx) {
       const normalized = d / Math.max(1, radiusPx);
       const falloff = 1 - (1 - density) * normalized * 0.6;
+      const slowBonus = shockSkill && getEffectiveSlow(e.slows) > 0 ? 1 + shockSkill.effectiveValue : 1;
+      if (concussSkill && concussSkill.effectiveValue > 0) {
+        applySlow(e, concussSkill.effectiveValue, 1.5);
+      }
+      if (shrapSkill && shrapSkill.effectiveValue > 0) {
+        e.armor = Math.max(0, e.armor - shrapSkill.effectiveValue * 0.35);
+      }
       const killed = applyDirectDamage(
         e,
-        baseDamage * falloff,
+        baseDamage * falloff * slowBonus,
         tower,
         stats,
         false,
         rng,
         callbacks,
         true,
+        difficulty,
       );
       if (killed) killedBySplash.push(e);
     }
@@ -508,6 +633,7 @@ function triggerSplash(
         rng,
         callbacks,
         false,
+        difficulty,
       );
     }
   }
@@ -525,6 +651,7 @@ function applyDirectDamage(
   _rng: SeededRng,
   callbacks: CombatCallbacks,
   applyOnHitEffects: boolean,
+  difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
 ): boolean {
   if (!enemy.alive) return false;
 
@@ -532,10 +659,20 @@ function applyDirectDamage(
   const shredLevel = tower.attackModifiers.armor_reduction ?? 0;
   if (applyOnHitEffects && shredLevel > 0) {
     const def = ATTACK_MODIFIERS.armor_reduction;
-    const stripPerStack = (def.params.armorStripPerHit ?? 2) + (shredLevel - 1);
-    const maxStacks = def.params.armorMaxStacks ?? 5;
-    const duration = def.params.armorStripDurationSec ?? 4.0;
-    const ultimateVuln = shredLevel >= def.maxLevel;
+    const stripSkill = getSlotSkillEval(tower, 'shred_strip_amount', difficulty);
+    const stacksSkill = getSlotSkillEval(tower, 'shred_max_stacks', difficulty);
+    const durSkill = getSlotSkillEval(tower, 'shred_duration', difficulty);
+    const vulnSkill = getSlotSkillEval(tower, 'shred_vuln_amp', difficulty);
+    const crippleSkill = getSlotSkillEval(tower, 'shred_cripple_slow', difficulty);
+
+    const stripPerStack = (def.params.armorStripPerHit ?? 2) + (stripSkill?.effectiveValue ?? 0);
+    const maxStacks = (def.params.armorMaxStacks ?? 5) + (stacksSkill?.wholeSteps ?? 0);
+    const duration = (def.params.armorStripDurationSec ?? 4.0) + (durSkill?.effectiveValue ?? 0);
+    const ultimateVuln = Boolean(vulnSkill && vulnSkill.effectiveValue > 0);
+
+    if (crippleSkill && crippleSkill.effectiveValue > 0) {
+      applySlow(enemy, crippleSkill.effectiveValue, 1.5);
+    }
 
     if (!enemy.armorShred) {
       enemy.armorShred = {
@@ -548,12 +685,25 @@ function applyDirectDamage(
     } else {
       enemy.armorShred.stacks = Math.min(maxStacks, enemy.armorShred.stacks + 1);
       enemy.armorShred.stripPerStack = Math.max(enemy.armorShred.stripPerStack, stripPerStack);
+      enemy.armorShred.maxStacks = Math.max(enemy.armorShred.maxStacks, maxStacks);
       enemy.armorShred.remainingSec = duration;
       enemy.armorShred.ultimateVuln = enemy.armorShred.ultimateVuln || ultimateVuln;
     }
   }
 
-  const finalDamage = calculateMitigatedDamage(rawDamage, enemy.armor, false, enemy.armorShred);
+  const sabotSkill = getSlotSkillEval(tower, 'pierce_armor_ignore', difficulty);
+  const effectiveEnemyArmor = sabotSkill
+    ? enemy.armor * Math.max(0, 1 - sabotSkill.effectiveValue)
+    : enemy.armor;
+
+  let finalDamage = calculateMitigatedDamage(rawDamage, effectiveEnemyArmor, false, enemy.armorShred);
+
+  // Flashpoint burst if re-hitting burning target
+  const flashSkill = getSlotSkillEval(tower, 'dot_volatile_pop', difficulty);
+  if (applyOnHitEffects && flashSkill && enemy.dot) {
+    finalDamage *= 1 + flashSkill.effectiveValue;
+  }
+
   enemy.hp -= finalDamage;
   tower.totalDamage += finalDamage;
   callbacks.onEnemyDamaged(enemy, finalDamage, tower);
@@ -569,24 +719,49 @@ function applyDirectDamage(
     });
   }
 
-  // DoT modifier: 20% hit dmg/sec for 3s, refreshes without stacking
+  // DoT modifier (or afterburn/corrosion skills)
   const dotLevel = tower.attackModifiers.dot ?? 0;
-  if (applyOnHitEffects && dotLevel > 0) {
+  const afterburnSkill = getSlotSkillEval(tower, 'splash_afterburn', difficulty);
+  const corrosionSkill = getSlotSkillEval(tower, 'shred_corrosion_dot', difficulty);
+  if (applyOnHitEffects && (dotLevel > 0 || afterburnSkill || corrosionSkill)) {
     const def = ATTACK_MODIFIERS.dot;
-    const pct =
-      (def.params.dotPercentPerSec ?? 0.2) +
-      (dotLevel - 1) * (def.params.dotPercentPerLevel ?? 0.08);
-    const dps = Math.max(1, finalDamage * pct);
-    const spreadOnDeath = dotLevel >= def.maxLevel;
-    const spreadRadiusPx = (def.params.dotSpreadRadiusHex ?? 1.6) * HEX_SIZE * Math.sqrt(3);
+    const powerSkill = getSlotSkillEval(tower, 'dot_burn_power', difficulty);
+    const durSkill = getSlotSkillEval(tower, 'dot_duration', difficulty);
+    const spreadSkill = getSlotSkillEval(tower, 'dot_spread_radius', difficulty);
+    const smolderSkill = getSlotSkillEval(tower, 'dot_smolder_tick', difficulty);
+    const cautSkill = getSlotSkillEval(tower, 'dot_cauterize_slow', difficulty);
 
-    enemy.dot = {
-      damagePerSec: enemy.dot ? Math.max(enemy.dot.damagePerSec, dps) : dps,
-      remainingSec: def.params.dotDurationSec ?? 3.0,
-      spreadOnDeath: spreadOnDeath || Boolean(enemy.dot?.spreadOnDeath),
-      spreadRadiusPx,
-      sourceTowerId: tower.id,
-    };
+    const pct =
+      (dotLevel > 0 ? def.params.dotPercentPerSec ?? 0.2 : 0) +
+      (powerSkill?.effectiveValue ?? 0) +
+      (smolderSkill?.effectiveValue ?? 0) +
+      (afterburnSkill?.effectiveValue ?? 0) +
+      (corrosionSkill?.effectiveValue ?? 0);
+
+    if (pct > 0) {
+      const dps = Math.max(1, finalDamage * pct);
+      const duration =
+        (def.params.dotDurationSec ?? 3.0) +
+        (durSkill?.effectiveValue ?? 0) +
+        (smolderSkill ? 1.0 : 0);
+      const spreadOnDeath = Boolean(spreadSkill && spreadSkill.effectiveValue > 0);
+      const spreadRadiusPx =
+        ((def.params.dotSpreadRadiusHex ?? 1.6) + (spreadSkill?.effectiveValue ?? 0)) *
+        HEX_SIZE *
+        Math.sqrt(3);
+
+      if (cautSkill && cautSkill.effectiveValue > 0) {
+        applySlow(enemy, cautSkill.effectiveValue, 1.4);
+      }
+
+      enemy.dot = {
+        damagePerSec: enemy.dot ? Math.max(enemy.dot.damagePerSec, dps) : dps,
+        remainingSec: duration,
+        spreadOnDeath: spreadOnDeath || Boolean(enemy.dot?.spreadOnDeath),
+        spreadRadiusPx,
+        sourceTowerId: tower.id,
+      };
+    }
   }
 
   if (enemy.hp <= 0) {

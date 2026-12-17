@@ -99,26 +99,16 @@ describe('combat damage, armor, evasion, and slow math', () => {
     expect(tower.attackModifiers.splash).toBe(1);
     expect(tower.groupId).toBe('smart-splash');
 
-    // Banners offer 2 distinct paths drawn from splash + 7 stat paths (never another attack modifier)
-    for (let i = 0; i < 4; i++) {
-      const b = engine.openBannerForTower(tower.id, 'common')!;
-      expect(b.options.length).toBe(2);
-      expect(b.options[0].modifierId).not.toBe(b.options[1].modifierId);
-      for (const opt of b.options) {
-        if (opt.kind === 'attack') {
-          expect(opt.modifierId).toBe('splash');
-        }
-      }
-      engine.rerollActiveBanner();
-      const rerolled = engine.state.activeBanner!;
-      expect(rerolled.options.length).toBe(2);
-      for (const opt of rerolled.options) {
-        if (opt.kind === 'attack') {
-          expect(opt.modifierId).toBe('splash');
-        }
-      }
-      engine.dismissBanner();
-    }
+    // Banners offer 3 cards drawn from splash's own skill pool + 8 generic stats
+    const b = engine.debugOpenBanner('common')!;
+    expect(b.cards.length).toBe(3);
+    const ids = b.cards.map((c) => c.entryId);
+    expect(new Set(ids).size).toBe(3);
+    expect(b.cards.some((c) => c.entryKind === 'skill')).toBe(true);
+    expect(b.cards.some((c) => c.entryKind === 'stat')).toBe(true);
+    expect(engine.rerollActiveBanner()).toBe(true);
+    expect(engine.state.activeBanner!.cards.length).toBe(3);
+    engine.dismissBanner();
   });
 
   it('preserves banner choices across dismiss and reopen so dismiss is not a free reroll', () => {
@@ -133,27 +123,26 @@ describe('combat damage, armor, evasion, and slow math', () => {
     engine.setSelectedBuildType('chain');
     const tower = engine.placeTower(buildCell)!;
 
-    const first = engine.openBannerForTower(tower.id)!;
-    const firstOptionIds = first.options.map((o) => o.modifierId);
-    const firstRarity = first.rarity;
+    const first = engine.debugOpenBanner('rare')!;
+    const firstCardIds = first.cards.map((c) => c.entryId);
+    const firstTokenId = first.token.id;
 
-    // Dismissing and reopening must return the exact same banner and choices
+    // Dismissing and reopening the same token must return the exact same banner and choices
     engine.dismissBanner();
     expect(engine.state.activeBanner).toBeNull();
 
-    const reopened = engine.openBannerForTower(tower.id)!;
+    const reopened = engine.openBannerToken(firstTokenId, tower.id)!;
     expect(reopened.id).toBe(first.id);
-    expect(reopened.rarity).toBe(firstRarity);
-    expect(reopened.options.map((o) => o.modifierId)).toEqual(firstOptionIds);
+    expect(reopened.token.rarity).toBe('rare');
+    expect(reopened.cards.map((c) => c.entryId)).toEqual(firstCardIds);
     expect(engine.state.rerollsRemaining).toBe(2);
 
-    // Purchasing an option clears the saved banner so the next open rolls fresh
-    const bought = engine.selectBannerOption(reopened.options[0].id);
-    expect(bought).toBe(true);
-    expect(engine.state.pendingBannersByTower[tower.id]).toBeUndefined();
-
-    const next = engine.openBannerForTower(tower.id)!;
-    expect(next.id).not.toBe(first.id);
+    // Selecting a card consumes the token and clears the cached offer
+    const picked = engine.selectBannerCard(reopened.cards[0].id);
+    expect(picked).toBe(true);
+    expect(engine.state.pendingBannerOffersByTokenId[firstTokenId]).toBeUndefined();
+    expect(tower.slots.length).toBe(1);
+    expect(tower.slots[0].boostTotal).toBe(2); // rare = 2x
   });
 
   it('splits enemy EXP equally among all towers within range on death', () => {
@@ -202,13 +191,14 @@ describe('combat damage, armor, evasion, and slow math', () => {
     engine.step(0.05);
 
     // 200 EXP split across 2 towers in range = 100 EXP each -> Lv 2 (costs 50 EXP), 50 EXP remaining
+    // Banners are awarded at levels [3, 6, 10, 15, +5], so Lv 2 has 0 assigned banners
     const halfExp = ENEMY_DEFINITIONS.attacker_51.expReward / 2; // 100
     expect(nearTowerA.level).toBe(2);
-    expect(nearTowerA.pendingLevelUps).toBe(1);
+    expect(nearTowerA.assignedBanners.length).toBe(0);
     expect(nearTowerA.exp).toBeCloseTo(halfExp - 50, 5);
 
     expect(nearTowerB.level).toBe(2);
-    expect(nearTowerB.pendingLevelUps).toBe(1);
+    expect(nearTowerB.assignedBanners.length).toBe(0);
     expect(nearTowerB.exp).toBeCloseTo(halfExp - 50, 5);
 
     // Far tower is outside range so it gains 0 EXP
@@ -225,8 +215,15 @@ describe('combat damage, armor, evasion, and slow math', () => {
       y: 0,
       cooldown: 0,
       auraFreezeTimer: 0,
+      towerType: 'chain' as const,
       attackModifiers: {},
       statModifiers: {},
+      slots: [],
+      assignedBanners: [],
+      priorityList: [],
+      autoPickFallback: 'ask' as const,
+      displayName: null,
+      totalHashInvested: 30,
       splashDensityLevel: 0,
       groupId: 'smart-base',
       kills: 0,

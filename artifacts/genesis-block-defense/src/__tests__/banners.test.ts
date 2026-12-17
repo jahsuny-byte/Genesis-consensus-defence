@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import { GameEngine } from '@/core/state';
+import { getTileCells, hexKey } from '@/core/hex';
+import { IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
+import {
+  DEFAULT_RARITY_MULTIPLIERS,
+  DIFFICULTY_PRESETS,
+  GENERIC_STAT_IDS,
+  TOWER_SKILLS,
+  getSkillsForTowerType,
+  isBannerLevel,
+  resolveCombinationInfo,
+} from '@/data/bannerRules';
+import { getRarityWeights } from '@/data/banners';
+import {
+  buildOfferCard,
+  evaluateGenericStat,
+  evaluateTowerSkill,
+} from '@/systems/bannerSystem';
+
+function placeTestTower(engine: GameEngine, type: 'chain' | 'penetration' | 'splash' | 'aura' | 'dot' | 'armor_reduction' = 'chain', idx = 0) {
+  const tile1 = engine.state.tiles[1];
+  const pathSet = new Set(tile1.pathCellKeys);
+  const cells = getTileCells(tile1.center).filter((c) => !pathSet.has(hexKey(c)));
+  engine.setSelectedBuildType(type);
+  return engine.placeTower(cells[idx])!;
+}
+
+describe('Banner Rules — Sections 1 to 5', () => {
+  it('defines 8 generic stats, 10+ unique skills per tower type, and 1/2/3/5 rarity multipliers', () => {
+    expect(GENERIC_STAT_IDS.length).toBe(8);
+    expect(DEFAULT_RARITY_MULTIPLIERS).toEqual({
+      common: 1,
+      rare: 2,
+      epic: 3,
+      legendary: 5,
+    });
+    for (const type of IMPLEMENTED_ATTACK_MODIFIER_IDS) {
+      expect(getSkillsForTowerType(type).length).toBeGreaterThanOrEqual(10);
+    }
+  });
+
+  it('accumulates fractional whole-number skill progress across multiple picks', () => {
+    const diff = DIFFICULTY_PRESETS.standard;
+    // chain_bounces: 0.35 per boost unit
+    const s1 = evaluateTowerSkill('chain_bounces', 1, diff); // 0.35 -> 0 whole bounces
+    expect(s1.wholeSteps).toBe(0);
+    expect(s1.effectiveValue).toBeCloseTo(0.35, 5);
+
+    const s3 = evaluateTowerSkill('chain_bounces', 3, diff); // 1.05 -> 1 whole bounce + 0.05 carried
+    expect(s3.wholeSteps).toBe(1);
+    expect(s3.fractionalRemainder).toBeCloseTo(0.05, 5);
+
+    const s6 = evaluateTowerSkill('chain_bounces', 6, diff); // 2.10 -> 2 whole bounces
+    expect(s6.wholeSteps).toBe(2);
+  });
+
+  it('awards level-up banners at levels [3, 6, 10, 15, 20, 25] and shifts rarity odds on higher waves', () => {
+    const diff = DIFFICULTY_PRESETS.standard;
+    const expected = [3, 6, 10, 15, 20, 25, 30];
+    for (let lvl = 1; lvl <= 30; lvl++) {
+      expect(isBannerLevel(lvl, diff)).toBe(expected.includes(lvl));
+    }
+
+    const w1 = getRarityWeights(1, 1, diff);
+    const w20 = getRarityWeights(4, 20, diff);
+    // Higher wave + tier shifts weight away from common and toward epic/legendary
+    expect(w20[0]).toBeLessThan(w1[0]);
+    expect(w20[3]).toBeGreaterThan(w1[3]);
+
+    const engine = new GameEngine(101);
+    engine.state.economy.hash = 500;
+    const tower = placeTestTower(engine, 'chain');
+    // Grant enough EXP to reach Lv 3 (50 + 73 = 123)
+    engine.grantTowerExp(tower, 130);
+    expect(tower.level).toBe(3);
+    expect(tower.assignedBanners.length).toBe(1);
+  });
+
+  it('enforces empty-slot 3-card constraints, conflict exclusions, and full-slot 3-boost offers', () => {
+    const engine = new GameEngine(202);
+    engine.state.economy.hash = 500;
+    const tower = placeTestTower(engine, 'chain');
+
+    // Slot 1: put chain_overcharge (which conflicts with chain_grounding)
+    tower.slots.push({ entryId: 'chain_overcharge', kind: 'skill', boostTotal: 1 });
+
+    for (let i = 0; i < 6; i++) {
+      const offer = engine.debugOpenBanner('common')!;
+      expect(offer.cards.length).toBe(3);
+      // At least 1 boost, at least 1 new entry, at least 1 skill, at least 1 stat
+      expect(offer.cards.some((c) => c.action === 'boost')).toBe(true);
+      expect(offer.cards.some((c) => c.action === 'new_slot')).toBe(true);
+      expect(offer.cards.some((c) => c.entryKind === 'skill')).toBe(true);
+      expect(offer.cards.some((c) => c.entryKind === 'stat')).toBe(true);
+      // Conflict exclusion: chain_grounding must never be offered while chain_overcharge is held
+      expect(offer.cards.some((c) => c.entryId === 'chain_grounding')).toBe(false);
+      // Tag matching: held skill has tags ['amp', 'single'], so at least one card matches those tags
+      const hasTagMatch = offer.cards.some(
+        (c) =>
+          c.entryKind === 'skill' &&
+          TOWER_SKILLS[c.entryId as keyof typeof TOWER_SKILLS]?.tags.some((t) =>
+            ['amp', 'single'].includes(t),
+          ),
+      );
+      expect(hasTagMatch).toBe(true);
+      engine.bankBanner(offer.token.id);
+    }
+
+    // Fill all 3 slots -> full-slot offer is strictly 3 boost cards, one per slot
+    tower.slots.push({ entryId: 'damage', kind: 'stat', boostTotal: 2 });
+    tower.slots.push({ entryId: 'chain_bounces', kind: 'skill', boostTotal: 1 });
+
+    const fullOffer = engine.debugOpenBanner('epic')!;
+    expect(fullOffer.isFullSlots).toBe(true);
+    expect(fullOffer.cards.length).toBe(3);
+    expect(fullOffer.cards.every((c) => c.action === 'boost')).toBe(true);
+    expect(fullOffer.cards.map((c) => c.entryId)).toEqual([
+      'chain_overcharge',
+      'damage',
+      'chain_bounces',
+    ]);
+    expect(fullOffer.cards.every((c) => c.rarity === 'epic')).toBe(true);
+
+    // Reroll on full-slot boost offer rolls luck-based rarities
+    engine.state.rerollsRemaining = 3;
+    expect(engine.rerollActiveBanner()).toBe(true);
+    expect(engine.state.activeBanner!.rerolled).toBe(true);
+    expect(engine.state.activeBanner!.cards.length).toBe(3);
+  });
+
+  it('supports banking, multi-banner exchange, and selling towers without losing banked banners', () => {
+    const engine = new GameEngine(303);
+    engine.state.economy.hash = 500;
+    const t1 = placeTestTower(engine, 'chain', 0);
+    const t2 = placeTestTower(engine, 'splash', 1);
+
+    const b1 = engine.debugOpenBanner('common')!;
+    expect(engine.bankBanner(b1.token.id)).toBe(true);
+    const b2 = engine.debugOpenBanner('common')!;
+    expect(engine.bankBanner(b2.token.id)).toBe(true);
+    expect(engine.state.bankedBanners.length).toBe(2);
+
+    // Selling t1 removes t1 and its assigned banners, but preserves banked banners
+    engine.selectTower(t1.id);
+    engine.debugOpenBanner('rare');
+    engine.dismissBanner();
+    expect(t1.assignedBanners.length).toBe(1);
+
+    const refund = engine.sellTower(t1.id);
+    expect(refund).toBeGreaterThan(0);
+    expect(engine.state.towers.find((t) => t.id === t1.id)).toBeUndefined();
+    expect(engine.state.bankedBanners.length).toBe(2);
+
+    // Exchange 2 common banked banners -> 1 rare banner on t2
+    const ids = engine.state.bankedBanners.map((b) => b.id);
+    const exchanged = engine.exchangeBankedBanners(ids, t2.id);
+    expect(exchanged).not.toBeNull();
+    expect(exchanged!.rarity).toBe('rare');
+    expect(t2.assignedBanners.some((b) => b.id === exchanged!.id)).toBe(true);
+    expect(engine.state.bankedBanners.length).toBe(0);
+  });
+
+  it('auto-picks from priority list, copies priorities to groups, and routes event banners', () => {
+    const engine = new GameEngine(404);
+    engine.state.economy.hash = 500;
+    const t1 = placeTestTower(engine, 'chain', 0);
+    const t2 = placeTestTower(engine, 'chain', 1);
+
+    // Fill all 3 slots on t1 so priority matching is deterministic
+    t1.slots.push(
+      { entryId: 'chain_bounces', kind: 'skill', boostTotal: 1 },
+      { entryId: 'damage', kind: 'stat', boostTotal: 1 },
+      { entryId: 'range', kind: 'stat', boostTotal: 1 },
+    );
+    engine.setTowerPriorityList(t1.id, ['damage', 'range']);
+    engine.setTowerAutoPickFallback(t1.id, 'highest_total');
+    engine.copyPriorityListToGroup(t1.id, 'smart-chain');
+    expect(t2.priorityList).toEqual(['damage', 'range']);
+    expect(t2.autoPickFallback).toBe('highest_total');
+
+    // Trigger level-up banner on t1 -> auto-picks 'damage'
+    engine.grantTowerExp(t1, 130);
+    expect(t1.level).toBe(3);
+    const dmgSlot = t1.slots.find((s) => s.entryId === 'damage')!;
+    expect(dmgSlot.boostTotal).toBeGreaterThan(1);
+    expect(t1.assignedBanners.length).toBe(0);
+
+    // Event banner routing: lowest_level assigns to t2 (level 1 < t1 level 3)
+    engine.setEventBannerRouting('lowest_level');
+    engine.state.wave = 3;
+    const minted = engine.triggerWaveBannerEvent();
+    expect(minted.length).toBeGreaterThanOrEqual(1);
+    expect(t2.slots.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('enforces hard caps, cap-waste warnings, diminishing returns, combination names, codex, and cosmetic renaming', () => {
+    const diff = DIFFICULTY_PRESETS.standard;
+    // Crit chance cap at 100%
+    const critAtCap = evaluateGenericStat('crit_chance', 20, diff);
+    expect(critAtCap.effectiveValue).toBe(1.0);
+    expect(critAtCap.atCap).toBe(true);
+
+    // Card warns when boost is wasted beyond cap
+    const wastedCard = buildOfferCard('crit_chance', 'stat', 'boost', 0, 15, 'legendary', diff, 1);
+    expect(wastedCard.wastesBeyondCap).toBe(true);
+    expect(wastedCard.capWarningText).toBeTruthy();
+
+    // Decay floor at 0%
+    const decayAtFloor = evaluateTowerSkill('chain_decay_reduction', 20, diff);
+    expect(decayAtFloor.effectiveValue).toBe(0);
+    expect(decayAtFloor.atCap).toBe(true);
+
+    // Diminishing returns on attack speed vs no diminishing returns
+    const drOn = evaluateGenericStat('attack_speed', 10, { ...diff, enableDiminishingReturns: true });
+    const drOff = evaluateGenericStat('attack_speed', 10, { ...diff, enableDiminishingReturns: false });
+    expect(drOn.effectiveValue).toBeLessThan(5.0);
+    expect(drOff.effectiveValue).toBeGreaterThan(0);
+
+    // Authored combination name (order-independent) + generated placeholder fallback
+    const authoredA = resolveCombinationInfo('chain', [
+      { entryId: 'damage', kind: 'stat' },
+      { entryId: 'chain_decay_reduction', kind: 'skill' },
+      { entryId: 'chain_bounces', kind: 'skill' },
+    ]);
+    expect(authoredA?.name).toBe('Tesla Sovereign');
+    expect(authoredA?.authored).toBe(true);
+
+    const placeholder = resolveCombinationInfo('chain', [
+      { entryId: 'chain_bounces', kind: 'skill' },
+      { entryId: 'chain_decay_reduction', kind: 'skill' },
+      { entryId: 'bounty', kind: 'stat' },
+    ]);
+    expect(placeholder?.name).toBe('Lightning: Bounces, Decay, Bounty');
+    expect(placeholder?.authored).toBe(false);
+
+    // Codex recording & cosmetic renaming
+    const engine = new GameEngine(505);
+    engine.state.economy.hash = 500;
+    const tower = placeTestTower(engine, 'chain');
+    tower.slots.push(
+      { entryId: 'chain_bounces', kind: 'skill', boostTotal: 1 },
+      { entryId: 'chain_decay_reduction', kind: 'skill', boostTotal: 1 },
+    );
+    const offer = engine.debugOpenBanner('common')!;
+    const newCard = offer.cards.find((c) => c.action === 'new_slot')!;
+    engine.selectBannerCard(newCard.id);
+    expect(tower.slots.length).toBe(3);
+    expect(engine.state.codex.length).toBe(1);
+
+    // Renaming is purely cosmetic
+    engine.renameTower(tower.id, 'My MVP Coil');
+    expect(engine.getTowerDisplayName(tower)).toBe('My MVP Coil');
+  });
+});

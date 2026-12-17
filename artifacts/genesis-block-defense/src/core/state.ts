@@ -11,17 +11,30 @@ import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import {
   ATTACK_MODIFIERS,
   IMPLEMENTED_ATTACK_MODIFIER_IDS,
-  STAT_MODIFIERS,
-  STAT_MODIFIER_IDS,
   type AttackModifierId,
-  type StatModifierId,
 } from '@/data/modifiers';
 import {
+  DIFFICULTY_PRESETS,
+  getEntryName,
+  isBannerLevel,
+  resolveCombinationInfo,
+  type CodexEntry,
+  type DifficultyConfig,
+  type DifficultyPresetId,
+} from '@/data/bannerRules';
+import {
   BANNER_CONFIG,
-  BANNER_RARITIES,
-  getInflatedUpgradeCost,
+  BANNER_RARITY_ORDER,
+  promoteBannerRarity,
+  rollBannerRarity,
+  type ActiveBanner,
+  type AutoPickFallback,
+  type BannerOfferCard,
   type BannerRarity,
+  type BannerToken,
+  type EventBannerRouting,
 } from '@/data/banners';
+import { generateTowerBannerOffer } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getExpForNextLevel,
@@ -74,24 +87,7 @@ import {
   type PendingSpawn,
 } from '@/systems/spawning';
 
-export interface BannerOfferOption {
-  id: string;
-  kind: 'attack' | 'stat';
-  modifierId: AttackModifierId | StatModifierId;
-  name: string;
-  description: string;
-  costHash: number;
-  levelsGranted: number;
-  accentHex: string;
-  isUltimateUnlock: boolean;
-}
-
-export interface ActiveBanner {
-  id: string;
-  rarity: BannerRarity;
-  targetTowerId: string;
-  options: BannerOfferOption[];
-}
+export type { ActiveBanner, BannerOfferCard, BannerToken };
 
 export interface RunSummary {
   wavesCleared: number;
@@ -132,13 +128,20 @@ export interface GameState {
   economy: EconomyState;
   lastSettlement: WaveEconomySettlement | null;
 
-  // Progression & inflation tracking
+  // Progression & banner token system
+  difficulty: DifficultyPresetId;
+  difficultyConfig: DifficultyConfig;
   towersPurchased: number;
   towersPurchasedByType: Partial<Record<AttackModifierId, number>>;
   upgradePurchaseCounts: Record<string, number>;
   rerollsRemaining: number;
   activeBanner: ActiveBanner | null;
-  pendingBannersByTower: Record<string, ActiveBanner>;
+  pendingBannerOffersByTokenId: Record<string, ActiveBanner>;
+  unassignedBanners: BannerToken[];
+  bankedBanners: BannerToken[];
+  eventBannerRouting: EventBannerRouting;
+  nextBannerEventWave: number;
+  codex: CodexEntry[];
 
   // Testing overrides for tile generation
   debugTileOverrides: {
@@ -188,12 +191,22 @@ export function createInitialGameState(seed: number = 1337): GameState {
     economy: createInitialEconomyState(),
     lastSettlement: null,
 
+    difficulty: 'standard',
+    difficultyConfig: { ...DIFFICULTY_PRESETS.standard },
     towersPurchased: 0,
     towersPurchasedByType: {},
     upgradePurchaseCounts: {},
-    rerollsRemaining: BANNER_CONFIG.startingRerolls,
+    rerollsRemaining: DIFFICULTY_PRESETS.standard.startingRerolls,
     activeBanner: null,
-    pendingBannersByTower: {},
+    pendingBannerOffersByTokenId: {},
+    unassignedBanners: [],
+    bankedBanners: [],
+    eventBannerRouting: 'ask',
+    nextBannerEventWave: rng.int(
+      DIFFICULTY_PRESETS.standard.bannerEventMinWaves,
+      DIFFICULTY_PRESETS.standard.bannerEventMaxWaves,
+    ),
+    codex: [],
 
     debugTileOverrides: {
       entranceCount: null,
@@ -273,6 +286,16 @@ export class GameEngine {
       if (typeof t.level !== 'number') t.level = 1;
       if (typeof t.expToNextLevel !== 'number') t.expToNextLevel = getExpForNextLevel(t.level);
       if (typeof t.pendingLevelUps !== 'number') t.pendingLevelUps = 0;
+      if (!t.towerType) {
+        const key = Object.keys(t.attackModifiers || {})[0] as AttackModifierId | undefined;
+        t.towerType = key ?? 'chain';
+      }
+      if (!Array.isArray(t.slots)) t.slots = [];
+      if (!Array.isArray(t.assignedBanners)) t.assignedBanners = [];
+      if (!Array.isArray(t.priorityList)) t.priorityList = [];
+      if (!t.autoPickFallback) t.autoPickFallback = 'ask';
+      if (t.displayName === undefined) t.displayName = null;
+      if (typeof t.totalHashInvested !== 'number') t.totalHashInvested = 30;
     }
     if (!loaded.debugTileOverrides) {
       loaded.debugTileOverrides = { entranceCount: null, pathLength: null };
@@ -283,8 +306,23 @@ export class GameEngine {
     if (!loaded.towersPurchasedByType) {
       loaded.towersPurchasedByType = {};
     }
-    if (!loaded.pendingBannersByTower) {
-      loaded.pendingBannersByTower = {};
+    if (!loaded.difficulty) {
+      loaded.difficulty = 'standard';
+    }
+    if (!loaded.difficultyConfig) {
+      loaded.difficultyConfig = { ...DIFFICULTY_PRESETS[loaded.difficulty] };
+    }
+    if (!loaded.pendingBannerOffersByTokenId) {
+      loaded.pendingBannerOffersByTokenId = {};
+    }
+    if (!Array.isArray(loaded.unassignedBanners)) loaded.unassignedBanners = [];
+    if (!Array.isArray(loaded.bankedBanners)) loaded.bankedBanners = [];
+    if (!loaded.eventBannerRouting) loaded.eventBannerRouting = 'ask';
+    if (typeof loaded.nextBannerEventWave !== 'number') loaded.nextBannerEventWave = 3;
+    if (!Array.isArray(loaded.codex)) loaded.codex = [];
+    for (const g of loaded.towerGroups) {
+      if (!Array.isArray(g.priorityList)) g.priorityList = [];
+      if (!g.autoPickFallback) g.autoPickFallback = 'ask';
     }
     this.state = loaded;
     this.rng = SeededRng.fromState(loaded.rng);
@@ -375,8 +413,15 @@ export class GameEngine {
       y: pixel.y,
       cooldown: 0,
       auraFreezeTimer: 0,
+      towerType,
       attackModifiers: { [towerType]: 1 },
       statModifiers: {},
+      slots: [],
+      assignedBanners: [],
+      priorityList: matchingSmart ? [...matchingSmart.priorityList] : [],
+      autoPickFallback: matchingSmart ? matchingSmart.autoPickFallback : 'ask',
+      displayName: null,
+      totalHashInvested: cost,
       splashDensityLevel: 0,
       groupId: matchingSmart ? matchingSmart.id : 'smart-base',
       kills: 0,
@@ -512,7 +557,7 @@ export class GameEngine {
         return distancePx(tower, reg) <= radHex * HEX_SIZE * Math.sqrt(3);
       });
 
-      const stats = computeTowerStats(tower, regulatorSlowed);
+      const stats = computeTowerStats(tower, regulatorSlowed, this.state.difficultyConfig);
       if (tower.auraFreezeTimer > 0) {
         tower.auraFreezeTimer = Math.max(0, tower.auraFreezeTimer - dt);
       }
@@ -536,7 +581,7 @@ export class GameEngine {
         onEnemyDamaged: () => {},
         onEnemyKilled: (enemy, killer, bountyMult) =>
           this.handleEnemyDeath(enemy, killer, bountyMult),
-      });
+      }, this.state.difficultyConfig);
     }
 
     // 4. Prune dead/leaked enemies
@@ -593,7 +638,7 @@ export class GameEngine {
 
     // Split EXP equally among all towers whose range covers the dying enemy's position
     const inRangeTowers = this.state.towers.filter((tower) => {
-      const tStats = computeTowerStats(tower, false);
+      const tStats = computeTowerStats(tower, false, this.state.difficultyConfig);
       return distancePx(tower, enemy) <= tStats.rangePx;
     });
     if (inRangeTowers.length > 0) {
@@ -673,23 +718,18 @@ export class GameEngine {
       tone: 'success',
     });
 
-    // Trigger banner event after wave 1 and every N waves thereafter if player has a tower
-    const shouldTriggerBanner =
-      this.state.towers.length > 0 &&
-      (this.state.wave === 1 || this.state.wave % BANNER_CONFIG.everyNWaves === 0);
-    if (shouldTriggerBanner) {
-      const targetTower =
-        this.state.towers.find((t) => t.id === this.state.selectedTowerId) ??
-        this.state.towers[0];
-      this.openBannerForTower(targetTower.id);
+    // Trigger Banner Event every 3–4 waves (configured by difficulty)
+    if (this.state.wave >= this.state.nextBannerEventWave) {
+      this.triggerWaveBannerEvent();
     }
 
     this.notify();
   }
 
-  // ==================== BANNERS & UPGRADES ====================
+  // ==================== BANNERS & 3-SLOT PROGRESSION ====================
 
   public getTowerAttackModifier(tower: CombatTower): AttackModifierId | null {
+    if (tower.towerType) return tower.towerType;
     for (const [id, lvl] of Object.entries(tower.attackModifiers)) {
       if ((lvl ?? 0) > 0) {
         return id as AttackModifierId;
@@ -698,246 +738,539 @@ export class GameEngine {
     return null;
   }
 
+  public getTowerDisplayName(tower: CombatTower): string {
+    if (tower.displayName && tower.displayName.trim()) {
+      return tower.displayName.trim();
+    }
+    const combo = resolveCombinationInfo(tower.towerType, tower.slots);
+    if (combo) return combo.name;
+    return ATTACK_MODIFIERS[tower.towerType]?.name ?? 'Hash Turret';
+  }
+
+  public renameTower(towerId: string, name: string): void {
+    const tower = this.state.towers.find((t) => t.id === towerId);
+    if (!tower) return;
+    tower.displayName = name.trim() || null;
+    this.notify();
+  }
+
+  public sellTower(towerId: string): number {
+    const idx = this.state.towers.findIndex((t) => t.id === towerId);
+    if (idx < 0) return 0;
+    const tower = this.state.towers[idx];
+    const refund = Math.round(tower.totalHashInvested * 0.7);
+    this.state.economy.hash += refund;
+
+    // Remove any cached offers for banners assigned to this tower
+    for (const b of tower.assignedBanners) {
+      delete this.state.pendingBannerOffersByTokenId[b.id];
+    }
+    if (this.state.activeBanner?.targetTowerId === tower.id) {
+      this.state.activeBanner = null;
+    }
+    if (this.state.selectedTowerId === tower.id) {
+      this.state.selectedTowerId = null;
+    }
+
+    // Banked banners are unaffected
+    this.state.towers.splice(idx, 1);
+    this.events.emit('toast', {
+      message: `Sold ${this.getTowerDisplayName(tower)} (+${refund} Hash). Banked banners preserved.`,
+      tone: 'info',
+    });
+    this.notify();
+    return refund;
+  }
+
+  public setDifficulty(preset: DifficultyPresetId): void {
+    const cfg = DIFFICULTY_PRESETS[preset];
+    if (!cfg) return;
+    this.state.difficulty = preset;
+    this.state.difficultyConfig = { ...cfg };
+    this.events.emit('toast', {
+      message: `Difficulty set to ${cfg.label}`,
+      tone: 'info',
+    });
+    this.notify();
+  }
+
   public grantTowerExp(tower: CombatTower, amount: number): void {
     if (amount <= 0) return;
     tower.exp += amount;
     let leveled = false;
+    let earnedBanners = 0;
+
     while (tower.exp >= tower.expToNextLevel) {
       tower.exp -= tower.expToNextLevel;
       tower.level += 1;
-      tower.pendingLevelUps += 1;
       tower.expToNextLevel = getExpForNextLevel(tower.level);
       leveled = true;
+
+      if (isBannerLevel(tower.level, this.state.difficultyConfig)) {
+        const levelTier = Math.max(1, Math.floor(tower.level / 3));
+        const rarity = rollBannerRarity(
+          levelTier,
+          this.state.wave,
+          this.rng,
+          this.state.difficultyConfig,
+        );
+        const token: BannerToken = {
+          id: `tok-${this.state.nextEntitySeq++}`,
+          rarity,
+          source: 'level_up',
+          assignedTowerId: tower.id,
+          allowedTowerTypes: null,
+          label: `Lv.${tower.level} Banner`,
+          waveEarned: this.state.wave,
+        };
+        tower.assignedBanners.push(token);
+        tower.pendingLevelUps = tower.assignedBanners.length;
+        earnedBanners += 1;
+
+        // Run auto-pick if configured on this tower
+        this.tryAutoPickBanner(tower, token);
+      }
     }
+
     if (leveled) {
       this.events.emit('vfx', {
         kind: 'floatingText',
         pos: { x: tower.x, y: tower.y - 18 },
-        text: `LVL ${tower.level}!`,
+        text: earnedBanners > 0 ? `LVL ${tower.level} +BANNER!` : `LVL ${tower.level}!`,
         color: '#fbbf24',
         ttl: 0.9,
         maxTtl: 0.9,
       });
-      this.events.emit('toast', {
-        message: `${tower.id} reached Level ${tower.level}! Upgrade ready.`,
-        tone: 'success',
-      });
-    }
-  }
-
-  public openLevelUpBanner(towerId: string): ActiveBanner | null {
-    const tower = this.state.towers.find((t) => t.id === towerId);
-    if (!tower) return null;
-    const existing = this.state.pendingBannersByTower[tower.id];
-    if (existing) {
-      this.state.activeBanner = existing;
-      this.notify();
-      return existing;
-    }
-    if (tower.pendingLevelUps <= 0) return null;
-    tower.pendingLevelUps -= 1;
-    return this.openBannerForTower(tower.id);
-  }
-
-  public openBannerForTower(towerId: string, forcedRarity?: BannerRarity): ActiveBanner | null {
-    const tower = this.state.towers.find((t) => t.id === towerId);
-    if (!tower) return null;
-
-    const existing = this.state.pendingBannersByTower[tower.id];
-    if (existing) {
-      this.state.activeBanner = existing;
-      this.notify();
-      return existing;
-    }
-
-    const rarities: BannerRarity[] = ['common', 'rare', 'epic', 'legendary'];
-    const weights = rarities.map((r) => BANNER_RARITIES[r].weight);
-    const rarity = forcedRarity ?? this.rng.weightedPick(rarities, weights);
-    const banner = this.generateBannerOffers(tower, rarity);
-
-    this.state.pendingBannersByTower[tower.id] = banner;
-    this.state.activeBanner = banner;
-    this.events.emit('bannerOpened', { rarity });
-    this.notify();
-    return banner;
-  }
-
-  private generateBannerOffers(tower: CombatTower, rarity: BannerRarity): ActiveBanner {
-    const rarityDef = BANNER_RARITIES[rarity];
-    const pool: BannerOfferOption[] = [];
-
-    // 1. Tower's own attack modifier path (if not yet maxed)
-    const lockedAttackMod = this.getTowerAttackModifier(tower);
-    if (lockedAttackMod) {
-      const def = ATTACK_MODIFIERS[lockedAttackMod];
-      const currentLvl = tower.attackModifiers[lockedAttackMod] ?? 0;
-      if (currentLvl < def.maxLevel) {
-        const purchases = this.state.upgradePurchaseCounts[lockedAttackMod] ?? 0;
-        const cost = getInflatedUpgradeCost(def.baseCostHash, purchases, rarityDef.costDiscount);
-        const newLvl = Math.min(def.maxLevel, currentLvl + rarityDef.levelsGranted);
-        pool.push({
-          id: `opt-atk-${lockedAttackMod}`,
-          kind: 'attack',
-          modifierId: lockedAttackMod,
-          name: `${def.name} (Lv.${currentLvl} -> ${newLvl})`,
-          description:
-            newLvl >= def.maxLevel
-              ? `${def.description} UNLOCKS ULTIMATE: ${def.ultimateName} — ${def.ultimateDescription}`
-              : def.description,
-          costHash: cost,
-          levelsGranted: newLvl - currentLvl,
-          accentHex: def.accentHex,
-          isUltimateUnlock: newLvl >= def.maxLevel && currentLvl < def.maxLevel,
+      if (earnedBanners > 0) {
+        this.events.emit('toast', {
+          message: `${this.getTowerDisplayName(tower)} reached Lv.${tower.level} and earned a Banner!`,
+          tone: 'success',
         });
       }
     }
+  }
 
-    // 2. All eligible stat upgrade paths (7 distinct paths, each ending in an ultimate)
-    for (const statId of STAT_MODIFIER_IDS) {
-      const def = STAT_MODIFIERS[statId];
-      const currentLvl = tower.statModifiers[statId] ?? 0;
-      if (currentLvl >= def.maxLevel) continue;
-      const purchases = this.state.upgradePurchaseCounts[statId] ?? 0;
-      const cost = getInflatedUpgradeCost(def.baseCostHash, purchases, rarityDef.costDiscount);
-      const newLvl = Math.min(def.maxLevel, currentLvl + rarityDef.levelsGranted);
-      pool.push({
-        id: `opt-stat-${statId}`,
-        kind: 'stat',
-        modifierId: statId,
-        name: `${def.name} (Lv.${currentLvl} -> ${newLvl})`,
-        description:
-          newLvl >= def.maxLevel
-            ? `${def.description} UNLOCKS ULTIMATE: ${def.ultimateName} — ${def.ultimateDescription}`
-            : def.description,
-        costHash: cost,
-        levelsGranted: newLvl - currentLvl,
-        accentHex: def.accentHex,
-        isUltimateUnlock: newLvl >= def.maxLevel && currentLvl < def.maxLevel,
-      });
+  public triggerWaveBannerEvent(): BannerToken[] {
+    const diff = this.state.difficultyConfig;
+    const count = Math.max(1, diff.picksPerEvent);
+    const waveTier = Math.max(1, Math.floor(this.state.wave / 3));
+
+    // Roughly 1/3 of banner events restrict to a specific tower type
+    const restrictToType =
+      this.rng.chance(0.35) && IMPLEMENTED_ATTACK_MODIFIER_IDS.length > 0
+        ? [this.rng.pick(IMPLEMENTED_ATTACK_MODIFIER_IDS)]
+        : null;
+
+    const minted: BannerToken[] = [];
+    for (let i = 0; i < count; i++) {
+      const rarity = rollBannerRarity(waveTier, this.state.wave, this.rng, diff);
+      const token: BannerToken = {
+        id: `tok-${this.state.nextEntitySeq++}`,
+        rarity,
+        source: 'event',
+        assignedTowerId: null,
+        allowedTowerTypes: restrictToType,
+        label: restrictToType
+          ? `Wave ${this.state.wave} ${ATTACK_MODIFIERS[restrictToType[0]].shortLabel} Event`
+          : `Wave ${this.state.wave} Event`,
+        waveEarned: this.state.wave,
+      };
+      this.state.unassignedBanners.push(token);
+      minted.push(token);
+      this.routeEventBanner(token);
     }
 
-    // Offer 2 distinct paths drawn from all eligible paths (+1 per relic choice)
-    const choiceCount = 2 + this.state.economy.relics.extraBannerChoices;
-    const options = this.rng.shuffle(pool).slice(0, choiceCount);
+    const gap = this.rng.int(diff.bannerEventMinWaves, diff.bannerEventMaxWaves);
+    this.state.nextBannerEventWave = this.state.wave + gap;
 
-    return {
-      id: `banner-${this.state.nextEntitySeq++}`,
-      rarity,
-      targetTowerId: tower.id,
-      options,
-    };
+    this.events.emit('toast', {
+      message: `Banner Event! ${minted.length} ${restrictToType ? `${ATTACK_MODIFIERS[restrictToType[0]].shortLabel}-only ` : ''}banner(s) awarded.`,
+      tone: 'success',
+    });
+    return minted;
+  }
+
+  private routeEventBanner(token: BannerToken): void {
+    const routing = this.state.eventBannerRouting;
+    if (routing === 'ask' || this.state.towers.length === 0) return;
+
+    const eligible = this.state.towers.filter(
+      (t) => !token.allowedTowerTypes || token.allowedTowerTypes.includes(t.towerType),
+    );
+    if (eligible.length === 0) return;
+
+    let chosen: CombatTower | null = null;
+    if (routing === 'lowest_level') {
+      chosen = [...eligible].sort((a, b) => a.level - b.level || a.slots.length - b.slots.length)[0];
+    } else if (routing === 'highest_priority_match') {
+      // Pick the tower whose priority list has the highest-priority match in its generated offer
+      let bestScore = -1;
+      for (const t of eligible) {
+        if (t.priorityList.length === 0) continue;
+        const preview = this.getOrCreateOfferForToken(t, token);
+        for (let idx = 0; idx < t.priorityList.length; idx++) {
+          const entryId = t.priorityList[idx];
+          if (preview.cards.some((c) => c.entryId === entryId)) {
+            const score = 10 - idx;
+            if (score > bestScore) {
+              bestScore = score;
+              chosen = t;
+            }
+            break;
+          }
+        }
+      }
+      if (!chosen) return; // No priority match — leave in unassigned for player
+    }
+
+    if (!chosen) return;
+
+    // Move token from unassigned to chosen tower
+    this.state.unassignedBanners = this.state.unassignedBanners.filter((b) => b.id !== token.id);
+    token.assignedTowerId = chosen.id;
+    chosen.assignedBanners.push(token);
+    chosen.pendingLevelUps = chosen.assignedBanners.length;
+    this.tryAutoPickBanner(chosen, token);
+  }
+
+  private getOrCreateOfferForToken(tower: CombatTower, token: BannerToken): ActiveBanner {
+    const existing = this.state.pendingBannerOffersByTokenId[token.id];
+    if (existing && existing.targetTowerId === tower.id) {
+      return existing;
+    }
+    const offer = generateTowerBannerOffer(
+      tower.id,
+      tower.towerType,
+      tower.level,
+      tower.slots,
+      token,
+      this.state.wave,
+      this.rng,
+      this.state.difficultyConfig,
+      () => this.state.nextEntitySeq++,
+      false,
+    );
+    this.state.pendingBannerOffersByTokenId[token.id] = offer;
+    return offer;
+  }
+
+  private tryAutoPickBanner(tower: CombatTower, token: BannerToken): boolean {
+    if (tower.priorityList.length === 0 && tower.autoPickFallback === 'ask') {
+      return false;
+    }
+    const offer = this.getOrCreateOfferForToken(tower, token);
+    if (offer.cards.length === 0) return false;
+
+    // 1. Check ordered priority list
+    for (const entryId of tower.priorityList) {
+      const match = offer.cards.find((c) => c.entryId === entryId);
+      if (match) {
+        this.applyOfferCard(tower, token, match);
+        return true;
+      }
+    }
+
+    // 2. Fallback setting
+    if (tower.autoPickFallback === 'ask') {
+      return false;
+    }
+    if (tower.autoPickFallback === 'random') {
+      const chosen = this.rng.pick(offer.cards);
+      this.applyOfferCard(tower, token, chosen);
+      return true;
+    }
+    if (tower.autoPickFallback === 'highest_total') {
+      const boostCards = offer.cards.filter((c) => c.action === 'boost');
+      if (boostCards.length > 0) {
+        const best = [...boostCards].sort((a, b) => b.currentTotal - a.currentTotal)[0];
+        this.applyOfferCard(tower, token, best);
+        return true;
+      }
+      const chosen = this.rng.pick(offer.cards);
+      this.applyOfferCard(tower, token, chosen);
+      return true;
+    }
+    return false;
+  }
+
+  public openBannerToken(tokenId: string, targetTowerId?: string): ActiveBanner | null {
+    // Look in assigned banners first, then unassigned event banners
+    let token: BannerToken | undefined;
+    let tower: CombatTower | undefined;
+
+    for (const t of this.state.towers) {
+      const found = t.assignedBanners.find((b) => b.id === tokenId);
+      if (found) {
+        token = found;
+        tower = t;
+        break;
+      }
+    }
+
+    if (!token) {
+      token = this.state.unassignedBanners.find((b) => b.id === tokenId);
+      if (token) {
+        const tid = targetTowerId ?? this.state.selectedTowerId;
+        tower = this.state.towers.find((t) => t.id === tid);
+      }
+    }
+
+    if (!token || !tower) return null;
+
+    if (token.allowedTowerTypes && !token.allowedTowerTypes.includes(tower.towerType)) {
+      this.events.emit('toast', {
+        message: `This banner only applies to: ${token.allowedTowerTypes.map((id) => ATTACK_MODIFIERS[id].shortLabel).join(', ')}`,
+        tone: 'warn',
+      });
+      return null;
+    }
+
+    const offer = this.getOrCreateOfferForToken(tower, token);
+    this.state.activeBanner = offer;
+    this.events.emit('bannerOpened', { rarity: token.rarity });
+    this.notify();
+    return offer;
+  }
+
+  /**
+   * Convenience wrapper: opens the first assigned banner on a tower (manual override always works).
+   */
+  public openTowerBanner(towerId: string): ActiveBanner | null {
+    const tower = this.state.towers.find((t) => t.id === towerId);
+    if (!tower || tower.assignedBanners.length === 0) return null;
+    return this.openBannerToken(tower.assignedBanners[0].id, tower.id);
   }
 
   public rerollActiveBanner(): boolean {
-    if (!this.state.activeBanner) return false;
+    const banner = this.state.activeBanner;
+    if (!banner) return false;
     if (this.state.rerollsRemaining <= 0) {
       this.events.emit('toast', { message: 'No rerolls remaining', tone: 'warn' });
       return false;
     }
-    const tower = this.state.towers.find(
-      (t) => t.id === this.state.activeBanner!.targetTowerId,
-    );
+    const tower = this.state.towers.find((t) => t.id === banner.targetTowerId);
     if (!tower) return false;
 
     this.state.rerollsRemaining -= 1;
-    const rerolled = this.generateBannerOffers(
-      tower,
-      this.state.activeBanner.rarity,
+    const redrawn = generateTowerBannerOffer(
+      tower.id,
+      tower.towerType,
+      tower.level,
+      tower.slots,
+      banner.token,
+      this.state.wave,
+      this.rng,
+      this.state.difficultyConfig,
+      () => this.state.nextEntitySeq++,
+      banner.isFullSlots, // Full-slot boost offers roll random rarities based on luck!
     );
-    this.state.pendingBannersByTower[tower.id] = rerolled;
-    this.state.activeBanner = rerolled;
+    this.state.pendingBannerOffersByTokenId[banner.token.id] = redrawn;
+    this.state.activeBanner = redrawn;
     this.notify();
     return true;
   }
 
-  public selectBannerOption(optionId: string): boolean {
+  private applyOfferCard(tower: CombatTower, token: BannerToken, card: BannerOfferCard): void {
+    if (card.action === 'new_slot') {
+      if (tower.slots.length < BANNER_CONFIG.maxSlots) {
+        tower.slots.push({
+          entryId: card.entryId,
+          kind: card.entryKind,
+          boostTotal: card.boostDelta,
+        });
+      }
+    } else {
+      const slot = tower.slots[card.slotIndex];
+      if (slot && slot.entryId === card.entryId) {
+        slot.boostTotal = Number((slot.boostTotal + card.boostDelta).toFixed(4));
+      }
+    }
+
+    // Consume the token from whichever queue held it
+    tower.assignedBanners = tower.assignedBanners.filter((b) => b.id !== token.id);
+    tower.pendingLevelUps = tower.assignedBanners.length;
+    this.state.unassignedBanners = this.state.unassignedBanners.filter((b) => b.id !== token.id);
+    delete this.state.pendingBannerOffersByTokenId[token.id];
+
+    if (this.state.activeBanner?.token.id === token.id) {
+      this.state.activeBanner = null;
+    }
+
+    // Record combination in Codex the first time a 3-slot combination appears
+    if (tower.slots.length === BANNER_CONFIG.maxSlots) {
+      const combo = resolveCombinationInfo(tower.towerType, tower.slots);
+      if (combo && !this.state.codex.some((c) => c.key === combo.key)) {
+        this.state.codex.push({
+          key: combo.key,
+          towerType: tower.towerType,
+          entryIds: tower.slots.map((s) => s.entryId),
+          name: combo.name,
+          blurb: combo.blurb,
+          discoveredWave: this.state.wave,
+        });
+        this.events.emit('toast', {
+          message: `Codex Discovered: ${combo.name}`,
+          tone: 'success',
+        });
+      }
+    }
+  }
+
+  public selectBannerCard(cardId: string): boolean {
     const banner = this.state.activeBanner;
     if (!banner) return false;
-    const option = banner.options.find((o) => o.id === optionId);
-    if (!option) return false;
+    const card = banner.cards.find((c) => c.id === cardId);
+    if (!card) return false;
     const tower = this.state.towers.find((t) => t.id === banner.targetTowerId);
     if (!tower) return false;
 
-    if (this.state.economy.hash < option.costHash) {
-      this.events.emit('toast', {
-        message: `Need ${option.costHash} Hash for ${option.name}`,
-        tone: 'warn',
-      });
-      return false;
-    }
-
-    this.state.economy.hash -= option.costHash;
-    this.state.upgradePurchaseCounts[option.modifierId] =
-      (this.state.upgradePurchaseCounts[option.modifierId] ?? 0) + 1;
-
-    if (option.kind === 'attack') {
-      const modId = option.modifierId as AttackModifierId;
-      const existingMod = this.getTowerAttackModifier(tower);
-      if (existingMod && existingMod !== modId) {
-        this.events.emit('toast', {
-          message: `Tower already has ${ATTACK_MODIFIERS[existingMod].name} locked`,
-          tone: 'warn',
-        });
-        return false;
-      }
-      const maxLvl = ATTACK_MODIFIERS[modId].maxLevel;
-      tower.attackModifiers[modId] = Math.min(
-        maxLvl,
-        (tower.attackModifiers[modId] ?? 0) + option.levelsGranted,
-      );
-      // Automatically update smart group membership if tower is in a smart group
-      const currentGroup = this.state.towerGroups.find((g) => g.id === tower.groupId);
-      if (!currentGroup || currentGroup.isSmartGroup) {
-        const primary = getPrimaryModifierKey(tower);
-        const matchingSmart = this.state.towerGroups.find(
-          (g) => g.isSmartGroup && g.smartModifierKey === primary,
-        );
-        if (matchingSmart) {
-          tower.groupId = matchingSmart.id;
-        }
-      }
-    } else {
-      const statId = option.modifierId as StatModifierId;
-      const maxLvl = STAT_MODIFIERS[statId].maxLevel;
-      tower.statModifiers[statId] = Math.min(
-        maxLvl,
-        (tower.statModifiers[statId] ?? 0) + option.levelsGranted,
-      );
-    }
-
-    delete this.state.pendingBannersByTower[tower.id];
-    this.state.activeBanner = null;
+    this.applyOfferCard(tower, banner.token, card);
     this.events.emit('toast', {
-      message: `Applied ${option.name}`,
+      message: `${card.action === 'new_slot' ? 'Slotted' : 'Boosted'} ${card.name} (+${card.boostDelta})`,
       tone: 'success',
     });
     this.notify();
     return true;
   }
 
-  public upgradeSplashDensity(towerId: string): boolean {
-    const tower = this.state.towers.find((t) => t.id === towerId);
-    if (!tower || (tower.attackModifiers.splash ?? 0) <= 0 || tower.splashDensityLevel >= 5) {
+  public dismissBanner(): void {
+    // Preserves pendingBannerOffersByTokenId[token.id] so dismissing is never a free reroll
+    this.state.activeBanner = null;
+    this.notify();
+  }
+
+  public bankBanner(tokenId: string): boolean {
+    if (this.state.bankedBanners.length >= this.state.difficultyConfig.bankingCap) {
+      this.events.emit('toast', {
+        message: `Banner bank is full (${this.state.difficultyConfig.bankingCap} max)`,
+        tone: 'warn',
+      });
       return false;
     }
-    const cost = getInflatedUpgradeCost(
-      20,
-      this.state.upgradePurchaseCounts['splash_density'] ?? 0,
-    );
-    if (this.state.economy.hash < cost) {
-      this.events.emit('toast', { message: `Need ${cost} Hash`, tone: 'warn' });
-      return false;
+
+    let token: BannerToken | undefined;
+    for (const t of this.state.towers) {
+      const idx = t.assignedBanners.findIndex((b) => b.id === tokenId);
+      if (idx >= 0) {
+        token = t.assignedBanners.splice(idx, 1)[0];
+        t.pendingLevelUps = t.assignedBanners.length;
+        break;
+      }
     }
-    this.state.economy.hash -= cost;
-    this.state.upgradePurchaseCounts['splash_density'] =
-      (this.state.upgradePurchaseCounts['splash_density'] ?? 0) + 1;
-    tower.splashDensityLevel += 1;
+    if (!token) {
+      const idx = this.state.unassignedBanners.findIndex((b) => b.id === tokenId);
+      if (idx >= 0) {
+        token = this.state.unassignedBanners.splice(idx, 1)[0];
+      }
+    }
+    if (!token) return false;
+
+    delete this.state.pendingBannerOffersByTokenId[token.id];
+    if (this.state.activeBanner?.token.id === token.id) {
+      this.state.activeBanner = null;
+    }
+
+    token.assignedTowerId = null;
+    this.state.bankedBanners.push(token);
+    this.events.emit('toast', {
+      message: `Banked ${token.rarity.toUpperCase()} banner (${this.state.bankedBanners.length}/${this.state.difficultyConfig.bankingCap})`,
+      tone: 'info',
+    });
     this.notify();
     return true;
   }
 
-  public dismissBanner(): void {
-    this.state.activeBanner = null;
+  public exchangeBankedBanners(tokenIds: string[], targetTowerId: string): BannerToken | null {
+    const required = this.state.difficultyConfig.bankExchangeCost;
+    if (tokenIds.length !== required) {
+      this.events.emit('toast', {
+        message: `Select exactly ${required} banked banners to exchange`,
+        tone: 'warn',
+      });
+      return null;
+    }
+    const tower = this.state.towers.find((t) => t.id === targetTowerId);
+    if (!tower) return null;
+
+    const uniqueIds = new Set(tokenIds);
+    if (uniqueIds.size !== required) return null;
+
+    const found = this.state.bankedBanners.filter((b) => uniqueIds.has(b.id));
+    if (found.length !== required) return null;
+
+    this.state.bankedBanners = this.state.bankedBanners.filter((b) => !uniqueIds.has(b.id));
+
+    // Highest rarity among exchanged tokens; if all share the same rarity, promote by 1 tier
+    const maxIdx = Math.max(...found.map((b) => BANNER_RARITY_ORDER.indexOf(b.rarity)));
+    const allSame = found.every((b) => b.rarity === found[0].rarity);
+    const resultRarity = allSame
+      ? promoteBannerRarity(found[0].rarity)
+      : BANNER_RARITY_ORDER[maxIdx];
+
+    const exchanged: BannerToken = {
+      id: `tok-${this.state.nextEntitySeq++}`,
+      rarity: resultRarity,
+      source: 'bank_exchange',
+      assignedTowerId: tower.id,
+      allowedTowerTypes: null,
+      label: 'Bank Exchange',
+      waveEarned: this.state.wave,
+    };
+    tower.assignedBanners.push(exchanged);
+    tower.pendingLevelUps = tower.assignedBanners.length;
+
+    this.events.emit('toast', {
+      message: `Exchanged ${required} banked banners for 1 ${resultRarity.toUpperCase()} banner on ${this.getTowerDisplayName(tower)}`,
+      tone: 'success',
+    });
+    this.notify();
+    return exchanged;
+  }
+
+  // ==================== PRIORITY LISTS & AUTOMATION ====================
+
+  public setTowerPriorityList(towerId: string, entryIds: string[]): void {
+    const tower = this.state.towers.find((t) => t.id === towerId);
+    if (!tower) return;
+    const deduped = Array.from(new Set(entryIds)).slice(0, BANNER_CONFIG.maxSlots);
+    tower.priorityList = deduped;
+    this.notify();
+  }
+
+  public setTowerAutoPickFallback(towerId: string, fallback: AutoPickFallback): void {
+    const tower = this.state.towers.find((t) => t.id === towerId);
+    if (!tower) return;
+    tower.autoPickFallback = fallback;
+    this.notify();
+  }
+
+  public copyPriorityListToGroup(towerId: string, groupId: string): void {
+    const tower = this.state.towers.find((t) => t.id === towerId);
+    const group = this.state.towerGroups.find((g) => g.id === groupId);
+    if (!tower || !group) return;
+
+    group.priorityList = [...tower.priorityList];
+    group.autoPickFallback = tower.autoPickFallback;
+
+    for (const t of this.state.towers) {
+      const matches = group.isSmartGroup
+        ? t.towerType === group.smartModifierKey
+        : t.groupId === group.id;
+      if (matches) {
+        t.priorityList = [...group.priorityList];
+        t.autoPickFallback = group.autoPickFallback;
+      }
+    }
+
+    this.events.emit('toast', {
+      message: `Copied priority list to ${group.name}`,
+      tone: 'info',
+    });
+    this.notify();
+  }
+
+  public setEventBannerRouting(routing: EventBannerRouting): void {
+    this.state.eventBannerRouting = routing;
     this.notify();
   }
 
@@ -972,6 +1305,8 @@ export class GameEngine {
       isSmartGroup: false,
       targetingPriority: 'first',
       energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
+      priorityList: [],
+      autoPickFallback: 'ask',
     };
     this.state.towerGroups.push(group);
     if (towerId) {
@@ -1148,7 +1483,7 @@ export class GameEngine {
     this.notify();
   }
 
-  public debugOpenBanner(): void {
+  public debugOpenBanner(forcedRarity?: BannerRarity): ActiveBanner | null {
     const tower =
       this.state.towers.find((t) => t.id === this.state.selectedTowerId) ??
       this.state.towers[0];
@@ -1157,8 +1492,27 @@ export class GameEngine {
         message: 'Place at least one tower first to open an upgrade banner',
         tone: 'warn',
       });
-      return;
+      return null;
     }
-    this.openBannerForTower(tower.id);
+    const rarity =
+      forcedRarity ??
+      rollBannerRarity(
+        Math.max(1, Math.floor(tower.level / 3)),
+        this.state.wave,
+        this.rng,
+        this.state.difficultyConfig,
+      );
+    const token: BannerToken = {
+      id: `tok-${this.state.nextEntitySeq++}`,
+      rarity,
+      source: 'debug',
+      assignedTowerId: tower.id,
+      allowedTowerTypes: null,
+      label: 'Debug Banner',
+      waveEarned: this.state.wave,
+    };
+    tower.assignedBanners.push(token);
+    tower.pendingLevelUps = tower.assignedBanners.length;
+    return this.openBannerToken(token.id, tower.id);
   }
 }

@@ -1,10 +1,14 @@
 import { HEX_SIZE } from '@/core/hex';
 import { BASE_TOWER_CONFIG, type TargetingPriority } from '@/data/towers';
+import { type AttackModifierId } from '@/data/modifiers';
 import {
-  ATTACK_MODIFIERS,
-  STAT_MODIFIERS,
-  type AttackModifierId,
-} from '@/data/modifiers';
+  DIFFICULTY_PRESETS,
+  type DifficultyConfig,
+  type GenericStatId,
+  type SkillEffectKey,
+} from '@/data/bannerRules';
+import type { AutoPickFallback } from '@/data/banners';
+import { evaluateGenericStat, evaluateTowerSkill } from './bannerSystem';
 import {
   distancePx,
   type CombatEnemy,
@@ -20,9 +24,13 @@ export interface TowerGroupRule {
   smartModifierKey?: AttackModifierId | 'base';
   targetingPriority: TargetingPriority;
   energyBudget: number;
+  /** Optional priority list copied from a tower to sync across the group */
+  priorityList: string[];
+  autoPickFallback: AutoPickFallback;
 }
 
 export function getPrimaryModifierKey(tower: CombatTower): AttackModifierId | 'base' {
+  if (tower.towerType) return tower.towerType;
   let bestKey: AttackModifierId | 'base' = 'base';
   let bestLvl = 0;
   for (const [k, lvl] of Object.entries(tower.attackModifiers)) {
@@ -34,74 +42,60 @@ export function getPrimaryModifierKey(tower: CombatTower): AttackModifierId | 'b
   return bestKey;
 }
 
+function getStatBoost(tower: CombatTower, statId: GenericStatId): number {
+  const slot = tower.slots?.find((s) => s.kind === 'stat' && s.entryId === statId);
+  return slot ? slot.boostTotal : 0;
+}
+
+function getSkillEffect(
+  tower: CombatTower,
+  skillId: SkillEffectKey,
+  difficulty: DifficultyConfig,
+): number {
+  const slot = tower.slots?.find((s) => s.kind === 'skill' && s.entryId === skillId);
+  if (!slot) return 0;
+  return evaluateTowerSkill(skillId, slot.boostTotal, difficulty).effectiveValue;
+}
+
 export function computeTowerStats(
   tower: CombatTower,
   regulatorSlowed: boolean = false,
+  difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
 ): TowerEffectiveStats {
-  const dmgLvl = tower.statModifiers.damage ?? 0;
-  const spdLvl = tower.statModifiers.attack_speed ?? 0;
-  const rngLvl = tower.statModifiers.range ?? 0;
-  const accLvl = tower.statModifiers.accuracy ?? 0;
-  const critLvl = tower.statModifiers.crit ?? 0;
-  const effLvl = tower.statModifiers.energy_efficiency ?? 0;
-  const bntLvl = tower.statModifiers.bounty ?? 0;
+  let damage = evaluateGenericStat('damage', getStatBoost(tower, 'damage'), difficulty).effectiveValue;
+  const lineDmg = getSkillEffect(tower, 'pierce_line_damage', difficulty);
+  const searingDmg = getSkillEffect(tower, 'dot_searing_amp', difficulty);
+  const sunderDmg = getSkillEffect(tower, 'shred_sunder_dmg', difficulty);
+  damage *= 1 + lineDmg + searingDmg + sunderDmg;
 
-  let damage =
-    BASE_TOWER_CONFIG.baseDamage *
-    (1 + dmgLvl * STAT_MODIFIERS.damage.perLevelValue);
-  if (dmgLvl >= STAT_MODIFIERS.damage.maxLevel) {
-    damage *= 1.35;
-  }
-
-  let attackSpeed =
-    BASE_TOWER_CONFIG.baseAttackSpeed *
-    (1 + spdLvl * STAT_MODIFIERS.attack_speed.perLevelValue);
-  if (spdLvl >= STAT_MODIFIERS.attack_speed.maxLevel) {
-    attackSpeed *= 1.25;
-  }
+  let attackSpeed = evaluateGenericStat('attack_speed', getStatBoost(tower, 'attack_speed'), difficulty).effectiveValue;
+  const surgeSpd = getSkillEffect(tower, 'chain_surge_speed', difficulty);
+  const tempoSpd = getSkillEffect(tower, 'aura_harmonic_haste', difficulty);
+  attackSpeed *= 1 + surgeSpd + tempoSpd;
+  const spdCap = difficulty.statCapOverrides.attack_speed ?? 5.0;
+  attackSpeed = Math.min(spdCap, attackSpeed);
   if (regulatorSlowed) {
     attackSpeed *= 0.8;
   }
 
-  let rangeHex =
-    BASE_TOWER_CONFIG.baseRangeHex *
-    (1 + rngLvl * STAT_MODIFIERS.range.perLevelValue);
-  if (rngLvl >= STAT_MODIFIERS.range.maxLevel) {
-    rangeHex += 1.0;
-  }
-  // Stub hook for long_range modifier
-  const lrLvl = tower.attackModifiers.long_range ?? 0;
-  if (lrLvl > 0) {
-    rangeHex += lrLvl * (ATTACK_MODIFIERS.long_range.params.longRangeBonusHex ?? 1.5);
-  }
+  let rangeHex = evaluateGenericStat('range', getStatBoost(tower, 'range'), difficulty).effectiveValue;
+  rangeHex += getSkillEffect(tower, 'pierce_velocity', difficulty);
+  rangeHex += getSkillEffect(tower, 'aura_wide_field', difficulty);
+  const rngCap = difficulty.statCapOverrides.range ?? 8.0;
+  rangeHex = Math.min(rngCap, rangeHex);
 
-  const accuracy =
-    BASE_TOWER_CONFIG.baseAccuracy +
-    accLvl * STAT_MODIFIERS.accuracy.perLevelValue;
+  const accuracy = evaluateGenericStat('accuracy', getStatBoost(tower, 'accuracy'), difficulty).effectiveValue;
+  const critChance = evaluateGenericStat('crit_chance', getStatBoost(tower, 'crit_chance'), difficulty).effectiveValue;
+  let critMultiplier = evaluateGenericStat('crit_damage', getStatBoost(tower, 'crit_damage'), difficulty).effectiveValue;
+  critMultiplier += getSkillEffect(tower, 'pierce_shatter_crit', difficulty);
 
-  const critChance = Math.min(
-    0.9,
-    BASE_TOWER_CONFIG.baseCritChance + critLvl * STAT_MODIFIERS.crit.perLevelValue,
-  );
-  let critMultiplier =
-    BASE_TOWER_CONFIG.baseCritMultiplier +
-    critLvl * (STAT_MODIFIERS.crit.secondaryPerLevel ?? 0.2);
-  if (critLvl >= STAT_MODIFIERS.crit.maxLevel) {
-    critMultiplier = Math.max(critMultiplier, 2.5);
-  }
+  const effReduction = evaluateGenericStat('energy_efficiency', getStatBoost(tower, 'energy_efficiency'), difficulty).effectiveValue;
+  const energyCostMultiplier = Math.max(0.2, 1 - effReduction);
 
-  let energyCostMultiplier = Math.max(
-    0.2,
-    1 - effLvl * STAT_MODIFIERS.energy_efficiency.perLevelValue,
-  );
-  if (effLvl >= STAT_MODIFIERS.energy_efficiency.maxLevel) {
-    energyCostMultiplier *= 0.5;
-  }
-
-  let bountyMultiplier = 1 + bntLvl * STAT_MODIFIERS.bounty.perLevelValue;
-  if (bntLvl >= STAT_MODIFIERS.bounty.maxLevel) {
-    bountyMultiplier *= 2.0;
-  }
+  let bountyMultiplier = evaluateGenericStat('bounty', getStatBoost(tower, 'bounty'), difficulty).effectiveValue;
+  bountyMultiplier += getSkillEffect(tower, 'aura_drain_bounty', difficulty);
+  bountyMultiplier += getSkillEffect(tower, 'dot_ember_bounty', difficulty);
+  bountyMultiplier += getSkillEffect(tower, 'shred_breach_bounty', difficulty);
 
   return {
     damage,
@@ -175,6 +169,8 @@ export function createDefaultGroups(): TowerGroupRule[] {
       smartModifierKey: 'base',
       targetingPriority: 'first',
       energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
+      priorityList: [],
+      autoPickFallback: 'ask',
     },
     {
       id: 'smart-chain',
@@ -183,6 +179,8 @@ export function createDefaultGroups(): TowerGroupRule[] {
       smartModifierKey: 'chain',
       targetingPriority: 'first',
       energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
+      priorityList: [],
+      autoPickFallback: 'ask',
     },
     {
       id: 'smart-penetration',
@@ -191,6 +189,8 @@ export function createDefaultGroups(): TowerGroupRule[] {
       smartModifierKey: 'penetration',
       targetingPriority: 'first',
       energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
+      priorityList: [],
+      autoPickFallback: 'ask',
     },
     {
       id: 'smart-splash',
@@ -199,6 +199,8 @@ export function createDefaultGroups(): TowerGroupRule[] {
       smartModifierKey: 'splash',
       targetingPriority: 'strongest',
       energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
+      priorityList: [],
+      autoPickFallback: 'ask',
     },
     {
       id: 'smart-aura',
@@ -207,6 +209,8 @@ export function createDefaultGroups(): TowerGroupRule[] {
       smartModifierKey: 'aura',
       targetingPriority: 'first',
       energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
+      priorityList: [],
+      autoPickFallback: 'ask',
     },
     {
       id: 'smart-dot',
@@ -215,6 +219,8 @@ export function createDefaultGroups(): TowerGroupRule[] {
       smartModifierKey: 'dot',
       targetingPriority: 'strongest',
       energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
+      priorityList: [],
+      autoPickFallback: 'ask',
     },
     {
       id: 'smart-armor_reduction',
@@ -223,6 +229,8 @@ export function createDefaultGroups(): TowerGroupRule[] {
       smartModifierKey: 'armor_reduction',
       targetingPriority: 'most_armored',
       energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
+      priorityList: [],
+      autoPickFallback: 'ask',
     },
   ];
 }

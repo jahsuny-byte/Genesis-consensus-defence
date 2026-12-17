@@ -1,66 +1,160 @@
-export type BannerRarity = 'common' | 'rare' | 'epic' | 'legendary';
+import type { SeededRng } from '@/core/rng';
+import type { AttackModifierId } from './modifiers';
+import {
+  DEFAULT_RARITY_MULTIPLIERS,
+  type BannerRarity,
+  type DifficultyConfig,
+} from './bannerRules';
+
+export type { BannerRarity };
 
 export interface BannerRarityDef {
   id: BannerRarity;
   label: string;
+  shortLabel: string;
+  multiplier: number;
   weight: number;
-  /** Multiplier applied to upgrade strength or bonus levels */
-  strengthMultiplier: number;
-  levelsGranted: number;
   colorHex: string;
   borderHex: string;
-  costDiscount: number; // 0 = full price
 }
 
 export const BANNER_RARITIES: Record<BannerRarity, BannerRarityDef> = {
   common: {
     id: 'common',
     label: 'Common Banner',
-    weight: 50,
-    strengthMultiplier: 1.0,
-    levelsGranted: 1,
+    shortLabel: 'COMMON',
+    multiplier: DEFAULT_RARITY_MULTIPLIERS.common, // 1x
+    weight: 55,
     colorHex: '#94a3b8',
     borderHex: '#64748b',
-    costDiscount: 0,
   },
   rare: {
     id: 'rare',
     label: 'Rare Banner',
-    weight: 30,
-    strengthMultiplier: 1.15,
-    levelsGranted: 1,
+    shortLabel: 'RARE',
+    multiplier: DEFAULT_RARITY_MULTIPLIERS.rare, // 2x
+    weight: 28,
     colorHex: '#38bdf8',
     borderHex: '#0284c7',
-    costDiscount: 0.05,
   },
   epic: {
     id: 'epic',
     label: 'Epic Banner',
-    weight: 15,
-    strengthMultiplier: 1.35,
-    levelsGranted: 2,
+    shortLabel: 'EPIC',
+    multiplier: DEFAULT_RARITY_MULTIPLIERS.epic, // 3x
+    weight: 13,
     colorHex: '#a855f7',
     borderHex: '#7e22ce',
-    costDiscount: 0.1,
   },
   legendary: {
     id: 'legendary',
     label: 'Legendary Banner',
-    weight: 5,
-    strengthMultiplier: 1.6,
-    levelsGranted: 2,
+    shortLabel: 'LEGENDARY',
+    multiplier: DEFAULT_RARITY_MULTIPLIERS.legendary, // 5x
+    weight: 4,
     colorHex: '#f59e0b',
     borderHex: '#d97706',
-    costDiscount: 0.15,
   },
 };
 
+export const BANNER_RARITY_ORDER: BannerRarity[] = [
+  'common',
+  'rare',
+  'epic',
+  'legendary',
+];
+
+export type BannerSource = 'level_up' | 'event' | 'bank_exchange' | 'debug';
+
+export interface BannerToken {
+  id: string;
+  rarity: BannerRarity;
+  source: BannerSource;
+  /** Non-null when bound to a specific tower (e.g. level-up or bank exchange). Null for unassigned event banners. */
+  assignedTowerId: string | null;
+  /** Optional restriction for tower-specific event banners. Null/undefined means any tower. */
+  allowedTowerTypes?: AttackModifierId[] | null;
+  label?: string;
+  waveEarned: number;
+}
+
+export interface BannerOfferCard {
+  id: string;
+  entryId: string;
+  entryKind: 'skill' | 'stat';
+  action: 'new_slot' | 'boost';
+  slotIndex: number;
+  name: string;
+  shortLabel: string;
+  description: string;
+  accentHex: string;
+  rarity: BannerRarity;
+  boostDelta: number;
+  currentTotal: number;
+  resultingTotal: number;
+  effectDeltaText: string;
+  resultingEffectText: string;
+  fractional?: boolean;
+  currentWholeSteps?: number;
+  resultingWholeSteps?: number;
+  wastesBeyondCap: boolean;
+  capWarningText?: string;
+  tags?: string[];
+}
+
+export interface ActiveBanner {
+  id: string;
+  token: BannerToken;
+  targetTowerId: string;
+  isFullSlots: boolean;
+  cards: BannerOfferCard[];
+  rerolled: boolean;
+}
+
+export type AutoPickFallback = 'ask' | 'random' | 'highest_total';
+export type EventBannerRouting = 'ask' | 'highest_priority_match' | 'lowest_level';
+
 export const BANNER_CONFIG = {
-  /** Trigger a banner event automatically every N waves completed (plus wave 1). */
-  everyNWaves: 2,
-  startingRerolls: 1,
+  maxSlots: 3,
+  offerSize: 3,
+  tagMatchWeight: 0.6,
   upgradeCostInflationRate: 0.3,
 };
+
+/**
+ * Computes rarity weights shifted by wave number and tower level tier.
+ * Higher waves and higher level tiers shift probability toward Rare, Epic, and Legendary.
+ */
+export function getRarityWeights(
+  levelTier: number,
+  wave: number,
+  difficulty: DifficultyConfig,
+): number[] {
+  const shift = (wave * 0.8 + levelTier * 1.6) * difficulty.waveRarityShift;
+  const wCommon = Math.max(12, difficulty.baseRarityWeights.common - shift * 1.4);
+  const wRare = difficulty.baseRarityWeights.rare + shift * 0.7;
+  const wEpic = difficulty.baseRarityWeights.epic + shift * 0.45;
+  const wLegendary = difficulty.baseRarityWeights.legendary + shift * 0.25;
+  return [wCommon, wRare, wEpic, wLegendary];
+}
+
+export function rollBannerRarity(
+  levelTier: number,
+  wave: number,
+  rng: SeededRng,
+  difficulty: DifficultyConfig,
+): BannerRarity {
+  const weights = getRarityWeights(levelTier, wave, difficulty);
+  return rng.weightedPick(BANNER_RARITY_ORDER, weights);
+}
+
+/**
+ * Promotes a rarity by one tier (capped at legendary) when exchanging multiple banked banners.
+ */
+export function promoteBannerRarity(rarity: BannerRarity): BannerRarity {
+  const idx = BANNER_RARITY_ORDER.indexOf(rarity);
+  return BANNER_RARITY_ORDER[Math.min(BANNER_RARITY_ORDER.length - 1, Math.max(0, idx + 1))];
+}
 
 export function getInflatedUpgradeCost(
   baseCost: number,

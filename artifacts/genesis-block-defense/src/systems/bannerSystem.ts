@@ -1,0 +1,631 @@
+import type { SeededRng } from '@/core/rng';
+import { BASE_TOWER_CONFIG } from '@/data/towers';
+import type { AttackModifierId } from '@/data/modifiers';
+import {
+  GENERIC_STATS,
+  GENERIC_STAT_IDS,
+  TOWER_SKILLS,
+  getEntryRarityBoost,
+  getSkillsForTowerType,
+  type BannerRarity,
+  type DifficultyConfig,
+  type GenericStatId,
+  type SkillEffectKey,
+} from '@/data/bannerRules';
+import {
+  BANNER_CONFIG,
+  rollBannerRarity,
+  type ActiveBanner,
+  type BannerOfferCard,
+  type BannerToken,
+} from '@/data/banners';
+
+export interface TowerSlotEntry {
+  entryId: string;
+  kind: 'skill' | 'stat';
+  /** Accumulated boost total (starts at 0, increases by banner rarity value each pick; no max level). */
+  boostTotal: number;
+}
+
+export interface StatEvalResult {
+  effectiveValue: number;
+  rawUncappedValue: number;
+  cap: number | null;
+  atCap: boolean;
+}
+
+export interface SkillEvalResult {
+  effectiveValue: number;
+  wholeSteps: number;
+  fractionalRemainder: number;
+  cap: number | null;
+  atCap: boolean;
+}
+
+/**
+ * Evaluates a generic stat at a given boostTotal, applying hard caps and optional diminishing returns.
+ */
+export function evaluateGenericStat(
+  statId: GenericStatId,
+  boostTotal: number,
+  difficulty: DifficultyConfig,
+): StatEvalResult {
+  const def = GENERIC_STATS[statId];
+  const cap = difficulty.statCapOverrides[statId] ?? def.cap ?? null;
+  const useDR = difficulty.enableDiminishingReturns && !!def.diminishingReturns && cap !== null;
+
+  switch (statId) {
+    case 'damage': {
+      const mult = 1 + boostTotal * def.perBoostUnit;
+      return {
+        effectiveValue: BASE_TOWER_CONFIG.baseDamage * mult,
+        rawUncappedValue: BASE_TOWER_CONFIG.baseDamage * mult,
+        cap: null,
+        atCap: false,
+      };
+    }
+    case 'attack_speed': {
+      const base = BASE_TOWER_CONFIG.baseAttackSpeed;
+      const raw = base * (1 + boostTotal * def.perBoostUnit);
+      if (cap === null) {
+        return { effectiveValue: raw, rawUncappedValue: raw, cap: null, atCap: false };
+      }
+      if (useDR && boostTotal > 0) {
+        const rate = def.diminishingRate ?? 0.16;
+        const val = base + (cap - base) * (1 - Math.pow(1 - rate, boostTotal));
+        return {
+          effectiveValue: Math.min(cap, val),
+          rawUncappedValue: raw,
+          cap,
+          atCap: val >= cap - 1e-4,
+        };
+      }
+      const clamped = Math.min(cap, raw);
+      return { effectiveValue: clamped, rawUncappedValue: raw, cap, atCap: raw >= cap - 1e-6 };
+    }
+    case 'range': {
+      const base = BASE_TOWER_CONFIG.baseRangeHex;
+      const raw = base + boostTotal * def.perBoostUnit;
+      if (cap === null) {
+        return { effectiveValue: raw, rawUncappedValue: raw, cap: null, atCap: false };
+      }
+      if (useDR && boostTotal > 0) {
+        const rate = def.diminishingRate ?? 0.14;
+        const val = base + (cap - base) * (1 - Math.pow(1 - rate, boostTotal));
+        return {
+          effectiveValue: Math.min(cap, val),
+          rawUncappedValue: raw,
+          cap,
+          atCap: val >= cap - 1e-4,
+        };
+      }
+      const clamped = Math.min(cap, raw);
+      return { effectiveValue: clamped, rawUncappedValue: raw, cap, atCap: raw >= cap - 1e-6 };
+    }
+    case 'accuracy': {
+      const base = BASE_TOWER_CONFIG.baseAccuracy;
+      const raw = base + boostTotal * def.perBoostUnit;
+      const ceiling = cap ?? 1.0;
+      const clamped = Math.min(ceiling, raw);
+      return { effectiveValue: clamped, rawUncappedValue: raw, cap: ceiling, atCap: raw >= ceiling - 1e-6 };
+    }
+    case 'crit_chance': {
+      const base = BASE_TOWER_CONFIG.baseCritChance;
+      const raw = base + boostTotal * def.perBoostUnit;
+      const ceiling = cap ?? 1.0;
+      const clamped = Math.min(ceiling, raw);
+      return { effectiveValue: clamped, rawUncappedValue: raw, cap: ceiling, atCap: raw >= ceiling - 1e-6 };
+    }
+    case 'crit_damage': {
+      const val = BASE_TOWER_CONFIG.baseCritMultiplier + boostTotal * def.perBoostUnit;
+      return { effectiveValue: val, rawUncappedValue: val, cap: null, atCap: false };
+    }
+    case 'energy_efficiency': {
+      const rawReduction = boostTotal * def.perBoostUnit;
+      const ceiling = cap ?? 0.8;
+      if (useDR && boostTotal > 0) {
+        const rate = def.diminishingRate ?? 0.18;
+        const val = ceiling * (1 - Math.pow(1 - rate, boostTotal));
+        return {
+          effectiveValue: Math.min(ceiling, val),
+          rawUncappedValue: rawReduction,
+          cap: ceiling,
+          atCap: val >= ceiling - 1e-4,
+        };
+      }
+      const clamped = Math.min(ceiling, rawReduction);
+      return {
+        effectiveValue: clamped,
+        rawUncappedValue: rawReduction,
+        cap: ceiling,
+        atCap: rawReduction >= ceiling - 1e-6,
+      };
+    }
+    case 'bounty': {
+      const mult = 1 + boostTotal * def.perBoostUnit;
+      return { effectiveValue: mult, rawUncappedValue: mult, cap: null, atCap: false };
+    }
+  }
+}
+
+/**
+ * Evaluates a tower skill at a given boostTotal, handling fractional accumulation
+ * (whole steps each time total reaches 1) and hard caps / 0% decay floors.
+ */
+export function evaluateTowerSkill(
+  skillId: SkillEffectKey,
+  boostTotal: number,
+  difficulty: DifficultyConfig,
+): SkillEvalResult {
+  const def = TOWER_SKILLS[skillId];
+  const scale = difficulty.skillMagnitudeScale;
+  const rawProgress = boostTotal * def.perBoostUnit * scale;
+
+  if (def.capDirection === 'min' && typeof def.baseValue === 'number') {
+    // E.g. decay starts at baseValue (0.25 or 0.5) and decreases toward floor (0)
+    const floor = def.cap ?? 0;
+    const rawVal = def.baseValue - rawProgress;
+    const clamped = Math.max(floor, rawVal);
+    return {
+      effectiveValue: clamped,
+      wholeSteps: Math.floor(clamped),
+      fractionalRemainder: 0,
+      cap: floor,
+      atCap: rawVal <= floor + 1e-6,
+    };
+  }
+
+  let effectiveValue = rawProgress;
+  let atCap = false;
+  const cap = typeof def.cap === 'number' ? def.cap : null;
+  if (cap !== null && def.capDirection !== 'min') {
+    if (rawProgress >= cap - 1e-6) {
+      effectiveValue = cap;
+      atCap = true;
+    }
+  }
+
+  if (def.fractional) {
+    const wholeSteps = Math.floor(effectiveValue + 1e-9);
+    const fractionalRemainder = Math.max(0, effectiveValue - wholeSteps);
+    return {
+      effectiveValue,
+      wholeSteps,
+      fractionalRemainder,
+      cap,
+      atCap,
+    };
+  }
+
+  return {
+    effectiveValue,
+    wholeSteps: Math.floor(effectiveValue),
+    fractionalRemainder: 0,
+    cap,
+    atCap,
+  };
+}
+
+function formatStatValue(statId: GenericStatId, val: number): string {
+  switch (statId) {
+    case 'damage':
+      return `${val.toFixed(1)} dmg`;
+    case 'attack_speed':
+      return `${val.toFixed(2)}/s`;
+    case 'range':
+      return `${val.toFixed(2)} hex`;
+    case 'accuracy':
+    case 'crit_chance':
+    case 'energy_efficiency':
+      return `${Math.round(val * 100)}%`;
+    case 'crit_damage':
+      return `x${val.toFixed(2)}`;
+    case 'bounty':
+      return `x${val.toFixed(2)}`;
+  }
+}
+
+function formatSkillValue(skillId: SkillEffectKey, evalRes: SkillEvalResult): string {
+  const def = TOWER_SKILLS[skillId];
+  if (def.fractional) {
+    return `+${evalRes.wholeSteps} ${def.unitLabel} (${evalRes.effectiveValue.toFixed(2)})`;
+  }
+  if (def.unitLabel.includes('%')) {
+    return `${Math.round(evalRes.effectiveValue * 100)}${def.unitLabel}`;
+  }
+  return `${evalRes.effectiveValue.toFixed(2)} ${def.unitLabel}`;
+}
+
+export function buildOfferCard(
+  entryId: string,
+  entryKind: 'skill' | 'stat',
+  action: 'new_slot' | 'boost',
+  slotIndex: number,
+  currentTotal: number,
+  rarity: BannerRarity,
+  difficulty: DifficultyConfig,
+  cardSeq: number,
+): BannerOfferCard {
+  const boostDelta = getEntryRarityBoost(entryId, entryKind, rarity);
+  const resultingTotal = Number((currentTotal + boostDelta).toFixed(4));
+
+  if (entryKind === 'stat') {
+    const statId = entryId as GenericStatId;
+    const def = GENERIC_STATS[statId];
+    const before = evaluateGenericStat(statId, currentTotal, difficulty);
+    const after = evaluateGenericStat(statId, resultingTotal, difficulty);
+
+    let wastesBeyondCap = false;
+    let capWarningText: string | undefined;
+    if (after.cap !== null) {
+      if (before.atCap) {
+        wastesBeyondCap = true;
+        capWarningText = `At cap (${formatStatValue(statId, after.cap)}) — full boost wasted`;
+      } else if (after.rawUncappedValue > after.cap + 1e-6 && !difficulty.enableDiminishingReturns) {
+        wastesBeyondCap = true;
+        capWarningText = `Exceeds ${formatStatValue(statId, after.cap)} cap — excess wasted`;
+      } else if (after.atCap && after.rawUncappedValue > after.cap + 1e-6) {
+        wastesBeyondCap = true;
+        capWarningText = `Hits ${formatStatValue(statId, after.cap)} cap — extra boost wasted`;
+      }
+    }
+
+    const deltaVal = after.effectiveValue - before.effectiveValue;
+    let effectDeltaText: string;
+    if (statId === 'accuracy' || statId === 'crit_chance' || statId === 'energy_efficiency') {
+      effectDeltaText = `+${Math.round(deltaVal * 100)}%`;
+    } else if (statId === 'crit_damage' || statId === 'bounty') {
+      effectDeltaText = `+${deltaVal.toFixed(2)}x`;
+    } else if (statId === 'attack_speed') {
+      effectDeltaText = `+${deltaVal.toFixed(2)}/s`;
+    } else if (statId === 'range') {
+      effectDeltaText = `+${deltaVal.toFixed(2)} hex`;
+    } else {
+      effectDeltaText = `+${deltaVal.toFixed(1)} dmg`;
+    }
+
+    return {
+      id: `card-${cardSeq}-${entryId}`,
+      entryId,
+      entryKind,
+      action,
+      slotIndex,
+      name: def.name,
+      shortLabel: def.shortLabel,
+      description: def.description,
+      accentHex: def.accentHex,
+      rarity,
+      boostDelta,
+      currentTotal,
+      resultingTotal,
+      effectDeltaText,
+      resultingEffectText: formatStatValue(statId, after.effectiveValue),
+      wastesBeyondCap,
+      capWarningText,
+    };
+  }
+
+  const skillId = entryId as SkillEffectKey;
+  const def = TOWER_SKILLS[skillId];
+  const before = evaluateTowerSkill(skillId, currentTotal, difficulty);
+  const after = evaluateTowerSkill(skillId, resultingTotal, difficulty);
+
+  let wastesBeyondCap = false;
+  let capWarningText: string | undefined;
+  if (after.cap !== null) {
+    if (before.atCap) {
+      wastesBeyondCap = true;
+      capWarningText =
+        def.capDirection === 'min'
+          ? `At ${Math.round(after.cap * 100)}% floor — boost wasted`
+          : `At cap — boost wasted`;
+    } else if (after.atCap) {
+      const rawAfter =
+        def.capDirection === 'min' && typeof def.baseValue === 'number'
+          ? def.baseValue - resultingTotal * def.perBoostUnit * difficulty.skillMagnitudeScale
+          : resultingTotal * def.perBoostUnit * difficulty.skillMagnitudeScale;
+      const overshot =
+        def.capDirection === 'min' ? rawAfter < after.cap - 1e-6 : rawAfter > after.cap + 1e-6;
+      if (overshot) {
+        wastesBeyondCap = true;
+        capWarningText =
+          def.capDirection === 'min'
+            ? `Hits ${Math.round(after.cap * 100)}% floor — excess wasted`
+            : `Hits cap — excess boost wasted`;
+      }
+    }
+  }
+
+  let effectDeltaText: string;
+  if (def.fractional) {
+    const rawStepDelta = boostDelta * def.perBoostUnit * difficulty.skillMagnitudeScale;
+    const wholeGain = after.wholeSteps - before.wholeSteps;
+    effectDeltaText =
+      wholeGain > 0
+        ? `+${rawStepDelta.toFixed(2)} (+${wholeGain} ${def.unitLabel})`
+        : `+${rawStepDelta.toFixed(2)} progress`;
+  } else if (def.capDirection === 'min') {
+    const reduction = before.effectiveValue - after.effectiveValue;
+    effectDeltaText = `-${Math.round(reduction * 100)}% decay`;
+  } else if (def.unitLabel.includes('%')) {
+    const gain = after.effectiveValue - before.effectiveValue;
+    effectDeltaText = `+${Math.round(gain * 100)}${def.unitLabel}`;
+  } else {
+    const gain = after.effectiveValue - before.effectiveValue;
+    effectDeltaText = `+${gain.toFixed(2)} ${def.unitLabel}`;
+  }
+
+  return {
+    id: `card-${cardSeq}-${entryId}`,
+    entryId,
+    entryKind,
+    action,
+    slotIndex,
+    name: def.name,
+    shortLabel: def.shortLabel,
+    description: def.description,
+    accentHex: def.accentHex,
+    rarity,
+    boostDelta,
+    currentTotal,
+    resultingTotal,
+    effectDeltaText,
+    resultingEffectText: formatSkillValue(skillId, after),
+    fractional: def.fractional,
+    currentWholeSteps: def.fractional ? before.wholeSteps : undefined,
+    resultingWholeSteps: def.fractional ? after.wholeSteps : undefined,
+    wastesBeyondCap,
+    capWarningText,
+    tags: def.tags,
+  };
+}
+
+/**
+ * Generates the 3-card banner offer for a tower according to Section 3 rules.
+ */
+export function generateTowerBannerOffer(
+  towerId: string,
+  towerType: AttackModifierId,
+  towerLevel: number,
+  slots: TowerSlotEntry[],
+  token: BannerToken,
+  wave: number,
+  rng: SeededRng,
+  difficulty: DifficultyConfig,
+  nextSeq: () => number,
+  isFullSlotLuckReroll: boolean = false,
+): ActiveBanner {
+  const isFullSlots = slots.length >= BANNER_CONFIG.maxSlots;
+
+  // Full slots: offer is simply the 3 boosts, one per slot.
+  // On reroll of a boost-only offer, each card gets a luck-rolled rarity.
+  if (isFullSlots) {
+    const levelTier = Math.max(1, Math.floor(towerLevel / 3));
+    const cards = slots.slice(0, BANNER_CONFIG.maxSlots).map((slot, idx) => {
+      const cardRarity = isFullSlotLuckReroll
+        ? rollBannerRarity(levelTier, wave, rng, difficulty)
+        : token.rarity;
+      return buildOfferCard(
+        slot.entryId,
+        slot.kind,
+        'boost',
+        idx,
+        slot.boostTotal,
+        cardRarity,
+        difficulty,
+        nextSeq(),
+      );
+    });
+    return {
+      id: `banner-${nextSeq()}`,
+      token,
+      targetTowerId: towerId,
+      isFullSlots: true,
+      cards,
+      rerolled: isFullSlotLuckReroll,
+    };
+  }
+
+  // Empty slots (< 3): build candidate pools respecting exclusions & tag weighting
+  const heldEntryIds = new Set(slots.map((s) => s.entryId));
+  const heldSkillIds = slots.filter((s) => s.kind === 'skill').map((s) => s.entryId as SkillEffectKey);
+  const heldTags = new Set<string>();
+  const excludedSkills = new Set<string>();
+
+  for (const sid of heldSkillIds) {
+    const def = TOWER_SKILLS[sid];
+    if (!def) continue;
+    for (const tag of def.tags) heldTags.add(tag);
+    if (def.conflictsWith) {
+      for (const c of def.conflictsWith) excludedSkills.add(c);
+    }
+  }
+
+  // Available new skills (not held, not conflicting with held skills)
+  const allTowerSkills = getSkillsForTowerType(towerType).filter(
+    (s) =>
+      !heldEntryIds.has(s.id) &&
+      !excludedSkills.has(s.id) &&
+      !(s.conflictsWith?.some((c) => heldEntryIds.has(c))),
+  );
+  const tagMatchingSkills =
+    heldTags.size > 0
+      ? allTowerSkills.filter((s) => s.tags.some((t) => heldTags.has(t)))
+      : [];
+  const nonMatchingSkills =
+    heldTags.size > 0
+      ? allTowerSkills.filter((s) => !s.tags.some((t) => heldTags.has(t)))
+      : allTowerSkills;
+
+  // Available new stats (not already held)
+  const availableNewStats = GENERIC_STAT_IDS.filter((id) => !heldEntryIds.has(id));
+
+  // Existing slots available for boost
+  const existingBoostSlots = slots.map((s, idx) => ({ slot: s, idx }));
+
+  const firstEmptySlot = slots.length;
+
+  interface PickedSpec {
+    entryId: string;
+    entryKind: 'skill' | 'stat';
+    action: 'new_slot' | 'boost';
+    slotIndex: number;
+    currentTotal: number;
+  }
+
+  const picked: PickedSpec[] = [];
+  const usedIds = new Set<string>();
+
+  const pickWeightedNewSkill = (requireTagMatch: boolean): PickedSpec | null => {
+    const matchingAvail = tagMatchingSkills.filter((s) => !usedIds.has(s.id));
+    const nonMatchingAvail = nonMatchingSkills.filter((s) => !usedIds.has(s.id));
+
+    if (requireTagMatch && matchingAvail.length > 0) {
+      const chosen = rng.pick(matchingAvail);
+      usedIds.add(chosen.id);
+      return {
+        entryId: chosen.id,
+        entryKind: 'skill',
+        action: 'new_slot',
+        slotIndex: firstEmptySlot,
+        currentTotal: 0,
+      };
+    }
+
+    if (matchingAvail.length > 0 && nonMatchingAvail.length > 0) {
+      // 60% weight toward tag-matching skills
+      const pool = rng.chance(BANNER_CONFIG.tagMatchWeight) ? matchingAvail : nonMatchingAvail;
+      const chosen = rng.pick(pool);
+      usedIds.add(chosen.id);
+      return {
+        entryId: chosen.id,
+        entryKind: 'skill',
+        action: 'new_slot',
+        slotIndex: firstEmptySlot,
+        currentTotal: 0,
+      };
+    }
+
+    const fallback = matchingAvail.length > 0 ? matchingAvail : nonMatchingAvail;
+    if (fallback.length === 0) return null;
+    const chosen = rng.pick(fallback);
+    usedIds.add(chosen.id);
+    return {
+      entryId: chosen.id,
+      entryKind: 'skill',
+      action: 'new_slot',
+      slotIndex: firstEmptySlot,
+      currentTotal: 0,
+    };
+  };
+
+  const pickNewStat = (): PickedSpec | null => {
+    const avail = availableNewStats.filter((id) => !usedIds.has(id));
+    if (avail.length === 0) return null;
+    const chosen = rng.pick(avail);
+    usedIds.add(chosen);
+    return {
+      entryId: chosen,
+      entryKind: 'stat',
+      action: 'new_slot',
+      slotIndex: firstEmptySlot,
+      currentTotal: 0,
+    };
+  };
+
+  const pickBoost = (preferredKind?: 'skill' | 'stat'): PickedSpec | null => {
+    let avail = existingBoostSlots.filter((e) => !usedIds.has(e.slot.entryId));
+    if (preferredKind) {
+      const filtered = avail.filter((e) => e.slot.kind === preferredKind);
+      if (filtered.length > 0) avail = filtered;
+    }
+    if (avail.length === 0) return null;
+    const chosen = rng.pick(avail);
+    usedIds.add(chosen.slot.entryId);
+    return {
+      entryId: chosen.slot.entryId,
+      entryKind: chosen.slot.kind,
+      action: 'boost',
+      slotIndex: chosen.idx,
+      currentTotal: chosen.slot.boostTotal,
+    };
+  };
+
+  // Rule 1: If tower has existing entries, guarantee at least 1 boost card.
+  if (existingBoostSlots.length > 0) {
+    const b = pickBoost();
+    if (b) picked.push(b);
+  }
+
+  // Rule 2: Guarantee at least 1 skill and at least 1 stat when both are available,
+  // and at least 1 new entry overall, and at least 1 tag-matching skill when tower holds tags.
+  const hasSkillAlready = picked.some((p) => p.entryKind === 'skill');
+  const hasStatAlready = picked.some((p) => p.entryKind === 'stat');
+
+  if (!hasSkillAlready && allTowerSkills.length > 0) {
+    const s = pickWeightedNewSkill(tagMatchingSkills.length > 0);
+    if (s) picked.push(s);
+  } else if (tagMatchingSkills.length > 0 && picked.length < BANNER_CONFIG.offerSize) {
+    // Ensure at least one card matches tower's current tags
+    const alreadyMatchesTag = picked.some(
+      (p) =>
+        p.entryKind === 'skill' &&
+        TOWER_SKILLS[p.entryId as SkillEffectKey]?.tags.some((t) => heldTags.has(t)),
+    );
+    if (!alreadyMatchesTag) {
+      const s = pickWeightedNewSkill(true);
+      if (s) picked.push(s);
+    }
+  }
+
+  if (!hasStatAlready && availableNewStats.length > 0 && picked.length < BANNER_CONFIG.offerSize) {
+    const st = pickNewStat();
+    if (st) picked.push(st);
+  }
+
+  // Guarantee at least 1 new entry if somehow only boosts were picked
+  if (!picked.some((p) => p.action === 'new_slot') && picked.length < BANNER_CONFIG.offerSize) {
+    const nextNew = pickWeightedNewSkill(tagMatchingSkills.length > 0) ?? pickNewStat();
+    if (nextNew) picked.push(nextNew);
+  }
+
+  // Fill remaining slots up to 3 with a balanced mix of new skills, new stats, and boosts
+  let guard = 0;
+  while (picked.length < BANNER_CONFIG.offerSize && guard < 12) {
+    guard++;
+    const roll = rng.next();
+    let candidate: PickedSpec | null = null;
+    if (roll < 0.5) {
+      candidate = pickWeightedNewSkill(false) ?? pickNewStat() ?? pickBoost();
+    } else if (roll < 0.8) {
+      candidate = pickNewStat() ?? pickWeightedNewSkill(false) ?? pickBoost();
+    } else {
+      candidate = pickBoost() ?? pickWeightedNewSkill(false) ?? pickNewStat();
+    }
+    if (!candidate) break;
+    picked.push(candidate);
+  }
+
+  const ordered = rng.shuffle(picked);
+  const cards = ordered.map((spec) =>
+    buildOfferCard(
+      spec.entryId,
+      spec.entryKind,
+      spec.action,
+      spec.slotIndex,
+      spec.currentTotal,
+      token.rarity,
+      difficulty,
+      nextSeq(),
+    ),
+  );
+
+  return {
+    id: `banner-${nextSeq()}`,
+    token,
+    targetTowerId: towerId,
+    isFullSlots: false,
+    cards,
+    rerolled: false,
+  };
+}

@@ -11,28 +11,31 @@ interface Props {
   handle: MountedGameHandle | null;
   baseOpen: boolean;
   towerOpen: boolean;
+  bannersOpen: boolean;
   onToggleBase: () => void;
   onToggleTower: () => void;
+  onToggleBanners: () => void;
   onOpenSave: () => void;
 }
 
 function Res({ icon, label, value, color, sub, id }: { icon: React.ReactNode; label: string; value: string; color: string; sub?: string; id: string }) {
   return (
-    <div className="flex items-center gap-1.5 px-2.5 border-l border-[var(--line)] first:border-0 shrink-0 whitespace-nowrap" data-testid={`text-${id}`}>
+    <div className="flex items-center gap-1 px-2 border-l border-[var(--line)] first:border-0 shrink-0 whitespace-nowrap" data-testid={`text-${id}`}>
       <span style={{ color }}>{icon}</span>
       <div className="leading-none">
         <div className="label !text-[9px]">{label}</div>
-        <div className="mono text-[14px] font-bold mt-1" style={{ color }}>{value}</div>
+        <div className="mono text-[13px] font-bold mt-1" style={{ color }}>{value}</div>
       </div>
-      {sub && <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] self-end pb-[1px]">{sub}</div>}
+      {sub && <div className="mono text-[9px] text-[hsl(var(--muted-foreground))] self-end pb-[1px]">{sub}</div>}
     </div>
   );
 }
 
-export function TopBar({ engine, state, handle, baseOpen, towerOpen, onToggleBase, onToggleTower }: Props) {
+export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen, onToggleBase, onToggleTower, onToggleBanners }: Props) {
   const e = state.economy;
   const hpPct = (state.baseHp / state.maxBaseHp) * 100;
   const hpColor = hpPct > 50 ? 'var(--emerald)' : hpPct > 25 ? 'var(--amber)' : 'var(--danger)';
+  const bannerBadge = state.unassignedBanners.length + state.bankedBanners.length;
   return (
     <div className="absolute top-0 inset-x-0 p-2 flex flex-wrap gap-2 items-stretch pointer-events-none z-20">
       <div className="panel pointer-events-auto flex items-center gap-2.5 px-2.5 py-2">
@@ -58,20 +61,23 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, onToggleBas
         <Res id="fiat" icon={<DollarSign size={15} />} label="Fiat" value={`$${fmt(e.fiat, 2)}`} color="var(--fiat)" />
       </div>
 
-      <div className="panel pointer-events-auto flex items-center gap-1 px-2 py-2">
+      <div className="panel pointer-events-auto flex items-center gap-1 px-1.5 py-2">
         {([1, 2, 3] as const).map((s) => (
-          <button key={s} className={`btn btn-sm mono ${state.gameSpeed === s ? 'btn-on' : ''}`} onClick={() => engine.setGameSpeed(s)} data-testid={`button-speed-${s}`}>{s}x</button>
+          <button key={s} className={`btn btn-sm mono !px-1.5 ${state.gameSpeed === s ? 'btn-on' : ''}`} onClick={() => engine.setGameSpeed(s)} data-testid={`button-speed-${s}`}>{s}x</button>
         ))}
-        <button className={`btn btn-sm ${state.paused ? 'btn-amber' : ''}`} onClick={() => engine.togglePause()} data-testid="button-pause" title={state.paused ? 'Resume' : 'Pause'}>
+        <button className={`btn btn-sm !px-1.5 ${state.paused ? 'btn-amber' : ''}`} onClick={() => engine.togglePause()} data-testid="button-pause" title={state.paused ? 'Resume' : 'Pause'}>
           {state.paused ? <Play size={13} /> : <Pause size={13} />}{state.paused ? 'RESUME' : ''}
         </button>
-        <span className="w-px h-5 bg-[var(--line)] mx-1" />
-        <button className="btn btn-sm" onClick={() => handle?.zoomIn()} data-testid="button-zoom-in" title="Zoom in"><ZoomIn size={13} /></button>
-        <button className="btn btn-sm" onClick={() => handle?.zoomOut()} data-testid="button-zoom-out" title="Zoom out"><ZoomOut size={13} /></button>
-        <button className="btn btn-sm" onClick={() => handle?.resetCamera()} data-testid="button-reset-camera" title="Reset camera"><RotateCcw size={13} /></button>
-        <span className="w-px h-5 bg-[var(--line)] mx-1" />
-        <button className={`btn btn-sm ${towerOpen ? 'btn-on' : ''}`} onClick={onToggleTower} data-testid="button-toggle-towers"><Crosshair size={13} />SQUADS</button>
-        <button className={`btn ${baseOpen ? 'btn-on' : 'btn-amber'}`} onClick={onToggleBase} data-testid="button-toggle-base"><Home size={14} />BASE</button>
+        <span className="w-px h-5 bg-[var(--line)] mx-0.5" />
+        <button className="btn btn-sm !px-1.5" onClick={() => handle?.zoomIn()} data-testid="button-zoom-in" title="Zoom in"><ZoomIn size={13} /></button>
+        <button className="btn btn-sm !px-1.5" onClick={() => handle?.zoomOut()} data-testid="button-zoom-out" title="Zoom out"><ZoomOut size={13} /></button>
+        <button className="btn btn-sm !px-1.5" onClick={() => handle?.resetCamera()} data-testid="button-reset-camera" title="Reset camera"><RotateCcw size={13} /></button>
+        <span className="w-px h-5 bg-[var(--line)] mx-0.5" />
+        <button className={`btn btn-sm !px-2 ${bannersOpen ? 'btn-on' : ''}`} onClick={onToggleBanners} data-testid="button-toggle-banners">
+          <Gift size={13} />BANNERS{bannerBadge > 0 ? ` (${bannerBadge})` : ''}
+        </button>
+        <button className={`btn btn-sm !px-2 ${towerOpen ? 'btn-on' : ''}`} onClick={onToggleTower} data-testid="button-toggle-towers"><Crosshair size={13} />SQUADS</button>
+        <button className={`btn !px-2.5 ${baseOpen ? 'btn-on' : 'btn-amber'}`} onClick={onToggleBase} data-testid="button-toggle-base"><Home size={14} />BASE</button>
       </div>
     </div>
   );
