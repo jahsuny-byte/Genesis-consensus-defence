@@ -138,6 +138,7 @@ export interface GameState {
   upgradePurchaseCounts: Record<string, number>;
   rerollsRemaining: number;
   activeBanner: ActiveBanner | null;
+  pendingBannersByTower: Record<string, ActiveBanner>;
 
   // Testing overrides for tile generation
   debugTileOverrides: {
@@ -192,6 +193,7 @@ export function createInitialGameState(seed: number = 1337): GameState {
     upgradePurchaseCounts: {},
     rerollsRemaining: BANNER_CONFIG.startingRerolls,
     activeBanner: null,
+    pendingBannersByTower: {},
 
     debugTileOverrides: {
       entranceCount: null,
@@ -280,6 +282,9 @@ export class GameEngine {
     }
     if (!loaded.towersPurchasedByType) {
       loaded.towersPurchasedByType = {};
+    }
+    if (!loaded.pendingBannersByTower) {
+      loaded.pendingBannersByTower = {};
     }
     this.state = loaded;
     this.rng = SeededRng.fromState(loaded.rng);
@@ -722,7 +727,14 @@ export class GameEngine {
 
   public openLevelUpBanner(towerId: string): ActiveBanner | null {
     const tower = this.state.towers.find((t) => t.id === towerId);
-    if (!tower || tower.pendingLevelUps <= 0) return null;
+    if (!tower) return null;
+    const existing = this.state.pendingBannersByTower[tower.id];
+    if (existing) {
+      this.state.activeBanner = existing;
+      this.notify();
+      return existing;
+    }
+    if (tower.pendingLevelUps <= 0) return null;
     tower.pendingLevelUps -= 1;
     return this.openBannerForTower(tower.id);
   }
@@ -731,11 +743,19 @@ export class GameEngine {
     const tower = this.state.towers.find((t) => t.id === towerId);
     if (!tower) return null;
 
+    const existing = this.state.pendingBannersByTower[tower.id];
+    if (existing) {
+      this.state.activeBanner = existing;
+      this.notify();
+      return existing;
+    }
+
     const rarities: BannerRarity[] = ['common', 'rare', 'epic', 'legendary'];
     const weights = rarities.map((r) => BANNER_RARITIES[r].weight);
     const rarity = forcedRarity ?? this.rng.weightedPick(rarities, weights);
     const banner = this.generateBannerOffers(tower, rarity);
 
+    this.state.pendingBannersByTower[tower.id] = banner;
     this.state.activeBanner = banner;
     this.events.emit('bannerOpened', { rarity });
     this.notify();
@@ -820,10 +840,12 @@ export class GameEngine {
     if (!tower) return false;
 
     this.state.rerollsRemaining -= 1;
-    this.state.activeBanner = this.generateBannerOffers(
+    const rerolled = this.generateBannerOffers(
       tower,
       this.state.activeBanner.rarity,
     );
+    this.state.pendingBannersByTower[tower.id] = rerolled;
+    this.state.activeBanner = rerolled;
     this.notify();
     return true;
   }
@@ -883,6 +905,7 @@ export class GameEngine {
       );
     }
 
+    delete this.state.pendingBannersByTower[tower.id];
     this.state.activeBanner = null;
     this.events.emit('toast', {
       message: `Applied ${option.name}`,

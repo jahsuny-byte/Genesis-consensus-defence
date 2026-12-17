@@ -121,6 +121,41 @@ describe('combat damage, armor, evasion, and slow math', () => {
     }
   });
 
+  it('preserves banner choices across dismiss and reopen so dismiss is not a free reroll', () => {
+    const engine = new GameEngine(31415);
+    engine.state.economy.hash = 5000;
+    engine.state.rerollsRemaining = 2;
+
+    const tile1 = engine.state.tiles[1];
+    const pathSet = new Set(tile1.pathCellKeys);
+    const buildCell = getTileCells(tile1.center).find((c) => !pathSet.has(hexKey(c)))!;
+
+    engine.setSelectedBuildType('chain');
+    const tower = engine.placeTower(buildCell)!;
+
+    const first = engine.openBannerForTower(tower.id)!;
+    const firstOptionIds = first.options.map((o) => o.modifierId);
+    const firstRarity = first.rarity;
+
+    // Dismissing and reopening must return the exact same banner and choices
+    engine.dismissBanner();
+    expect(engine.state.activeBanner).toBeNull();
+
+    const reopened = engine.openBannerForTower(tower.id)!;
+    expect(reopened.id).toBe(first.id);
+    expect(reopened.rarity).toBe(firstRarity);
+    expect(reopened.options.map((o) => o.modifierId)).toEqual(firstOptionIds);
+    expect(engine.state.rerollsRemaining).toBe(2);
+
+    // Purchasing an option clears the saved banner so the next open rolls fresh
+    const bought = engine.selectBannerOption(reopened.options[0].id);
+    expect(bought).toBe(true);
+    expect(engine.state.pendingBannersByTower[tower.id]).toBeUndefined();
+
+    const next = engine.openBannerForTower(tower.id)!;
+    expect(next.id).not.toBe(first.id);
+  });
+
   it('splits enemy EXP equally among all towers within range on death', () => {
     const engine = new GameEngine(777);
     engine.state.economy.hash = 5000;

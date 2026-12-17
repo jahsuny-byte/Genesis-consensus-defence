@@ -56,7 +56,11 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
               <Sparkles size={13} />Upgrade Splash Density {tower.splashDensityLevel}/5 · <span className="mono">{densityCost} H</span>
             </button>
           )}
-          {tower.pendingLevelUps > 0 ? (
+          {state.pendingBannersByTower[tower.id] ? (
+            <button className="btn btn-amber w-full mt-2" onClick={() => engine.openBannerForTower(tower.id)} data-testid="button-open-banner">
+              <Gift size={13} />Resume Upgrade Banner
+            </button>
+          ) : tower.pendingLevelUps > 0 ? (
             <button className="btn btn-amber w-full mt-2" onClick={() => engine.openLevelUpBanner(tower.id)} data-testid="button-level-up-banner">
               <Sparkles size={13} />Level Up Upgrade ({tower.pendingLevelUps} ready)
             </button>
