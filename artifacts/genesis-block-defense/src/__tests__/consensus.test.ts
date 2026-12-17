@@ -55,3 +55,22 @@ describe('consensus: signatures, confirmations, signer bonus', () => {
     expect(a.state.consensus.pools).toHaveLength(6);
   });
 });
+
+describe('leaks with no towers', () => {
+  it('leaks do not damage the base, and bots sign the leaked transactions', () => {
+    const eng = new GameEngine(42);
+    const hp = eng.state.baseHp;
+    const frontierId = eng.state.frontier[0].id;
+    expect(eng.revealFrontierTile(frontierId)).toBe(true);
+    const originals = eng.state.waveOriginals;
+    expect(originals).toBeGreaterThan(0);
+    let guard = 0;
+    while (eng.state.phase === 'wave_active' && guard++ < 60 * 600) eng.stepTick(1);
+    expect(eng.state.phase).not.toBe('wave_active');
+    expect(eng.state.baseHp).toBe(hp);
+    const sigs = eng.state.consensus.history.at(-1)!;
+    expect(sigs[0]).toBe(0);
+    const botTotal = sigs.slice(1).reduce((a, b) => a + b, 0);
+    expect(botTotal).toBeGreaterThanOrEqual(originals);
+  });
+});

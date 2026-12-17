@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Battery, Bug, Coins, Cpu, Crosshair, DollarSign, Gift, Hexagon, Home, Pause, Play, RefreshCw, RotateCcw, Save, Shield, Sliders, Wallet, Zap, ZoomIn, ZoomOut } from 'lucide-react';
+import { getRollingShare } from '@/systems/consensus';
 import type { GameEngine, GameState } from '@/core/state';
 import { ATTACK_MODIFIERS, IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
 import type { MountedGameHandle } from './gameInstance';
@@ -33,8 +34,9 @@ function Res({ icon, label, value, color, sub, id }: { icon: React.ReactNode; la
 
 export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen, onToggleBase, onToggleTower, onToggleBanners }: Props) {
   const e = state.economy;
-  const hpPct = (state.baseHp / state.maxBaseHp) * 100;
-  const hpColor = hpPct > 50 ? 'var(--emerald)' : hpPct > 25 ? 'var(--amber)' : 'var(--danger)';
+  const myShare = getRollingShare(state.consensus, 0);
+  const hpPct = Math.min(100, (myShare / 0.51) * 100);
+  const hpColor = myShare >= 0.4 ? 'var(--danger)' : myShare >= 0.2 ? 'var(--emerald)' : 'var(--amber)';
   const bannerBadge = state.unassignedBanners.length + state.bankedBanners.length;
   return (
     <div className="absolute top-0 inset-x-0 p-2 flex flex-wrap gap-2 items-stretch pointer-events-none z-20">
@@ -49,7 +51,7 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
           <div className="mono text-[18px] font-bold text-[var(--cyan)]" data-testid="text-wave">{String(state.wave).padStart(2, '0')}</div>
         </div>
         <div className="border-l border-[var(--line)] pl-2.5 w-[92px]">
-          <div className="flex justify-between items-center"><span className="label !text-[9px] flex gap-1 items-center"><Shield size={10} />Base</span><span className="mono text-[11px] font-bold" style={{ color: hpColor }} data-testid="text-base-hp">{state.baseHp}/{state.maxBaseHp}</span></div>
+          <div className="flex justify-between items-center"><span className="label !text-[9px] flex gap-1 items-center"><Shield size={10} />Share</span><span className="mono text-[11px] font-bold" style={{ color: hpColor }} data-testid="text-share">{(myShare * 100).toFixed(1)}%</span></div>
           <div className="bar mt-1"><i style={{ width: `${hpPct}%`, background: hpColor }} /></div>
         </div>
       </div>
@@ -236,6 +238,41 @@ export function DebugBar({ engine, state, onOpenSave }: { engine: GameEngine; st
         <button className="btn btn-sm" onClick={() => engine.debugGrantResources()} data-testid="button-debug-resources"><Wallet size={12} />+Resources</button>
         <button className="btn btn-sm" onClick={onOpenSave} data-testid="button-debug-save"><Save size={12} />Save / Load</button>
       </div>
+    </div>
+  );
+}
+
+export function PoolsPanel({ state }: { state: GameState }) {
+  const c = state.consensus;
+  const last = c.history[c.history.length - 1] ?? [];
+  const rows = c.pools
+    .map((p) => ({ p, share: getRollingShare(c, p.id), last: last[p.id] ?? 0 }))
+    .sort((a, b) => b.p.totalSignatures - a.p.totalSignatures);
+  return (
+    <div className="panel pointer-events-auto w-[300px] p-3 rise" data-testid="panel-pools">
+      <div className="flex items-center justify-between">
+        <span className="label">Network Pools</span>
+        <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">share / signed</span>
+      </div>
+      <div className="mt-2 flex flex-col gap-1.5">
+        {rows.map(({ p, share, last: l }, rank) => (
+          <div key={p.id} data-testid={`row-pool-${p.id}`}>
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="flex items-center gap-1.5">
+                <span className="mono text-[10px] text-[hsl(var(--muted-foreground))] w-3">{rank + 1}</span>
+                <span className="inline-block w-2.5 h-2.5" style={{ background: p.color }} />
+                <span className={p.isPlayer ? 'font-bold' : ''}>{p.name}</span>
+              </span>
+              <span className="mono text-[11px]">
+                <b style={{ color: share >= 0.4 ? 'var(--danger)' : undefined }}>{(share * 100).toFixed(1)}%</b>
+                <span className="text-[hsl(var(--muted-foreground))]"> · {p.totalSignatures}{l ? ` (+${l})` : ''}</span>
+              </span>
+            </div>
+            <div className="bar mt-0.5"><i style={{ width: `${Math.min(100, (share / 0.51) * 100)}%`, background: p.color }} /></div>
+          </div>
+        ))}
+      </div>
+      <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-2">Bar full = 51%. Most signatures wins.</div>
     </div>
   );
 }

@@ -111,6 +111,8 @@ export interface GameState {
   seed: number;
   rng: RngState;
   phase: 'between_waves' | 'wave_active' | 'game_over';
+  /** Why the game ended. The winner is always decided by total signatures. */
+  endReason: string | null;
   wave: number;
   /** Total fixed simulation ticks elapsed */
   tick: number;
@@ -187,6 +189,7 @@ export function createInitialGameState(seed: number = SIMULATION_CONFIG.defaultS
     wave: 0,
     tick: 0,
     tickAccumulatorSec: 0,
+    endReason: null,
     baseHp: ECONOMY_CONFIG.startingBaseHp,
     maxBaseHp: ECONOMY_CONFIG.startingBaseHp,
     gameSpeed: 1,
@@ -261,6 +264,7 @@ export function deserializeGameState(json: string): GameState {
   if (!parsed.consensus) {
     parsed.consensus = createInitialConsensusState(new SeededRng((parsed.seed ^ 0x5eed) >>> 0));
   }
+  parsed.endReason ??= null;
   parsed.waveSignatures ??= 0;
   parsed.waveLeaks ??= 0;
   parsed.waveOriginals ??= 0;
@@ -615,11 +619,6 @@ export class GameEngine {
       nextEnemyId: () => `enemy-${this.state.nextEntitySeq++}`,
     });
 
-    if (this.state.baseHp <= 0) {
-      this.notify();
-      return;
-    }
-
     // 3. Tick towers (check Regulator aura, targeting rules, fire)
     const regulators = this.state.enemies.filter(
       (e) => e.alive && ENEMY_DEFINITIONS[e.type].flags.slowsTowers,
@@ -669,8 +668,9 @@ export class GameEngine {
 
   private handleEnemyLeak(enemy: CombatEnemy): void {
     const def = ENEMY_DEFINITIONS[enemy.type];
+    // Leaks no longer damage the Genesis Block. An unsigned original that leaks
+    // re-enters the other boards, where a bot pool signs it (see consensus).
     if (!enemy.isClone) this.state.waveLeaks += 1;
-    this.state.baseHp = Math.max(0, this.state.baseHp - enemy.leakDamage);
 
     // Leech steals coin on leak
     if (def.flags.stealsCoin && def.coinStealAmount) {
@@ -686,10 +686,6 @@ export class GameEngine {
       }
     }
 
-    if (this.state.baseHp <= 0) {
-      this.state.phase = 'game_over';
-      this.events.emit('gameOver', { wave: this.state.wave });
-    }
     this.notify();
   }
 
@@ -789,6 +785,19 @@ export class GameEngine {
     this.state.waveLeaks = 0;
     this.state.waveOriginals = 0;
     this.state.lastSettlement = settlement;
+
+    // End trigger: any pool holding 51% of rolling signatures is a 51% attack.
+    const majority = settlement.consensus?.majorityPoolId ?? null;
+    if (majority !== null) {
+      const pool = this.state.consensus.pools[majority];
+      this.state.endReason = pool.isPlayer
+        ? 'You reached 51% of the network. Your pool launched a 51% attack.'
+        : `${pool.name} reached 51% of the network and launched a 51% attack.`;
+      this.state.phase = 'game_over';
+      this.events.emit('gameOver', { wave: this.state.wave });
+      this.notify();
+      return;
+    }
     this.state.summary.blocksFoundTotal += settlement.blocks.blocksFound;
     this.state.summary.totalCoinEarned = Number(
       (this.state.summary.totalCoinEarned + settlement.blocks.coinEarned).toFixed(3),

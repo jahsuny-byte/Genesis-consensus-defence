@@ -1,3 +1,4 @@
+import { getRollingShare } from '@/systems/consensus';
 import Phaser from 'phaser';
 import {
   HEX_SIZE,
@@ -281,10 +282,10 @@ export class MapScene extends Phaser.Scene {
           })
           .setOrigin(0.5);
         const hpLabel = this.add
-          .text(centerPt.x, centerPt.y + 18, `HP ${state.baseHp}/${state.maxBaseHp}`, {
+          .text(centerPt.x, centerPt.y + 18, `SHARE ${(getRollingShare(state.consensus, 0) * 100).toFixed(1)}%`, {
             fontFamily: 'monospace',
             fontSize: '11px',
-            color: state.baseHp <= 5 ? '#f87171' : '#a5f3fc',
+            color: '#a5f3fc',
             align: 'center',
           })
           .setOrigin(0.5);

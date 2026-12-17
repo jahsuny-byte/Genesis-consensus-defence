@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getGameEngine, mountPhaserGame, type MountedGameHandle } from '@/scenes/gameInstance';
-import { TopBar, WavePanel, DebugBar, TowerBuildBar } from '@/scenes/HudOverlay';
+import { TopBar, WavePanel, PoolsPanel, DebugBar, TowerBuildBar } from '@/scenes/HudOverlay';
 import { IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
 import { TowerPanel } from '@/scenes/TowerPanel';
 import { BannerModal } from '@/scenes/BannerModal';
@@ -76,6 +76,7 @@ function App() {
           onOpenSave={() => setSaveOpen(true)} />
         <div className="absolute left-2 top-[76px] flex flex-col gap-2 max-sm:top-[150px]">
           <WavePanel engine={engine} state={state} />
+          <PoolsPanel state={state} />
           {showTower && <TowerPanel engine={engine} state={state} onClose={() => { setTowerOpen(false); engine.selectTower(null); }} />}
         </div>
         {baseOpen && <BaseOverlay engine={engine} state={state} onClose={() => setBaseOpen(false)} />}
