@@ -7,6 +7,12 @@ import {
   type HexCoord,
 } from './hex';
 import { SeededRng, type RngState } from './rng';
+import {
+  BANNER_EVENT_CONFIG,
+  COMBAT_CONFIG,
+  SIMULATION_CONFIG,
+  SPAWN_AND_ECON_CONFIG,
+} from '@/data/simulation';
 import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import {
   ATTACK_MODIFIERS,
@@ -105,6 +111,10 @@ export interface GameState {
   rng: RngState;
   phase: 'between_waves' | 'wave_active' | 'game_over';
   wave: number;
+  /** Total fixed simulation ticks elapsed */
+  tick: number;
+  /** Sub-tick time accumulator (seconds) for fixed-timestep execution */
+  tickAccumulatorSec: number;
   baseHp: number;
   maxBaseHp: number;
   gameSpeed: 1 | 2 | 3;
@@ -152,7 +162,7 @@ export interface GameState {
   summary: RunSummary;
 }
 
-export function createInitialGameState(seed: number = 1337): GameState {
+export function createInitialGameState(seed: number = SIMULATION_CONFIG.defaultSeed): GameState {
   const rng = new SeededRng(seed);
   const baseTile = createBaseTile();
   // Two revealed starting tiles in a row leading away from base along direction 0: (5,4) and (10,8)
@@ -168,6 +178,8 @@ export function createInitialGameState(seed: number = 1337): GameState {
     rng: rng.getState(),
     phase: 'between_waves',
     wave: 0,
+    tick: 0,
+    tickAccumulatorSec: 0,
     baseHp: ECONOMY_CONFIG.startingBaseHp,
     maxBaseHp: ECONOMY_CONFIG.startingBaseHp,
     gameSpeed: 1,
@@ -243,7 +255,7 @@ export class GameEngine {
   public readonly events = new EventBus();
   private tileMap = new Map<string, TileData>();
 
-  constructor(seed: number = 1337) {
+  constructor(seed: number = SIMULATION_CONFIG.defaultSeed) {
     this.state = createInitialGameState(seed);
     this.rng = SeededRng.fromState(this.state.rng);
     this.rebuildTileMap();
@@ -266,7 +278,7 @@ export class GameEngine {
   }
 
   public resetRun(newSeed?: number): void {
-    const seed = newSeed ?? Math.floor(Math.random() * 999999) + 1;
+    const seed = newSeed ?? this.rng.int(1, 999999);
     this.state = createInitialGameState(seed);
     this.rng = SeededRng.fromState(this.state.rng);
     this.rebuildTileMap();
@@ -320,6 +332,8 @@ export class GameEngine {
     if (!loaded.eventBannerRouting) loaded.eventBannerRouting = 'ask';
     if (typeof loaded.nextBannerEventWave !== 'number') loaded.nextBannerEventWave = 3;
     if (!Array.isArray(loaded.codex)) loaded.codex = [];
+    if (typeof loaded.tick !== 'number') loaded.tick = 0;
+    if (typeof loaded.tickAccumulatorSec !== 'number') loaded.tickAccumulatorSec = 0;
     for (const g of loaded.towerGroups) {
       if (!Array.isArray(g.priorityList)) g.priorityList = [];
       if (!g.autoPickFallback) g.autoPickFallback = 'ask';
@@ -497,9 +511,48 @@ export class GameEngine {
   /**
    * Main fixed-step simulation tick called from Phaser MapScene.update(time, delta).
    */
-  public step(rawDtSec: number): void {
-    if (this.state.paused || this.state.phase !== 'wave_active') return;
-    const dt = Math.min(0.1, rawDtSec) * this.state.gameSpeed;
+  /**
+   * Advances simulation from a variable frame delta by accumulating time and
+   * executing exact fixed-timestep ticks (`SIMULATION_CONFIG.fixedTickSec`).
+   */
+  public step(rawFrameDeltaSec: number): number {
+    if (this.state.paused || this.state.phase !== 'wave_active') return 0;
+    const clampedFrame = Math.min(
+      SIMULATION_CONFIG.maxFrameDeltaSec,
+      Math.max(0, rawFrameDeltaSec),
+    );
+    this.state.tickAccumulatorSec += clampedFrame * this.state.gameSpeed;
+
+    let ticksRun = 0;
+    const dt = SIMULATION_CONFIG.fixedTickSec;
+    while (
+      this.state.tickAccumulatorSec >= dt - 1e-9 &&
+      ticksRun < SIMULATION_CONFIG.maxTicksPerFrame &&
+      this.state.phase === 'wave_active' &&
+      !this.state.paused
+    ) {
+      this.state.tickAccumulatorSec = Math.max(0, this.state.tickAccumulatorSec - dt);
+      this.stepFixedTick(dt);
+      ticksRun += 1;
+    }
+    return ticksRun;
+  }
+
+  /**
+   * Runs an exact number of fixed simulation ticks (ideal for deterministic tests & replays).
+   */
+  public stepTick(count: number = 1): number {
+    let ticksRun = 0;
+    for (let i = 0; i < count; i++) {
+      if (this.state.paused || this.state.phase !== 'wave_active') break;
+      this.stepFixedTick(SIMULATION_CONFIG.fixedTickSec);
+      ticksRun += 1;
+    }
+    return ticksRun;
+  }
+
+  private stepFixedTick(dt: number): void {
+    this.state.tick += 1;
 
     // 1. Process spawn queue
     if (this.state.spawnQueue.length > 0 && this.state.activeWaveTileId) {
@@ -575,7 +628,7 @@ export class GameEngine {
 
       if (!target) continue;
 
-      tower.cooldown = 1 / Math.max(0.1, stats.attackSpeed);
+      tower.cooldown = 1 / Math.max(COMBAT_CONFIG.minAttackSpeed, stats.attackSpeed);
       resolveTowerAttack(tower, stats, target, this.state.enemies, this.rng, {
         onVfx: (fx) => this.events.emit('vfx', fx),
         onEnemyDamaged: () => {},
@@ -758,7 +811,7 @@ export class GameEngine {
     const idx = this.state.towers.findIndex((t) => t.id === towerId);
     if (idx < 0) return 0;
     const tower = this.state.towers[idx];
-    const refund = Math.round(tower.totalHashInvested * 0.7);
+    const refund = Math.round(tower.totalHashInvested * COMBAT_CONFIG.towerSellRefundRatio);
     this.state.economy.hash += refund;
 
     // Remove any cached offers for banners assigned to this tower
@@ -807,7 +860,7 @@ export class GameEngine {
       leveled = true;
 
       if (isBannerLevel(tower.level, this.state.difficultyConfig)) {
-        const levelTier = Math.max(1, Math.floor(tower.level / 3));
+        const levelTier = Math.max(1, Math.floor(tower.level / BANNER_EVENT_CONFIG.levelTierDivisor));
         const rarity = rollBannerRarity(
           levelTier,
           this.state.wave,
@@ -853,11 +906,12 @@ export class GameEngine {
   public triggerWaveBannerEvent(): BannerToken[] {
     const diff = this.state.difficultyConfig;
     const count = Math.max(1, diff.picksPerEvent);
-    const waveTier = Math.max(1, Math.floor(this.state.wave / 3));
+    const waveTier = Math.max(1, Math.floor(this.state.wave / BANNER_EVENT_CONFIG.waveTierDivisor));
 
     // Roughly 1/3 of banner events restrict to a specific tower type
     const restrictToType =
-      this.rng.chance(0.35) && IMPLEMENTED_ATTACK_MODIFIER_IDS.length > 0
+      this.rng.chance(BANNER_EVENT_CONFIG.towerSpecificEventChance) &&
+      IMPLEMENTED_ATTACK_MODIFIER_IDS.length > 0
         ? [this.rng.pick(IMPLEMENTED_ATTACK_MODIFIER_IDS)]
         : null;
 
@@ -1402,7 +1456,10 @@ export class GameEngine {
   }
 
   public setIdleHashSellRatio(ratio: number): void {
-    this.state.economy.idleHashSellRatio = Math.max(0, Math.min(0.8, Number(ratio.toFixed(2))));
+    this.state.economy.idleHashSellRatio = Math.max(
+      0,
+      Math.min(SPAWN_AND_ECON_CONFIG.maxIdleHashSellRatio, Number(ratio.toFixed(2))),
+    );
     this.notify();
   }
 

@@ -27,6 +27,7 @@ import {
   type SkillEffectKey,
 } from '@/data/bannerRules';
 import { BANNER_RARITIES, type AutoPickFallback } from '@/data/banners';
+import { COMBAT_CONFIG } from '@/data/simulation';
 import { evaluateTowerSkill } from '@/systems/bannerSystem';
 import { Section, Stat, fmt } from './ui';
 
@@ -330,7 +331,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
               onClick={() => engine.sellTower(tower.id)}
               data-testid="button-sell-tower"
             >
-              <Trash2 size={12} />Sell Tower (+{Math.round(tower.totalHashInvested * 0.7)} H · keeps bank)
+              <Trash2 size={12} />Sell Tower (+{Math.round(tower.totalHashInvested * COMBAT_CONFIG.towerSellRefundRatio)} H · keeps bank)
             </button>
           </Section>
         </>

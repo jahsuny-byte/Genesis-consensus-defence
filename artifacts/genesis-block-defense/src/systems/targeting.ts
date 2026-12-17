@@ -8,6 +8,7 @@ import {
   type SkillEffectKey,
 } from '@/data/bannerRules';
 import type { AutoPickFallback } from '@/data/banners';
+import { COMBAT_CONFIG } from '@/data/simulation';
 import { evaluateGenericStat, evaluateTowerSkill } from './bannerSystem';
 import {
   distancePx,
@@ -75,7 +76,7 @@ export function computeTowerStats(
   const spdCap = difficulty.statCapOverrides.attack_speed ?? 5.0;
   attackSpeed = Math.min(spdCap, attackSpeed);
   if (regulatorSlowed) {
-    attackSpeed *= 0.8;
+    attackSpeed *= COMBAT_CONFIG.regulatorSlowMultiplier;
   }
 
   let rangeHex = evaluateGenericStat('range', getStatBoost(tower, 'range'), difficulty).effectiveValue;
@@ -90,7 +91,7 @@ export function computeTowerStats(
   critMultiplier += getSkillEffect(tower, 'pierce_shatter_crit', difficulty);
 
   const effReduction = evaluateGenericStat('energy_efficiency', getStatBoost(tower, 'energy_efficiency'), difficulty).effectiveValue;
-  const energyCostMultiplier = Math.max(0.2, 1 - effReduction);
+  const energyCostMultiplier = Math.max(COMBAT_CONFIG.minEnergyCostMultiplier, 1 - effReduction);
 
   let bountyMultiplier = evaluateGenericStat('bounty', getStatBoost(tower, 'bounty'), difficulty).effectiveValue;
   bountyMultiplier += getSkillEffect(tower, 'aura_drain_bounty', difficulty);
@@ -121,7 +122,7 @@ export function selectTarget(
   );
   if (inRange.length === 0) return null;
 
-  const clusterRadiusPx = 1.5 * HEX_SIZE * Math.sqrt(3);
+  const clusterRadiusPx = COMBAT_CONFIG.clusterGroupRadiusHex * HEX_SIZE * Math.sqrt(3);
   const groupCount = (target: CombatEnemy): number => {
     let count = 0;
     for (const e of enemies) {

@@ -243,4 +243,33 @@ describe('combat damage, armor, evasion, and slow math', () => {
     expect(picked).not.toBeNull();
     expect(['c1', 'c2', 'c3']).toContain(picked!.id);
   });
+
+  it('runs on a fixed tick rate so 30 FPS and 120 FPS produce identical simulation state', () => {
+    const engine30 = new GameEngine(4242);
+    const engine120 = new GameEngine(4242);
+
+    const tile1 = engine30.state.tiles[1];
+    const pathSet = new Set(tile1.pathCellKeys);
+    const cell = getTileCells(tile1.center).find((c) => !pathSet.has(hexKey(c)))!;
+
+    engine30.placeTower(cell);
+    engine120.placeTower(cell);
+
+    engine30.revealFrontierTile(engine30.state.frontier[0].id);
+    engine120.revealFrontierTile(engine120.state.frontier[0].id);
+
+    // Simulate 2.0 seconds at 30 FPS (60 frames) vs 120 FPS (240 frames)
+    for (let i = 0; i < 60; i++) engine30.step(1 / 30);
+    for (let i = 0; i < 240; i++) engine120.step(1 / 120);
+
+    expect(engine30.state.tick).toBe(120);
+    expect(engine120.state.tick).toBe(120);
+    expect(engine30.state.rng).toEqual(engine120.state.rng);
+    expect(engine30.state.enemies.length).toBe(engine120.state.enemies.length);
+    for (let i = 0; i < engine30.state.enemies.length; i++) {
+      expect(engine30.state.enemies[i].x).toBeCloseTo(engine120.state.enemies[i].x, 6);
+      expect(engine30.state.enemies[i].y).toBeCloseTo(engine120.state.enemies[i].y, 6);
+      expect(engine30.state.enemies[i].hp).toBeCloseTo(engine120.state.enemies[i].hp, 6);
+    }
+  });
 });

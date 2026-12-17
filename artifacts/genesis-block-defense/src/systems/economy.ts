@@ -10,6 +10,7 @@ import {
   type PowerSourceId,
   type RelicHooks,
 } from '@/data/economy';
+import { SPAWN_AND_ECON_CONFIG } from '@/data/simulation';
 
 export interface EconomyState {
   energy: number;
@@ -50,7 +51,7 @@ export function createInitialEconomyState(): EconomyState {
     fiat: ECONOMY_CONFIG.startingFiat,
     powerSource: 'solar',
     storageLevel: 1,
-    energyUseCapPerWave: 45,
+    energyUseCapPerWave: SPAWN_AND_ECON_CONFIG.initialEnergyUseCapPerWave,
     miningHardware: 'cpu',
     idleHashSellRatio: 0,
     coinPrice: ECONOMY_CONFIG.startingCoinPrice,
@@ -165,7 +166,9 @@ export function computeWaveProductionPreview(econ: EconomyState): {
   const grossHash = Math.round(
     rig.baseHashBonus + energyAllocated * rig.hashPerEnergy * plant.efficiency,
   );
-  const hashSoldAsCompute = Math.round(grossHash * Math.max(0, Math.min(0.8, econ.idleHashSellRatio)));
+  const hashSoldAsCompute = Math.round(
+    grossHash * Math.max(0, Math.min(SPAWN_AND_ECON_CONFIG.maxIdleHashSellRatio, econ.idleHashSellRatio)),
+  );
   const hashProduced = grossHash - hashSoldAsCompute;
   const computeFiatEarned = Number(
     (hashSoldAsCompute * ECONOMY_CONFIG.idleHashFiatRate).toFixed(2),

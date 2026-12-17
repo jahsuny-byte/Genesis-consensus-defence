@@ -13,6 +13,7 @@ import {
   type SkillEffectKey,
 } from '@/data/bannerRules';
 import type { AutoPickFallback, BannerToken } from '@/data/banners';
+import { COMBAT_CONFIG } from '@/data/simulation';
 import { evaluateTowerSkill, type TowerSlotEntry } from './bannerSystem';
 
 export interface ActiveDot {
@@ -146,8 +147,8 @@ export function calculateMitigatedDamage(
     }
   }
 
-  const appliedArmor = isDot ? effectiveArmor * 0.5 : effectiveArmor;
-  const floorDamage = rawDamage * 0.2;
+  const appliedArmor = isDot ? effectiveArmor * COMBAT_CONFIG.dotArmorFactor : effectiveArmor;
+  const floorDamage = rawDamage * COMBAT_CONFIG.armorDamageFloorRatio;
   const mitigated = Math.max(floorDamage, rawDamage - appliedArmor);
   return mitigated * damageMultiplier;
 }
@@ -162,7 +163,10 @@ export function rollHit(
   rng: SeededRng,
 ): boolean {
   if (trueSightUltimate) return true;
-  const effectiveEvasion = Math.max(0, Math.min(0.9, enemyEvasion - towerAccuracy));
+  const effectiveEvasion = Math.max(
+    0,
+    Math.min(COMBAT_CONFIG.maxEffectiveEvasion, enemyEvasion - towerAccuracy),
+  );
   return !rng.chance(effectiveEvasion);
 }
 
@@ -465,7 +469,7 @@ export function resolveTowerAttack(
         const proj = rx * dirX + ry * dirY;
         if (proj <= 4 || proj > searchRange) continue;
         const perp = Math.abs(rx * -dirY + ry * dirX);
-        if (perp <= 20 && proj < bestProj) {
+        if (perp <= COMBAT_CONFIG.pierceCorridorHalfWidthPx && proj < bestProj) {
           bestProj = proj;
           bestCandidate = e;
         }
@@ -481,7 +485,7 @@ export function resolveTowerAttack(
       lastPos = { x: bestCandidate.x, y: bestCandidate.y };
       endPos = lastPos;
       searchRange *= rangeDecay;
-      pierceDmg *= overpenSkill ? 1 + overpenSkill.effectiveValue : 0.85;
+      pierceDmg *= overpenSkill ? 1 + overpenSkill.effectiveValue : COMBAT_CONFIG.pierceDamageDecayPerHit;
     }
 
     callbacks.onVfx({
@@ -596,7 +600,7 @@ function triggerSplash(
     const d = distancePx(center, e);
     if (d <= radiusPx) {
       const normalized = d / Math.max(1, radiusPx);
-      const falloff = 1 - (1 - density) * normalized * 0.6;
+      const falloff = 1 - (1 - density) * normalized * COMBAT_CONFIG.splashFalloffScale;
       const slowBonus = shockSkill && getEffectiveSlow(e.slows) > 0 ? 1 + shockSkill.effectiveValue : 1;
       if (concussSkill && concussSkill.effectiveValue > 0) {
         applySlow(e, concussSkill.effectiveValue, 1.5);

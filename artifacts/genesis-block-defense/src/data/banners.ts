@@ -5,6 +5,7 @@ import {
   type BannerRarity,
   type DifficultyConfig,
 } from './bannerRules';
+import { BANNER_EVENT_CONFIG } from './simulation';
 
 export type { BannerRarity };
 
@@ -130,11 +131,20 @@ export function getRarityWeights(
   wave: number,
   difficulty: DifficultyConfig,
 ): number[] {
-  const shift = (wave * 0.8 + levelTier * 1.6) * difficulty.waveRarityShift;
-  const wCommon = Math.max(12, difficulty.baseRarityWeights.common - shift * 1.4);
-  const wRare = difficulty.baseRarityWeights.rare + shift * 0.7;
-  const wEpic = difficulty.baseRarityWeights.epic + shift * 0.45;
-  const wLegendary = difficulty.baseRarityWeights.legendary + shift * 0.25;
+  const shift =
+    (wave * BANNER_EVENT_CONFIG.rarityShiftWaveFactor +
+      levelTier * BANNER_EVENT_CONFIG.rarityShiftTierFactor) *
+    difficulty.waveRarityShift;
+  const wCommon = Math.max(
+    BANNER_EVENT_CONFIG.minCommonWeight,
+    difficulty.baseRarityWeights.common - shift * BANNER_EVENT_CONFIG.commonShiftSlope,
+  );
+  const wRare =
+    difficulty.baseRarityWeights.rare + shift * BANNER_EVENT_CONFIG.rareShiftSlope;
+  const wEpic =
+    difficulty.baseRarityWeights.epic + shift * BANNER_EVENT_CONFIG.epicShiftSlope;
+  const wLegendary =
+    difficulty.baseRarityWeights.legendary + shift * BANNER_EVENT_CONFIG.legendaryShiftSlope;
   return [wCommon, wRare, wEpic, wLegendary];
 }
 

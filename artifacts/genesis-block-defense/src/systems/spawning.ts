@@ -6,6 +6,7 @@ import {
   getWaveBaselineHp,
   getWaveComposition,
 } from '@/data/waves';
+import { SPAWN_AND_ECON_CONFIG } from '@/data/simulation';
 import type { TileData } from './tileGen';
 import { buildFullPixelPath } from './pathing';
 import {
@@ -70,7 +71,7 @@ export function buildWaveSpawnQueue(
   return ordered.map((type, idx) => ({
     type,
     entranceIndex: idx % entranceCount,
-    delayRemainingSec: idx === 0 ? 0.25 : WAVE_CONFIG.spawnIntervalSec,
+    delayRemainingSec: idx === 0 ? SPAWN_AND_ECON_CONFIG.initialSpawnDelaySec : WAVE_CONFIG.spawnIntervalSec,
     hpMultiplier: tileHpMult,
   }));
 }
@@ -100,9 +101,9 @@ export function createEnemyInstance(
     baseSpeed: speedPxPerSec,
     armor: def.armor,
     evasion: def.evasion,
-    bounty: isClone ? def.bounty * 0.4 : def.bounty,
-    expReward: isClone ? Math.max(1, Math.round(def.expReward * 0.4)) : def.expReward,
-    leakDamage: isClone ? Math.max(1, Math.floor(def.leakDamage * 0.5)) : def.leakDamage,
+    bounty: isClone ? def.bounty * SPAWN_AND_ECON_CONFIG.cloneBountyRatio : def.bounty,
+    expReward: isClone ? Math.max(1, Math.round(def.expReward * SPAWN_AND_ECON_CONFIG.cloneExpRatio)) : def.expReward,
+    leakDamage: isClone ? Math.max(1, Math.floor(def.leakDamage * SPAWN_AND_ECON_CONFIG.cloneLeakDamageRatio)) : def.leakDamage,
     path,
     waypointIdx: 1,
     distanceTraveled: 0,
