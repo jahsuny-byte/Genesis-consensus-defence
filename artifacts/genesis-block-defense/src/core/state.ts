@@ -175,11 +175,11 @@ export function createInitialGameState(seed: number = SIMULATION_CONFIG.defaultS
   const rng = new SeededRng(seed);
   const baseTile = createBaseTile();
   // Two revealed starting tiles in a row leading away from base along direction 0: (5,4) and (10,8)
-  const tile1 = generateTile('tile-1', 1, baseTile, 0, 1, rng, 0);
-  const tile2 = generateTile('tile-2', 2, tile1, 0, 1, rng, 0);
-  const tiles = [baseTile, tile1, tile2];
+  // One starting tile; the frontier grows from it.
+  const tile1 = generateTile('tile-1', 1, baseTile, 0, 1, rng, 0, undefined, [baseTile]);
+  const tiles = [baseTile, tile1];
 
-  const frontier = generateFrontierCandidates(tiles, tile2, 1, rng, 0);
+  const frontier = generateFrontierCandidates(tiles, tile1, 1, rng, 0);
 
   return {
     version: 1,

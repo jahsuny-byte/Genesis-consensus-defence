@@ -12,6 +12,7 @@ import { getTileCells, hexKey } from '@/core/hex';
 import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import { createEnemyInstance } from '@/systems/spawning';
 import { selectTarget } from '@/systems/targeting';
+import { generateTile } from '@/systems/tileGen';
 
 describe('combat damage, armor, evasion, and slow math', () => {
   it('subtracts flat armor with a 20% damage floor', () => {
@@ -149,9 +150,11 @@ describe('combat damage, armor, evasion, and slow math', () => {
     const engine = new GameEngine(777);
     engine.state.economy.hash = 5000;
 
-    // Place two adjacent towers on tile-1 (both in range) and one far away on tile-2
+    // Place two adjacent towers on tile-1 (both in range) and one far away on a second tile.
+    // The run starts with a single tile, so build the second tile directly for this test.
     const tile1 = engine.state.tiles[1];
-    const tile2 = engine.state.tiles[2];
+    const tile2 = generateTile('tile-2', 2, tile1, 0, 1, new SeededRng(5), 0, undefined, engine.state.tiles);
+    engine.state.tiles.push(tile2);
     const buildable1 = getTileCells(tile1.center).filter(
       (c) => !tile1.pathCellKeys.includes(hexKey(c)),
     );
