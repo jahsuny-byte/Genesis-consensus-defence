@@ -136,6 +136,23 @@ function generateWindingPathCore(
   foreign: ReadonlySet<string>,
   link: HexCoord | null,
 ): HexCoord[] {
+  if (hexDistance(start, center) > TILE_RADIUS || hexDistance(goal, center) > TILE_RADIUS) {
+    return generateWindingPathCoreRef(center, start, goal, targetLength, rng, foreign, link);
+  }
+  const shortestPath = findShortestPath(center, start, goal, rng, foreign, link);
+  if (foreign.size > 0 && !isValidPath(shortestPath, start, goal)) return shortestPath;
+  return generateWindingPathFast(center, start, goal, targetLength, rng, foreign, link, shortestPath);
+}
+
+function generateWindingPathCoreRef(
+  center: HexCoord,
+  start: HexCoord,
+  goal: HexCoord,
+  targetLength: number,
+  rng: SeededRng,
+  foreign: ReadonlySet<string>,
+  link: HexCoord | null,
+): HexCoord[] {
   const inTile = (h: HexCoord) => hexDistance(h, center) <= TILE_RADIUS;
   const goalKey = hexKey(goal);
   const blockedMemo = new Map<string, boolean>();
@@ -286,6 +303,179 @@ function generateWindingPathCore(
   }
 
   return bestPath;
+}
+
+/**
+ * Integer-indexed version of the winding DFS. Same rules and the same RNG calls as the
+ * string-keyed version, so seeds produce the same paths, but far fewer allocations.
+ */
+function generateWindingPathFast(
+  center: HexCoord,
+  start: HexCoord,
+  goal: HexCoord,
+  targetLength: number,
+  rng: SeededRng,
+  foreign: ReadonlySet<string>,
+  link: HexCoord | null,
+  shortestPath: HexCoord[],
+): HexCoord[] {
+  const R = TILE_RADIUS;
+  const W = 2 * R + 1;
+  const N = W * W;
+  const toIdx = (h: HexCoord): number => {
+    const dq = h.q - center.q;
+    const dr = h.r - center.r;
+    if (hexDistance(h, center) > R) return -1;
+    return (dq + R) * W + (dr + R);
+  };
+  const cells: (HexCoord | null)[] = new Array(N).fill(null);
+  for (let dq = -R; dq <= R; dq++) {
+    for (let dr = -R; dr <= R; dr++) {
+      const h = { q: center.q + dq, r: center.r + dr };
+      if (hexDistance(h, center) <= R) cells[(dq + R) * W + (dr + R)] = h;
+    }
+  }
+  const startIdx = toIdx(start);
+  const goalIdx = toIdx(goal);
+  // Neighbor lists (in-tile only, in hexNeighbors order), rim flags, goal distances.
+  const nbr: number[][] = new Array(N);
+  const rim = new Uint8Array(N);
+  const distGoal = new Int16Array(N);
+  const blocked = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const c = cells[i];
+    if (!c) continue;
+    nbr[i] = [];
+    for (const n of hexNeighbors(c)) {
+      const j = toIdx(n);
+      if (j >= 0) nbr[i].push(j);
+    }
+    rim[i] = hexDistance(c, center) >= R ? 1 : 0;
+    distGoal[i] = hexDistance(c, goal);
+    if (foreign.size > 0 && touchesForeign(c, foreign, i === goalIdx ? link : null)) blocked[i] = 1;
+  }
+
+  const desired = Math.max(shortestPath.length, Math.min(34, targetLength));
+  let bestPath: number[] | null = null;
+  let bestScore = scorePath(shortestPath.length, desired);
+
+  const inPath = new Uint8Array(N);
+
+  const queue = new Int32Array(N);
+  let visitStamp = 0;
+  const stamp = new Int32Array(N);
+
+  // Can `from` still reach the goal without touching earlier path cells (inPath minus `curr`)?
+  const canReachGoal = (from: number, curr: number): boolean => {
+    visitStamp++;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = from;
+    stamp[from] = visitStamp;
+    while (head < tail) {
+      const c = queue[head++];
+      if (c === goalIdx) return true;
+      for (const n of nbr[c]) {
+        if (stamp[n] === visitStamp) continue;
+        if (blocked[n]) continue;
+        if (n === goalIdx) return true;
+        if (inPath[n] && n !== curr) continue;
+        let touches = false;
+        for (const nn of nbr[n]) {
+          if (inPath[nn] && nn !== curr) { touches = true; break; }
+        }
+        if (touches) continue;
+        stamp[n] = visitStamp;
+        queue[tail++] = n;
+      }
+    }
+    return false;
+  };
+
+
+  const trials = 16;
+  for (let trial = 0; trial < trials; trial++) {
+    const path: number[] = [startIdx];
+    inPath.fill(0);
+    inPath[startIdx] = 1;
+    let steps = 0;
+    const maxSteps = 500;
+    let foundExact = false;
+
+    const dfs = (): void => {
+      if (foundExact || steps >= maxSteps) return;
+      steps++;
+      const curr = path[path.length - 1];
+      if (curr === goalIdx) {
+        const sc = scorePath(path.length, desired);
+        if (sc < bestScore) {
+          bestScore = sc;
+          bestPath = [...path];
+        }
+        if (Math.abs(path.length - desired) <= 1) foundExact = true;
+        return;
+      }
+      if (path.length >= desired + 2) return;
+
+      const candidates: number[] = [];
+      for (const n of nbr[curr]) {
+        if (inPath[n]) continue;
+        if (blocked[n]) continue;
+        if (n === goalIdx) {
+          if (path.length > 1 && rim[curr]) continue;
+        } else if (rim[n] && path.length === 1) {
+          continue;
+        }
+        let bad = false;
+        for (const nn of nbr[n]) {
+          if (nn !== curr && inPath[nn]) { bad = true; break; }
+        }
+        if (!bad) candidates.push(n);
+      }
+      if (candidates.length === 0) return;
+
+      if (path.length > 2) {
+        // Original semantics: `earlier` excludes curr, so curr itself counts as free.
+        inPath[curr] = 0;
+        const ok = canReachGoal(curr, -1);
+        inPath[curr] = 1;
+        if (!ok) return;
+      }
+
+      const remainingWanted = desired - path.length;
+      const shuffled = rng.shuffle(candidates);
+      shuffled.sort((a, b) => {
+        const da = distGoal[a];
+        const db = distGoal[b];
+        if (remainingWanted > da + 3) return db - da;
+        return da - db;
+      });
+
+      for (const next of shuffled) {
+        if (next === goalIdx && path.length + 1 < desired - 2 && shuffled.length > 1) continue;
+        path.push(next);
+        inPath[next] = 1;
+        dfs();
+        inPath[next] = 0;
+        path.pop();
+        if (foundExact || steps >= maxSteps) return;
+      }
+
+      if (candidates.includes(goalIdx) && !foundExact && steps < maxSteps) {
+        path.push(goalIdx);
+        inPath[goalIdx] = 1;
+        dfs();
+        inPath[goalIdx] = 0;
+        path.pop();
+      }
+    };
+
+    dfs();
+    if (bestScore === 0) break;
+  }
+
+  if (!bestPath) return shortestPath;
+  return (bestPath as number[]).map((i) => cells[i]!);
 }
 
 function scorePath(len: number, desired: number): number {

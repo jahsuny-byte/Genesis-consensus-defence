@@ -28,7 +28,10 @@ const hexColor = (c: string): number => parseInt(c.replace('#', ''), 16);
 export class MapScene extends Phaser.Scene {
   private engine!: GameEngine;
   private match: Match | null = null;
-  private botStaticGraphics!: Phaser.GameObjects.Graphics;
+  /** One static layer per bot board, redrawn only when that board's tiles change. */
+  private botStaticContainer!: Phaser.GameObjects.Container;
+  private botStaticLayers: Phaser.GameObjects.Graphics[] = [];
+  private botStaticKeys: string[] = [];
   private botDynamicGraphics!: Phaser.GameObjects.Graphics;
   private poolLabels!: Phaser.GameObjects.Container;
   private lastBotVersion = -1;
@@ -67,7 +70,7 @@ export class MapScene extends Phaser.Scene {
 
     this.match = (this.registry.get('match') as Match | undefined) ?? null;
     // Bot boards draw underneath the player's board.
-    this.botStaticGraphics = this.add.graphics();
+    this.botStaticContainer = this.add.container(0, 0);
     this.botDynamicGraphics = this.add.graphics();
     this.poolLabels = this.add.container(0, 0).setDepth(15);
     this.tileGraphics = this.add.graphics();
@@ -420,27 +423,36 @@ export class MapScene extends Phaser.Scene {
       this.rebuildStaticLayer();
     }
 
-    if (this.match && this.match.boardVersion !== this.lastBotVersion) {
-      this.rebuildBotStaticLayer();
-    }
+    if (this.match) this.rebuildBotStaticLayer();
     this.drawBotDynamicLayer();
     this.drawDynamicLayer();
     this.drawVfxLayer(dt);
   }
 
-  /** Bot boards: tiles and paths, rotated into each pool's wedge. */
+  /** Bot boards: tiles and paths, rotated into each pool's wedge. Only changed boards redraw. */
   private rebuildBotStaticLayer(): void {
     if (!this.match) return;
+    const matchChanged = this.match.boardVersion !== this.lastBotVersion;
     this.lastBotVersion = this.match.boardVersion;
-    const g = this.botStaticGraphics;
-    g.clear();
-    this.poolLabels.removeAll(true);
     const consensus = this.engine.state.consensus;
 
-    for (const bot of this.match.bots) {
+    this.match.bots.forEach((bot, i) => {
+      const tiles = bot.engine.state.tiles;
+      let cells = 0;
+      for (const t of tiles) cells += t.pathCellKeys.length;
+      const key = `${bot.engine.state.seed}:${tiles.length}:${cells}`;
+      if (!matchChanged && this.botStaticKeys[i] === key) return;
+      this.botStaticKeys[i] = key;
+      let g = this.botStaticLayers[i];
+      if (!g) {
+        g = this.add.graphics();
+        this.botStaticLayers[i] = g;
+        this.botStaticContainer.add(g);
+      }
+      g.clear();
       const pool = consensus.pools[bot.poolId];
       const color = hexColor(pool?.color ?? '#888888');
-      for (const tile of bot.engine.state.tiles) {
+      for (const tile of tiles) {
         if (tile.isBase) continue;
         const pathSet = new Set(tile.pathCellKeys);
         for (const cell of getTileCells(tile.center)) {
@@ -454,15 +466,18 @@ export class MapScene extends Phaser.Scene {
           g.beginPath();
           const first = rotateToWedge(hexToPixel(p[0], HEX_SIZE), bot.poolId);
           g.moveTo(first.x, first.y);
-          for (let i = 1; i < p.length; i++) {
-            const pt = rotateToWedge(hexToPixel(p[i], HEX_SIZE), bot.poolId);
+          for (let j = 1; j < p.length; j++) {
+            const pt = rotateToWedge(hexToPixel(p[j], HEX_SIZE), bot.poolId);
             g.lineTo(pt.x, pt.y);
           }
           g.strokePath();
         }
       }
-    }
+    });
+    for (let i = this.match.bots.length; i < this.botStaticLayers.length; i++) this.botStaticLayers[i].clear();
 
+    if (!matchChanged) return;
+    this.poolLabels.removeAll(true);
     // Pool name labels just outside the mempool, one per wedge.
     const labelAnchor = hexToPixel({ q: 5, r: 4 }, HEX_SIZE);
     for (let id = 0; id < CONSENSUS_CONFIG.poolCount; id++) {
