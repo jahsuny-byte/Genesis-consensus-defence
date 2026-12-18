@@ -201,23 +201,8 @@ export function settleRound(
   const sigs = inputs.map((p) => Math.max(0, p.signatures));
   const sharesAtSign = state.pools.map((p) => getRollingShare(state, p.id));
 
-  // Leaked originals get signed elsewhere.
-  for (let i = 0; i < n; i++) {
-    for (let k = 0; k < inputs[i].leaks; k++) {
-      let total = 0;
-      for (let j = 0; j < n; j++) if (j !== i) total += reliability[j];
-      if (total <= 0) continue; // nobody could kill it: unsigned this round
-      let roll = rng.next() * total;
-      for (let j = 0; j < n; j++) {
-        if (j === i) continue;
-        roll -= reliability[j];
-        if (roll <= 0) {
-          sigs[j] += 1;
-          break;
-        }
-      }
-    }
-  }
+  // Leaked transactions respawn on other boards during the wave (see Match.routeLeak),
+  // so a pool's signatures already include the leaks it picked up and signed.
 
   const results: PoolRoundResult[] = sigs.map((s) => ({
     signatures: s,

@@ -57,6 +57,10 @@ export interface CombatEnemy {
   alive: boolean;
   leaked: boolean;
   isClone: boolean;
+  /** Pools whose boards this transaction has already crossed (leaked respawns). */
+  visitedPools?: number[];
+  /** Pool whose board leaked this creep into the mempool, if it is a respawn. */
+  fromPool?: number;
   hasTeleported: boolean;
   hasDuplicated: boolean;
   droneSpawnTimer: number;

@@ -124,6 +124,9 @@ export const PARAMS: TuneParam[] = [
   { id: 'race.bonusHigh', label: 'Bonus at band top (x)', section: S[5], min: 1, max: 4, step: 0.05, kind: 'growth', ...field(CONSENSUS_CONFIG, 'bonusAtBandHigh') },
   { id: 'race.bonusMajority', label: 'Bonus at majority (x)', section: S[5], min: 1, max: 6, step: 0.05, kind: 'growth', ...field(CONSENSUS_CONFIG, 'bonusAtMajority') },
 
+  { id: 'race.leakPasses', label: 'Leak respawns per transaction', section: S[5], min: 0, max: 5, step: 1, int: true, help: 'How many other boards a leaked creep respawns on before it is dropped unsigned. More = longer waves.', ...field(CONSENSUS_CONFIG, 'leakRespawnPasses') },
+  { id: 'race.leakDelay', label: 'Leak respawn delay (s)', section: S[5], min: 0, max: 5, step: 0.1, ...field(CONSENSUS_CONFIG, 'leakRespawnDelaySec') },
+
   // Bots
   { id: 'bot.towersMin', label: 'Bot towers per round (min)', section: S[6], min: 0, max: 12, step: 1, int: true, nextMatch: true, level: 1, ...field(BOT_CONFIG, 'towersPerRoundMin') },
   { id: 'bot.towersMax', label: 'Bot towers per round (max)', section: S[6], min: 0, max: 12, step: 1, int: true, nextMatch: true, level: 1, ...field(BOT_CONFIG, 'towersPerRoundMax') },

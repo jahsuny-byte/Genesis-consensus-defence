@@ -137,6 +137,8 @@ export interface GameState {
 
   enemies: CombatEnemy[];
   spawnQueue: PendingSpawn[];
+  /** Leaked transactions from other pools, respawning from the mempool. */
+  respawnQueue: PendingSpawn[];
   nextEntitySeq: number;
 
   economy: EconomyState;
@@ -209,6 +211,7 @@ export function createInitialGameState(seed: number = SIMULATION_CONFIG.defaultS
 
     enemies: [],
     spawnQueue: [],
+    respawnQueue: [],
     nextEntitySeq: 1,
 
     economy: createInitialEconomyState(),
@@ -268,6 +271,7 @@ export function deserializeGameState(json: string): GameState {
   parsed.endReason ??= null;
   parsed.waveSignatures ??= 0;
   parsed.waveLeaks ??= 0;
+  parsed.respawnQueue ??= [];
   parsed.waveOriginals ??= 0;
   return parsed;
 }
@@ -279,6 +283,10 @@ export interface MatchHooks {
   /** Called after the board's own wave ends; the match settles blocks for all boards. */
   onWaveComplete: (engine: GameEngine) => void;
   onReset?: (engine: GameEngine) => void;
+  /** An unsigned transaction leaked off this board; the match respawns it on another board. */
+  onLeak?: (engine: GameEngine, enemy: CombatEnemy) => void;
+  /** Whether this board may end its wave (false while other boards can still leak onto it). */
+  canCompleteWave?: (engine: GameEngine) => boolean;
 }
 
 export class GameEngine {
@@ -545,6 +553,7 @@ export class GameEngine {
 
     // Queue spawns from all entrances on the newly revealed tile
     this.state.spawnQueue = buildWaveSpawnQueue(nextWave, revealed, this.rng);
+    this.state.respawnQueue = [];
     this.state.waveOriginals = this.state.spawnQueue.length;
     this.state.waveSignatures = 0;
     this.state.waveLeaks = 0;
@@ -607,34 +616,9 @@ export class GameEngine {
   private stepFixedTick(dt: number): void {
     this.state.tick += 1;
 
-    // 1. Process spawn queue
-    if (this.state.spawnQueue.length > 0 && this.state.activeWaveTileId) {
-      const activeTile = this.tileMap.get(this.state.activeWaveTileId);
-      if (activeTile) {
-        this.state.spawnQueue[0].delayRemainingSec -= dt;
-        while (
-          this.state.spawnQueue.length > 0 &&
-          this.state.spawnQueue[0].delayRemainingSec <= 0
-        ) {
-          const item = this.state.spawnQueue.shift()!;
-          const path = createPathForEnemyType(
-            item.type,
-            activeTile,
-            item.entranceIndex,
-            this.tileMap,
-          );
-          const enemy = createEnemyInstance(
-            `enemy-${this.state.nextEntitySeq++}`,
-            item.type,
-            this.state.wave,
-            path,
-            item.hpMultiplier,
-            false,
-          );
-          this.state.enemies.push(enemy);
-        }
-      }
-    }
+    // 1. Process spawn queues (this wave's originals, then leaked respawns from other pools)
+    this.processSpawnQueue(this.state.spawnQueue, dt);
+    this.processSpawnQueue(this.state.respawnQueue, dt);
 
     // 2. Tick enemies (movement, DoT, heals, teleports, clones, boss spawns)
     tickEnemies(this.state.enemies, dt, this.state.wave, {
@@ -689,16 +673,56 @@ export class GameEngine {
     this.state.enemies = this.state.enemies.filter((e) => e.alive);
 
     // 5. Check wave completion
-    if (this.state.spawnQueue.length === 0 && this.state.enemies.length === 0) {
+    if (this.isBoardIdle() && (this.match?.canCompleteWave?.(this) ?? true)) {
       this.completeWave();
+    }
+  }
+
+  /** No creeps alive and nothing left to spawn on this board. */
+  public isBoardIdle(): boolean {
+    return (
+      this.state.spawnQueue.length === 0 &&
+      this.state.respawnQueue.length === 0 &&
+      this.state.enemies.length === 0
+    );
+  }
+
+  /** Queues a leaked transaction from another pool to respawn from the mempool. */
+  public queueRespawn(item: PendingSpawn): void {
+    this.state.respawnQueue.push(item);
+  }
+
+  private processSpawnQueue(queue: PendingSpawn[], dt: number): void {
+    if (queue.length === 0 || !this.state.activeWaveTileId) return;
+    const activeTile = this.tileMap.get(this.state.activeWaveTileId);
+    if (!activeTile) return;
+    queue[0].delayRemainingSec -= dt;
+    while (queue.length > 0 && queue[0].delayRemainingSec <= 0) {
+      const item = queue.shift()!;
+      const entrance = Math.min(item.entranceIndex, Math.max(0, activeTile.entrances.length - 1));
+      const path = createPathForEnemyType(item.type, activeTile, entrance, this.tileMap);
+      const enemy = createEnemyInstance(
+        `enemy-${this.state.nextEntitySeq++}`,
+        item.type,
+        this.state.wave,
+        path,
+        item.hpMultiplier,
+        false,
+      );
+      if (item.visitedPools) enemy.visitedPools = [...item.visitedPools];
+      if (item.fromPool !== undefined) enemy.fromPool = item.fromPool;
+      this.state.enemies.push(enemy);
     }
   }
 
   private handleEnemyLeak(enemy: CombatEnemy): void {
     const def = ENEMY_DEFINITIONS[enemy.type];
-    // Leaks no longer damage the Genesis Block. An unsigned original that leaks
-    // re-enters the other boards, where a bot pool signs it (see consensus).
-    if (!enemy.isClone) this.state.waveLeaks += 1;
+    // Leaks don't damage the Genesis Block. An unsigned transaction that leaks goes
+    // back to the mempool and respawns on another pool's board (see Match.onLeak).
+    if (!enemy.isClone) {
+      this.state.waveLeaks += 1;
+      this.match?.onLeak?.(this, enemy);
+    }
 
     // Leech steals coin on leak
     if (def.flags.stealsCoin && def.coinStealAmount) {

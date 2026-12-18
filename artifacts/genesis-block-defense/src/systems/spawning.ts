@@ -23,6 +23,9 @@ export interface PendingSpawn {
   entranceIndex: number;
   delayRemainingSec: number;
   hpMultiplier: number;
+  /** Set for a leaked transaction respawning from the mempool. */
+  visitedPools?: number[];
+  fromPool?: number;
 }
 
 export function computePathTotalLength(path: Point2D[]): number {

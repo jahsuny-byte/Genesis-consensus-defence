@@ -29,4 +29,8 @@ export const CONSENSUS_CONFIG = {
   bonusAtBandHigh: 1.3,
   bonusAtMajority: 2.0,
   majorityShare: 0.51,
+  /** Times a leaked, unsigned transaction respawns on another board before it is dropped. */
+  leakRespawnPasses: 1,
+  /** Seconds a leaked transaction waits in the mempool before respawning. */
+  leakRespawnDelaySec: 0.6,
 };

@@ -108,7 +108,7 @@ export function WavePanel({ engine, state }: { engine: GameEngine; state: GameSt
       <div className="flex justify-between mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1"><span>{fmt(pct, 1)}% share</span><span className="text-[var(--amber)]">50% threshold</span></div>
 
       {state.phase === 'wave_active' && (
-        <div className="mt-3 flex items-center gap-2 text-[12px]"><span className="w-2 h-2 bg-[var(--danger)] blink" />Wave {state.wave} live — <span className="mono">{state.enemies.length} hostiles, {state.spawnQueue.length} queued</span></div>
+        <div className="mt-3 flex items-center gap-2 text-[12px]"><span className="w-2 h-2 bg-[var(--danger)] blink" />Wave {state.wave} live — <span className="mono">{state.enemies.length} hostiles, {state.spawnQueue.length} queued{state.respawnQueue?.length ? `, ${state.respawnQueue.length} respawning` : ""}</span></div>
       )}
       {between && (
         <div className="mt-3">

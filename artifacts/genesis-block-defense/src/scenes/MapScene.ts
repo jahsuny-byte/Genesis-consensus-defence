@@ -519,6 +519,10 @@ export class MapScene extends Phaser.Scene {
         const def = ENEMY_DEFINITIONS[enemy.type];
         const pt = rotateToWedge({ x: enemy.x, y: enemy.y }, bot.poolId);
         const r = def.radius;
+        if (enemy.fromPool !== undefined) {
+          g.lineStyle(2.5, hexColor(consensus.pools[enemy.fromPool]?.color ?? '#ffffff'), 1);
+          g.strokeCircle(pt.x, pt.y, r + 4);
+        }
         g.fillStyle(def.color, 1);
         g.fillCircle(pt.x, pt.y, r);
         const pct = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
@@ -659,6 +663,13 @@ export class MapScene extends Phaser.Scene {
       if (enemy.dot) {
         this.dynamicGraphics.lineStyle(2, 0x10b981, 0.9);
         this.dynamicGraphics.strokeCircle(enemy.x, enemy.y, r + 5);
+      }
+
+      // Leaked from another pool: ring in that pool's color
+      if (enemy.fromPool !== undefined) {
+        const c = hexColor(state.consensus.pools[enemy.fromPool]?.color ?? '#ffffff');
+        this.dynamicGraphics.lineStyle(2.5, c, 1);
+        this.dynamicGraphics.strokeCircle(enemy.x, enemy.y, r + 4);
       }
 
       // Enemy body shape
