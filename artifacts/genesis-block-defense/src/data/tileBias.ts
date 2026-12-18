@@ -18,3 +18,24 @@ export function getBreakawayChance(wave: number): number {
   const t = Math.min(1, Math.max(0, (wave - 1) / CENTER_BIAS.rampWaves));
   return CENTER_BIAS.breakawayMin + t * (CENTER_BIAS.breakawayMax - CENTER_BIAS.breakawayMin);
 }
+
+/**
+ * Dead-end pockets: a tile placed where it has no free in-wedge side to grow from.
+ * Normally the generator steers around pockets. With the chance below, a tile skips
+ * that check, so pockets are rare early and more common as waves get harder.
+ * When the newest tile is trapped, the frontier backs up to the nearest older tile
+ * with an open side and opens a new exit there.
+ */
+export const DEAD_END = {
+  chanceMin: 0.02,
+  chanceMax: 0.3,
+  rampWaves: 30,
+};
+
+export function getDeadEndChance(wave: number): number {
+  const t = Math.min(1, Math.max(0, (wave - 1) / DEAD_END.rampWaves));
+  return DEAD_END.chanceMin + t * (DEAD_END.chanceMax - DEAD_END.chanceMin);
+}
+
+/** The tile with this index must share at least 2 sides with the player's tiles. */
+export const CURL_RULE = { tileIndex: 3, minSharedSides: 2 };

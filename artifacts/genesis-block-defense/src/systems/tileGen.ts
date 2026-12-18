@@ -13,7 +13,7 @@ import {
 } from '@/core/hex';
 import type { SeededRng } from '@/core/rng';
 import { isInWedge } from '@/core/wedge';
-import { CENTER_BIAS, getBreakawayChance } from '@/data/tileBias';
+import { CENTER_BIAS, CURL_RULE, getBreakawayChance, getDeadEndChance } from '@/data/tileBias';
 import {
   getPathLengthRewardMultiplier,
   getWaveEntranceCount,
@@ -46,6 +46,8 @@ export interface TileData {
   waveNumber: number; // wave that spawned on this tile
   /** True if this tile's direction was pulled toward the mempool; false if it broke away. */
   centerBiased?: boolean;
+  /** True if this tile has no free in-wedge side to grow from (a dead-end pocket). */
+  deadEnd?: boolean;
 }
 
 export interface TileGenerationOverrides {
@@ -60,6 +62,8 @@ export interface FrontierCandidate {
   directionIdx: number;
   /** Pre-generated tile data so previewing stats (when >50% blocks found) matches exactly what gets revealed. */
   previewTile: TileData;
+  /** Set when the frontier backed up out of a dead end: the parent with its new exit. */
+  parentPatch?: TileData;
 }
 
 const TILE_MODIFIER_POOL: TileModifier[] = [
@@ -134,11 +138,22 @@ function generateWindingPathCore(
 ): HexCoord[] {
   const inTile = (h: HexCoord) => hexDistance(h, center) <= TILE_RADIUS;
   const goalKey = hexKey(goal);
-  const blockedByForeign = (h: HexCoord) =>
-    touchesForeign(h, foreign, hexEquals(h, goal) ? link : null);
+  const blockedMemo = new Map<string, boolean>();
+  const blockedByForeign = (h: HexCoord) => {
+    if (foreign.size === 0) return false;
+    const k = hexKey(h);
+    let v = blockedMemo.get(k);
+    if (v === undefined) {
+      v = touchesForeign(h, foreign, hexEquals(h, goal) ? link : null);
+      blockedMemo.set(k, v);
+    }
+    return v;
+  };
 
   // Compute shortest BFS path as a guaranteed induced fallback
   const shortestPath = findShortestPath(center, start, goal, rng, foreign, link);
+  // No legal route at all under the no-touch rule: the stricter DFS can't find one either.
+  if (foreign.size > 0 && !isValidPath(shortestPath, start, goal)) return shortestPath;
   const desired = Math.max(shortestPath.length, Math.min(34, targetLength));
 
   let bestPath: HexCoord[] = shortestPath;
@@ -199,18 +214,23 @@ function generateWindingPathCore(
       // If already longer than desired + 2, stop winding further
       if (path.length >= desired + 2) return;
 
-      // Earlier path cells (all except curr) must NOT be touched by `next`
-      const earlier = new Set<string>(inPath);
-      earlier.delete(currKey);
-
       const candidates = hexNeighbors(curr).filter((n) => {
         if (!inTile(n)) return false;
         const nk = hexKey(n);
         if (inPath.has(nk)) return false;
         if (blockedByForeign(n)) return false;
-        // Induced check: `n` cannot touch any earlier cell in the path
+        // Enter and leave the tile straight through the border: the cells right after the
+        // entrance and right before the exit sit off the outer ring, so joins stay clean.
+        const onRim = hexDistance(n, center) >= TILE_RADIUS;
+        if (nk === goalKey) {
+          if (path.length > 1 && hexDistance(curr, center) >= TILE_RADIUS) return false;
+        } else if (onRim && path.length === 1) {
+          return false;
+        }
+        // Induced check: `n` cannot touch any earlier cell in the path (all except curr)
         for (const nn of hexNeighbors(n)) {
-          if (earlier.has(hexKey(nn))) return false;
+          const k = hexKey(nn);
+          if (k !== currKey && inPath.has(k)) return false;
         }
         return true;
       });
@@ -218,7 +238,11 @@ function generateWindingPathCore(
       if (candidates.length === 0) return;
 
       // Prune if goal is unreachable through legal cells
-      if (path.length > 2 && !canReachGoal(curr, earlier)) return;
+      if (path.length > 2) {
+        const earlier = new Set<string>(inPath);
+        earlier.delete(currKey);
+        if (!canReachGoal(curr, earlier)) return;
+      }
 
       // Order candidates: wind away from goal early, head toward goal once close to desired length
       const remainingWanted = desired - path.length;
@@ -376,6 +400,47 @@ function generateSecondaryPath(
   return [...prefix, ...primaryPath.slice(mergeIdx + 1)];
 }
 
+/**
+ * Closes every exit on `tile` except the one facing `keepDir`, so unused branches
+ * don't dead-end into tiles revealed later. Each path already runs exit-to-entrance
+ * on its own, so the kept path stays complete. Freed cells become buildable.
+ */
+export function trimUnusedExits(tile: TileData, keepDir: number): TileData {
+  if (tile.isBase) return tile;
+  const i = tile.entranceDirs.indexOf(keepDir);
+  if (i < 0 || tile.entranceDirs.length <= 1) return tile;
+  const path = tile.paths[i] ?? tile.paths[0];
+  return {
+    ...tile,
+    entrances: [tile.entrances[i]],
+    entranceDirs: [keepDir],
+    paths: [path],
+    pathCellKeys: Array.from(new Set(path.map((c) => hexKey(c)))),
+  };
+}
+
+/** Opens a new exit on `tile` facing `dir`, with a branch that merges into its main path. */
+export function addExit(tile: TileData, dir: number, allTiles: TileData[], rng: SeededRng): TileData {
+  const foreign = new Set<string>();
+  for (const o of allTiles) if (!o.isBase && o.id !== tile.id) o.pathCellKeys.forEach((k) => foreign.add(k));
+  const own = new Set(tile.pathCellKeys);
+  const slot = hexAdd(tile.center, TILE_NEIGHBOR_OFFSETS[dir]);
+  const border = getSharedBorderCells(tile.center, slot).filter((c) => !own.has(hexKey(c)));
+  const clean = border.filter((c) => !touchesForeign(c, foreign, null));
+  const pool = clean.length > 0 ? clean : border;
+  const entrance = pool.length > 0 ? pool[Math.floor(pool.length / 2)] : getSharedBorderCells(tile.center, slot)[0];
+  const branch = generateSecondaryPath(tile.center, entrance, tile.paths[0], rng, foreign);
+  const keys = new Set(tile.pathCellKeys);
+  branch.forEach((c) => keys.add(hexKey(c)));
+  return {
+    ...tile,
+    entrances: [...tile.entrances, entrance],
+    entranceDirs: [...tile.entranceDirs, dir],
+    paths: [...tile.paths, branch],
+    pathCellKeys: Array.from(keys),
+  };
+}
+
 /** Creates the base tile at origin (0, 0). */
 export function createBaseTile(): TileData {
   const center: HexCoord = { q: 0, r: 0 };
@@ -436,12 +501,15 @@ export function generateTile(
       ? borderToParent[Math.floor(borderToParent.length / 2)]
       : getTileEdgeCells(center)[0];
   let exit = middleExit;
+  // Exits touching the link, cleanest first. The link always wins over the no-touch rule.
+  const exitOptions: HexCoord[] = [];
   if (link) {
-    const matched = borderToParent.find(
-      (c) =>
-        hexNeighbors(c).some((n) => hexEquals(n, link)) && !touchesForeign(c, foreign, link),
+    const adj = borderToParent.filter((c) => hexNeighbors(c).some((n) => hexEquals(n, link)));
+    exitOptions.push(
+      ...adj.filter((c) => !touchesForeign(c, foreign, link)),
+      ...adj.filter((c) => touchesForeign(c, foreign, link)),
     );
-    if (matched) exit = matched;
+    if (exitOptions.length > 0) exit = exitOptions[0];
   }
 
   // Candidate entrance directions: outward directions (not back toward parent)
@@ -466,7 +534,49 @@ export function generateTile(
     const turn = Math.min((d - directionIdx + 6) % 6, (directionIdx - d + 6) % 6);
     return wedgePenalty + turn + bias * CENTER_BIAS.weight * (hexDistance(c, MEMPOOL) / stepLen);
   };
-  outwardDirs.sort((a, b) => dirCost(a) - dirCost(b));
+  // Exits may only face empty tile slots. Slots that would box the next tile in
+  // (no free neighbors of their own) are pushed to the back of the order.
+  const occupied = new Set<string>([hexKey(parentTile.center), hexKey(center)]);
+  for (const t of existingTiles ?? []) occupied.add(hexKey(t.center));
+  const freeAround = (slot: HexCoord): number =>
+    TILE_NEIGHBOR_OFFSETS.filter((o) => {
+      const n = hexAdd(slot, o);
+      return !occupied.has(hexKey(n)) && isInWedge(n);
+    }).length;
+  // Steer around dead-end pockets unless this tile rolls the (wave-scaled) pocket chance.
+  const allowPocket = rng.chance(getDeadEndChance(waveNumber));
+  const slotCost = (d: number): number => {
+    const c = hexAdd(center, TILE_NEIGHBOR_OFFSETS[d]);
+    return dirCost(d) + (!allowPocket && freeAround(c) === 0 ? 1000 : 0);
+  };
+  const slotOf = (d: number) => hexAdd(center, TILE_NEIGHBOR_OFFSETS[d]);
+  const freeInWedge = outwardDirs.filter(
+    (d) => !occupied.has(hexKey(slotOf(d))) && isInWedge(slotOf(d)),
+  );
+  let allowed = freeInWedge;
+
+  // Curl rule: exits on the tile before CURL_RULE.tileIndex must lead to a slot that
+  // shares at least CURL_RULE.minSharedSides sides with the player's tiles.
+  if (index === CURL_RULE.tileIndex - 1 && existingTiles) {
+    const mine = [...existingTiles.filter((t) => !t.isBase).map((t) => t.center), center];
+    const shared = (slot: HexCoord) =>
+      mine.filter((m) => TILE_NEIGHBOR_OFFSETS.some((o) => hexEquals(hexAdd(slot, o), m))).length;
+    const curled = allowed.filter((d) => shared(slotOf(d)) >= CURL_RULE.minSharedSides);
+    if (curled.length > 0) allowed = curled;
+  }
+
+  // Dead end: no free in-wedge side. Keep a single leak point, preferring a side
+  // that isn't another tile; the frontier will back up to an older tile.
+  const deadEnd = allowed.length === 0;
+  if (deadEnd) {
+    const fallback = [...outwardDirs].sort(
+      (a, b) => Number(occupied.has(hexKey(slotOf(a)))) - Number(occupied.has(hexKey(slotOf(b)))),
+    );
+    outwardDirs.splice(0, outwardDirs.length, fallback[0]);
+  } else {
+    outwardDirs.splice(0, outwardDirs.length, ...allowed);
+    outwardDirs.sort((a, b) => slotCost(a) - slotCost(b));
+  }
 
   const requestedEntrances =
     overrides?.entranceCount != null
@@ -506,7 +616,31 @@ export function generateTile(
     targetLen = Math.max(12, Math.min(34, baseTargetLen + jitter));
   }
 
-  const primaryPath = generateWindingPath(center, entrances[0], exit, targetLen, rng, foreign, link);
+  // Try a few entrance/exit cells under the no-touch rule before giving it up.
+  let primaryPath: HexCoord[] | null = null;
+  if (foreign.size > 0) {
+    const nb = hexAdd(center, TILE_NEIGHBOR_OFFSETS[entranceDirs[0]]);
+    const entranceOptions = [
+      entrances[0],
+      ...getSharedBorderCells(center, nb).filter(
+        (c) => !hexEquals(c, entrances[0]) && !usedEntranceKeys.has(hexKey(c)) && !touchesForeign(c, foreign, null),
+      ),
+    ].slice(0, 7);
+    const exits = exitOptions.length > 0 ? exitOptions : [exit];
+    search: for (const ex of exits) {
+      for (const en of entranceOptions) {
+        if (hexEquals(en, ex)) continue;
+        const p = generateWindingPathCore(center, en, ex, targetLen, rng, foreign, link);
+        if (isValidPath(p, en, ex) && !p.some((c) => touchesForeign(c, foreign, hexEquals(c, ex) ? link : null))) {
+          primaryPath = p;
+          entrances[0] = en;
+          exit = ex;
+          break search;
+        }
+      }
+    }
+  }
+  if (!primaryPath) primaryPath = generateWindingPath(center, entrances[0], exit, targetLen, rng, foreign, link);
   const paths: HexCoord[][] = [primaryPath];
 
   for (let i = 1; i < entrances.length; i++) {
@@ -545,6 +679,7 @@ export function generateTile(
     modifier,
     waveNumber,
     centerBiased: !breakaway,
+    deadEnd,
   };
 }
 
@@ -596,41 +731,39 @@ export function generateFrontierCandidates(
     });
   }
 
-  // Fallback only if every entrance direction was already occupied
+  // Dead end: back up to the newest tile with a free in-wedge side and open an exit there.
   if (candidates.length === 0) {
-    const fallbackDirs = [
-      parentDir,
-      (parentDir + 1) % 6,
-      (parentDir + 5) % 6,
-      (parentDir + 2) % 6,
-      (parentDir + 4) % 6,
-    ];
-    // Try in-wedge directions first; leave the wedge only if completely boxed in.
-    const ordered = [
-      ...fallbackDirs.filter((d) => isInWedge(hexAdd(furthestTile.center, TILE_NEIGHBOR_OFFSETS[d]))),
-      ...fallbackDirs.filter((d) => !isInWedge(hexAdd(furthestTile.center, TILE_NEIGHBOR_OFFSETS[d]))),
-    ];
-    for (const dir of ordered) {
-      const center = hexAdd(furthestTile.center, TILE_NEIGHBOR_OFFSETS[dir]);
-      if (occupiedCenters.has(hexKey(center))) continue;
-      const previewTile = generateTile(
-        `tile-${existingTiles.length}`,
-        existingTiles.length,
-        furthestTile,
-        dir,
-        nextWaveNumber,
-        rng,
-        frontierQualityBonus,
-        overrides,
-        existingTiles,
-      );
-      candidates.push({
-        id: `frontier-${dir}-${hexKey(center)}`,
-        center,
-        parentTileId: furthestTile.id,
-        directionIdx: dir,
-        previewTile,
+    const ordered = [...existingTiles].filter((t) => !t.isBase).sort((x, y) => y.index - x.index);
+    for (const t of ordered) {
+      const dirs = [0, 1, 2, 3, 4, 5].filter((d) => {
+        const c = hexAdd(t.center, TILE_NEIGHBOR_OFFSETS[d]);
+        return !occupiedCenters.has(hexKey(c)) && isInWedge(c);
       });
+      if (dirs.length === 0) continue;
+      for (const dir of dirs.slice(0, 3)) {
+        const center = hexAdd(t.center, TILE_NEIGHBOR_OFFSETS[dir]);
+        const patched = addExit(t, dir, existingTiles, rng);
+        const others = existingTiles.map((o) => (o.id === t.id ? patched : o));
+        const previewTile = generateTile(
+          `tile-${existingTiles.length}`,
+          existingTiles.length,
+          patched,
+          dir,
+          nextWaveNumber,
+          rng,
+          frontierQualityBonus,
+          overrides,
+          others,
+        );
+        candidates.push({
+          id: `frontier-${dir}-${hexKey(center)}`,
+          center,
+          parentTileId: t.id,
+          directionIdx: dir,
+          previewTile,
+          parentPatch: patched,
+        });
+      }
       break;
     }
   }

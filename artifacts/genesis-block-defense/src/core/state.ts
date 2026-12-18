@@ -63,6 +63,7 @@ import {
   generateFrontierCandidates,
   generateTile,
   isCellBuildable,
+  trimUnusedExits,
   type FrontierCandidate,
   type TileData,
 } from '@/systems/tileGen';
@@ -515,6 +516,14 @@ export class GameEngine {
       waveNumber: nextWave,
     };
 
+    // The parent keeps only the exit that leads to the revealed tile.
+    const parentIdx = this.state.tiles.findIndex((t) => t.id === candidate.parentTileId);
+    if (parentIdx >= 0) {
+      // Backing out of a dead end opens a new exit on an older tile; otherwise close unused exits.
+      this.state.tiles[parentIdx] = candidate.parentPatch
+        ? { ...candidate.parentPatch }
+        : trimUnusedExits(this.state.tiles[parentIdx], candidate.directionIdx);
+    }
     this.state.tiles.push(revealed);
     this.rebuildTileMap();
     this.state.wave = nextWave;
