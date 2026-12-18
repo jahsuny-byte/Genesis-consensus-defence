@@ -13,6 +13,7 @@ import {
 } from '@/core/hex';
 import type { SeededRng } from '@/core/rng';
 import { isInWedge } from '@/core/wedge';
+import { CENTER_BIAS, getBreakawayChance } from '@/data/tileBias';
 import {
   getPathLengthRewardMultiplier,
   getWaveEntranceCount,
@@ -43,6 +44,8 @@ export interface TileData {
   rewardMultiplier: number;
   modifier: TileModifier | null;
   waveNumber: number; // wave that spawned on this tile
+  /** True if this tile's direction was pulled toward the mempool; false if it broke away. */
+  centerBiased?: boolean;
 }
 
 export interface TileGenerationOverrides {
@@ -66,12 +69,43 @@ const TILE_MODIFIER_POOL: TileModifier[] = [
   { id: 'clean_routing', label: 'Low Latency (-10% HP)', rewardMultiplier: 0.95, enemyHpMultiplier: 0.9 },
 ];
 
+const MEMPOOL: HexCoord = { q: 0, r: 0 };
+const NO_FOREIGN: ReadonlySet<string> = new Set<string>();
+
+/**
+ * True if `h` is adjacent to a path cell of another tile, other than the single
+ * allowed link cell (the old tile's entrance that the new exit connects to).
+ */
+function touchesForeign(
+  h: HexCoord,
+  foreign: ReadonlySet<string>,
+  allowed: HexCoord | null,
+): boolean {
+  if (foreign.size === 0) return false;
+  return hexNeighbors(h).some(
+    (n) => foreign.has(hexKey(n)) && !(allowed && hexEquals(n, allowed)),
+  );
+}
+
+function isValidPath(path: HexCoord[], start: HexCoord, goal: HexCoord): boolean {
+  if (path.length < 2) return false;
+  if (!hexEquals(path[0], start) || !hexEquals(path[path.length - 1], goal)) return false;
+  for (let i = 1; i < path.length; i++) {
+    if (hexDistance(path[i - 1], path[i]) !== 1) return false;
+  }
+  return true;
+}
+
 /**
  * Generates a strictly induced (non-self-touching) winding path inside a radius-4 tile
  * from `start` to `goal` that aims for `targetLength`.
  *
  * Induced invariant: every interior path hex touches ONLY its predecessor and successor
  * (exactly 2 other path hexes); start and goal touch only 1 other path hex.
+ *
+ * When `foreign` (path cells of other tiles) is given, no path cell may touch a foreign
+ * cell, except the goal touching `link` (the old tile's entrance). If no such path
+ * exists, falls back to the unconstrained path.
  */
 export function generateWindingPath(
   center: HexCoord,
@@ -79,12 +113,32 @@ export function generateWindingPath(
   goal: HexCoord,
   targetLength: number,
   rng: SeededRng,
+  foreign: ReadonlySet<string> = NO_FOREIGN,
+  link: HexCoord | null = null,
+): HexCoord[] {
+  if (foreign.size > 0) {
+    const constrained = generateWindingPathCore(center, start, goal, targetLength, rng, foreign, link);
+    if (isValidPath(constrained, start, goal)) return constrained;
+  }
+  return generateWindingPathCore(center, start, goal, targetLength, rng, NO_FOREIGN, null);
+}
+
+function generateWindingPathCore(
+  center: HexCoord,
+  start: HexCoord,
+  goal: HexCoord,
+  targetLength: number,
+  rng: SeededRng,
+  foreign: ReadonlySet<string>,
+  link: HexCoord | null,
 ): HexCoord[] {
   const inTile = (h: HexCoord) => hexDistance(h, center) <= TILE_RADIUS;
   const goalKey = hexKey(goal);
+  const blockedByForeign = (h: HexCoord) =>
+    touchesForeign(h, foreign, hexEquals(h, goal) ? link : null);
 
   // Compute shortest BFS path as a guaranteed induced fallback
-  const shortestPath = findShortestPath(center, start, goal, rng);
+  const shortestPath = findShortestPath(center, start, goal, rng, foreign, link);
   const desired = Math.max(shortestPath.length, Math.min(34, targetLength));
 
   let bestPath: HexCoord[] = shortestPath;
@@ -101,6 +155,7 @@ export function generateWindingPath(
         if (!inTile(n)) continue;
         const nk = hexKey(n);
         if (visited.has(nk)) continue;
+        if (blockedByForeign(n)) continue;
         if (nk === goalKey) return true;
         if (blocked.has(nk)) continue;
         // Must not touch any earlier path cell in `blocked`
@@ -152,6 +207,7 @@ export function generateWindingPath(
         if (!inTile(n)) return false;
         const nk = hexKey(n);
         if (inPath.has(nk)) return false;
+        if (blockedByForeign(n)) return false;
         // Induced check: `n` cannot touch any earlier cell in the path
         for (const nn of hexNeighbors(n)) {
           if (earlier.has(hexKey(nn))) return false;
@@ -219,8 +275,12 @@ function findShortestPath(
   start: HexCoord,
   goal: HexCoord,
   rng: SeededRng,
+  foreign: ReadonlySet<string> = NO_FOREIGN,
+  link: HexCoord | null = null,
 ): HexCoord[] {
-  const inTile = (h: HexCoord) => hexDistance(h, center) <= TILE_RADIUS;
+  const inTile = (h: HexCoord) =>
+    hexDistance(h, center) <= TILE_RADIUS &&
+    !touchesForeign(h, foreign, hexEquals(h, goal) ? link : null);
   const queue: HexCoord[] = [start];
   const cameFrom = new Map<string, HexCoord | null>();
   cameFrom.set(hexKey(start), null);
@@ -253,15 +313,15 @@ function findShortestPath(
 
 /**
  * Finds a secondary path from an additional entrance that merges into the primary path
- * or reaches the exit directly.
+ * or reaches the exit directly. Avoids cells touching other tiles' paths when possible.
  */
 function generateSecondaryPath(
   center: HexCoord,
   entrance: HexCoord,
   primaryPath: HexCoord[],
   rng: SeededRng,
+  foreign: ReadonlySet<string> = NO_FOREIGN,
 ): HexCoord[] {
-  const inTile = (h: HexCoord) => hexDistance(h, center) <= TILE_RADIUS;
   const primaryIndex = new Map<string, number>();
   primaryPath.forEach((c, idx) => primaryIndex.set(hexKey(c), idx));
 
@@ -269,26 +329,36 @@ function generateSecondaryPath(
     return primaryPath.slice(primaryIndex.get(hexKey(entrance))!);
   }
 
-  const queue: HexCoord[] = [entrance];
-  const cameFrom = new Map<string, HexCoord | null>();
-  cameFrom.set(hexKey(entrance), null);
-  let mergeCell: HexCoord | null = null;
+  const search = (avoidForeign: boolean) => {
+    const inTile = (h: HexCoord) =>
+      hexDistance(h, center) <= TILE_RADIUS &&
+      (!avoidForeign || primaryIndex.has(hexKey(h)) || !touchesForeign(h, foreign, null));
+    const queue: HexCoord[] = [entrance];
+    const cameFrom = new Map<string, HexCoord | null>();
+    cameFrom.set(hexKey(entrance), null);
+    let mergeCell: HexCoord | null = null;
 
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
-    if (primaryIndex.has(hexKey(curr))) {
-      mergeCell = curr;
-      break;
-    }
-    const neighbors = rng.shuffle(hexNeighbors(curr).filter(inTile));
-    for (const next of neighbors) {
-      const k = hexKey(next);
-      if (!cameFrom.has(k)) {
-        cameFrom.set(k, curr);
-        queue.push(next);
+    while (queue.length > 0) {
+      const curr = queue.shift()!;
+      if (primaryIndex.has(hexKey(curr))) {
+        mergeCell = curr;
+        break;
+      }
+      const neighbors = rng.shuffle(hexNeighbors(curr).filter(inTile));
+      for (const next of neighbors) {
+        const k = hexKey(next);
+        if (!cameFrom.has(k)) {
+          cameFrom.set(k, curr);
+          queue.push(next);
+        }
       }
     }
-  }
+    return { mergeCell, cameFrom };
+  };
+
+  let found = foreign.size > 0 ? search(true) : search(false);
+  if (!found.mergeCell && foreign.size > 0) found = search(false);
+  const { mergeCell, cameFrom } = found;
 
   if (!mergeCell) {
     return [entrance, ...primaryPath];
@@ -330,6 +400,9 @@ export function createBaseTile(): TileData {
 
 /**
  * Generates a full TileData attached to `parentTile` in super-lattice direction `directionIdx`.
+ *
+ * `existingTiles` are all tiles already on the board; their paths may only be touched at
+ * the single link between this tile's exit and the parent's entrance.
  */
 export function generateTile(
   tileId: string,
@@ -340,16 +413,36 @@ export function generateTile(
   rng: SeededRng,
   frontierQualityBonus: number = 0,
   overrides?: TileGenerationOverrides,
+  existingTiles?: TileData[],
 ): TileData {
   const offset = TILE_NEIGHBOR_OFFSETS[directionIdx];
   const center = hexAdd(parentTile.center, offset);
 
-  // Exit is on the border facing parentTile
+  // Path cells of every existing non-base tile
+  const foreign = new Set<string>();
+  for (const t of existingTiles ?? [parentTile]) {
+    if (t.isBase) continue;
+    for (const k of t.pathCellKeys) foreign.add(k);
+  }
+
+  // The parent's entrance cell that this tile's exit connects to (if any)
+  const linkIdx = parentTile.entranceDirs.indexOf(directionIdx);
+  const link: HexCoord | null = linkIdx >= 0 ? parentTile.entrances[linkIdx] : null;
+
+  // Exit is on the border facing parentTile; prefer the cell adjacent to the parent's entrance
   const borderToParent = getSharedBorderCells(center, parentTile.center);
-  const exit =
+  const middleExit =
     borderToParent.length > 0
       ? borderToParent[Math.floor(borderToParent.length / 2)]
       : getTileEdgeCells(center)[0];
+  let exit = middleExit;
+  if (link) {
+    const matched = borderToParent.find(
+      (c) =>
+        hexNeighbors(c).some((n) => hexEquals(n, link)) && !touchesForeign(c, foreign, link),
+    );
+    if (matched) exit = matched;
+  }
 
   // Candidate entrance directions: outward directions (not back toward parent)
   const oppositeDir = (directionIdx + 3) % 6;
@@ -360,9 +453,20 @@ export function generateTile(
     (directionIdx + 2) % 6,
     (directionIdx + 4) % 6,
   ].filter((d) => d !== oppositeDir);
-  // Prefer entrances that keep the board inside its hexagon wedge (stable order otherwise).
-  const inW = (d: number) => (isInWedge(hexAdd(center, TILE_NEIGHBOR_OFFSETS[d])) ? 1 : 0);
-  outwardDirs.sort((a, b) => inW(b) - inW(a));
+
+  // Strong pull toward the mempool, unless this tile breaks away.
+  // Stay inside the hexagon wedge first, then prefer straighter turns; the bias adds
+  // the distance of the neighboring tile from the mempool, in tile steps.
+  const breakaway = rng.chance(getBreakawayChance(waveNumber));
+  const bias = breakaway ? 0 : 1;
+  const stepLen = hexDistance(TILE_NEIGHBOR_OFFSETS[0], MEMPOOL);
+  const dirCost = (d: number): number => {
+    const c = hexAdd(center, TILE_NEIGHBOR_OFFSETS[d]);
+    const wedgePenalty = isInWedge(c) ? 0 : 100;
+    const turn = Math.min((d - directionIdx + 6) % 6, (directionIdx - d + 6) % 6);
+    return wedgePenalty + turn + bias * CENTER_BIAS.weight * (hexDistance(c, MEMPOOL) / stepLen);
+  };
+  outwardDirs.sort((a, b) => dirCost(a) - dirCost(b));
 
   const requestedEntrances =
     overrides?.entranceCount != null
@@ -376,9 +480,12 @@ export function generateTile(
   for (let i = 0; i < entranceCount; i++) {
     const dir = outwardDirs[i];
     const neighborCenter = hexAdd(center, TILE_NEIGHBOR_OFFSETS[dir]);
-    const borderCells = getSharedBorderCells(center, neighborCenter).filter(
+    const allBorder = getSharedBorderCells(center, neighborCenter).filter(
       (c) => !usedEntranceKeys.has(hexKey(c)),
     );
+    // Entrances must not touch other tiles' paths when an alternative exists
+    const clean = allBorder.filter((c) => !touchesForeign(c, foreign, null));
+    const borderCells = clean.length > 0 ? clean : allBorder;
     const chosen =
       borderCells.length > 0
         ? borderCells[Math.floor(borderCells.length / 2)]
@@ -399,11 +506,11 @@ export function generateTile(
     targetLen = Math.max(12, Math.min(34, baseTargetLen + jitter));
   }
 
-  const primaryPath = generateWindingPath(center, entrances[0], exit, targetLen, rng);
+  const primaryPath = generateWindingPath(center, entrances[0], exit, targetLen, rng, foreign, link);
   const paths: HexCoord[][] = [primaryPath];
 
   for (let i = 1; i < entrances.length; i++) {
-    paths.push(generateSecondaryPath(center, entrances[i], primaryPath, rng));
+    paths.push(generateSecondaryPath(center, entrances[i], primaryPath, rng, foreign));
   }
 
   const pathCellSet = new Set<string>();
@@ -437,6 +544,7 @@ export function generateTile(
     rewardMultiplier,
     modifier,
     waveNumber,
+    centerBiased: !breakaway,
   };
 }
 
@@ -476,6 +584,7 @@ export function generateFrontierCandidates(
       rng,
       frontierQualityBonus,
       overrides,
+      existingTiles,
     );
 
     candidates.push({
@@ -513,6 +622,7 @@ export function generateFrontierCandidates(
         rng,
         frontierQualityBonus,
         overrides,
+        existingTiles,
       );
       candidates.push({
         id: `frontier-${dir}-${hexKey(center)}`,
