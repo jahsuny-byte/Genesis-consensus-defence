@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { TILE_NEIGHBOR_OFFSETS, hexAdd, hexEquals, hexKey, hexNeighbors } from '@/core/hex';
+import { hexEquals, hexKey, hexNeighbors } from '@/core/hex';
+import { triKey, triNeighbors, trisShareSide } from '@/core/tri';
 import { SeededRng } from '@/core/rng';
 import { GameEngine } from '@/core/state';
-import { isInWedge } from '@/core/wedge';
 import { CENTER_BIAS, CURL_RULE, DEAD_END, getBreakawayChance, getDeadEndChance } from '@/data/tileBias';
 import { createBaseTile, generateTile } from '@/systems/tileGen';
 
@@ -45,7 +45,8 @@ describe('tile placement rules', () => {
     expect(getDeadEndChance(15)).toBeGreaterThan(getDeadEndChance(2));
   });
 
-  it('tile 3 shares 2 sides, exits never face existing tiles, and every tile links to its parent exit', () => {
+  it('curl tile shares 2 sides when possible, exits never face existing tiles, and every tile links to its parent exit', () => {
+    const curlChecks: number[] = [];
     for (const seed of [1337, 7, 42, 99]) {
       const e = new GameEngine(seed);
       const pick = new SeededRng(seed + 1);
@@ -58,27 +59,26 @@ describe('tile placement rules', () => {
         e.state.spawnQueue = [];
       }
       const tiles = e.state.tiles;
-      const at = new Map(tiles.map((t) => [hexKey(t.center), t]));
+      const at = new Map(tiles.filter((t) => t.tri).map((t) => [triKey(t.tri!), t]));
       for (const t of tiles) {
         if (t.isBase) continue;
-        expect(isInWedge(t.center)).toBe(true);
+        expect(t.tri!.i >= 0 && t.tri!.j >= 0).toBe(true);
         const parent = tiles.find((p) => p.id === t.parentTileId)!;
         if (!parent.isBase) {
           expect(parent.entrances.some((en) => hexNeighbors(t.exit!).some((n) => hexEquals(n, en)))).toBe(true);
         }
         if (!t.deadEnd) {
           for (const d of t.entranceDirs) {
-            const o = at.get(hexKey(hexAdd(t.center, TILE_NEIGHBOR_OFFSETS[d])));
+            const o = at.get(triKey(triNeighbors(t.tri!)[d]));
             if (o) expect(o.parentTileId).toBe(t.id);
           }
         }
-        if (t.index === CURL_RULE.tileIndex) {
-          const shared = tiles.filter(
-            (o) => !o.isBase && o !== t && TILE_NEIGHBOR_OFFSETS.some((off) => hexEquals(hexAdd(t.center, off), o.center)),
-          ).length;
-          expect(shared).toBeGreaterThanOrEqual(CURL_RULE.minSharedSides);
-        }
+        if (t.index === CURL_RULE.tileIndex) curlChecks.push(
+          tiles.filter((o) => !o.isBase && o !== t && o.tri && trisShareSide(t.tri!, o.tri)).length,
+        );
       }
     }
+    // With triangles the curl slot exists only if tiles 2-5 wound around the first corner.
+    if (CURL_RULE.tileIndex > 0) expect(curlChecks.filter((n) => n >= CURL_RULE.minSharedSides).length).toBeGreaterThan(0);
   }, 120000);
 });

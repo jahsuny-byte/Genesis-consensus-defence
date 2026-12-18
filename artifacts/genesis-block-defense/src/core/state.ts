@@ -328,6 +328,9 @@ export class GameEngine {
 
   public loadFromJSON(json: string): void {
     const loaded = deserializeGameState(json);
+    if (loaded.tiles.some((t) => !t.isBase && !t.tri)) {
+      throw new Error('This save uses the old hexagon map and cannot be loaded.');
+    }
     for (const t of loaded.towers) {
       if (typeof t.exp !== 'number') t.exp = 0;
       if (typeof t.level !== 'number') t.level = 1;
@@ -1660,13 +1663,13 @@ export class GameEngine {
       this.state.debugTileOverrides.entranceCount =
         patch.entranceCount === null
           ? null
-          : Math.max(1, Math.min(4, Math.round(patch.entranceCount)));
+          : Math.max(1, Math.min(2, Math.round(patch.entranceCount)));
     }
     if (patch.pathLength !== undefined) {
       this.state.debugTileOverrides.pathLength =
         patch.pathLength === null
           ? null
-          : Math.max(9, Math.min(34, Math.round(patch.pathLength)));
+          : Math.max(2, Math.min(8, Math.round(patch.pathLength)));
     }
     this.regenerateFrontier();
   }

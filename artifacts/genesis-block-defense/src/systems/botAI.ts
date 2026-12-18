@@ -1,4 +1,5 @@
-import { getTileCells, hexDistance, hexKey, type HexCoord } from '@/core/hex';
+import { hexDistance, hexKey, type HexCoord } from '@/core/hex';
+import { getTileCellsOf } from './tileGen';
 import type { SeededRng } from '@/core/rng';
 import type { GameEngine } from '@/core/state';
 import {
@@ -104,7 +105,7 @@ function buildTowers(engine: GameEngine, p: BotPersonality, rng: SeededRng): voi
     let best: { cell: HexCoord; score: number } | null = null;
     const seen = new Set<string>();
     for (const t of tiles) {
-      for (const cell of getTileCells(t.center)) {
+      for (const cell of getTileCellsOf(t)) {
         const k = hexKey(cell);
         if (seen.has(k)) continue;
         seen.add(k);

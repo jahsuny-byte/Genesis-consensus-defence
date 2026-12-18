@@ -186,8 +186,8 @@ export function DebugBar({ engine, state, onOpenSave }: { engine: GameEngine; st
             </button>
           </div>
           <div className="label !text-[9px] mb-1">Entrances per Tile</div>
-          <div className="grid grid-cols-5 gap-1 mb-2.5">
-            {([null, 1, 2, 3, 4] as const).map((n) => (
+          <div className="grid grid-cols-3 gap-1 mb-2.5">
+            {([null, 1, 2] as const).map((n) => (
               <button
                 key={String(n)}
                 className={`btn btn-sm mono ${ov.entranceCount === n ? 'btn-on' : ''}`}
@@ -217,15 +217,15 @@ export function DebugBar({ engine, state, onOpenSave }: { engine: GameEngine; st
           <input
             type="range"
             className="range"
-            min={9}
-            max={34}
-            value={ov.pathLength ?? 16}
+            min={2}
+            max={8}
+            value={ov.pathLength ?? 4}
             onChange={(e) => engine.setDebugTileOverrides({ pathLength: Number(e.target.value) })}
             data-testid="input-override-path-length"
           />
           <div className="flex justify-between mono text-[9px] text-[hsl(var(--muted-foreground))] mt-0.5">
-            <span>9 hex</span>
-            <span>34 hex</span>
+            <span>2 hex</span>
+            <span>8 hex</span>
           </div>
         </div>
       )}

@@ -23,9 +23,9 @@ export const WAVE_CONFIG: WaveConfig = {
   countGrowthPerWave: 0.08,
   baseMoveSpeedCellsPerSec: 1.55,
   spawnIntervalSec: 0.65,
-  minPathLength: 14,
-  maxPathLength: 38,
-  pathLengthRewardBonusPerCell: 0.03,
+  minPathLength: 3,
+  maxPathLength: 6,
+  pathLengthRewardBonusPerCell: 0.08,
 };
 
 export function getWaveBaselineHp(wave: number): number {
@@ -36,7 +36,7 @@ export function getWaveBaselineHp(wave: number): number {
 }
 
 export function getWaveTargetPathLength(wave: number): number {
-  // Starts ~14 at wave 1, grows toward ~38 around wave 15+
+  // Per triangle tile: ~3 at wave 1, ~6 by wave 15
   const t = Math.min(1, Math.max(0, (wave - 1) / 14));
   return Math.round(
     WAVE_CONFIG.minPathLength +
@@ -46,9 +46,7 @@ export function getWaveTargetPathLength(wave: number): number {
 
 export function getWaveEntranceCount(wave: number): number {
   if (wave <= 2) return 1;
-  if (wave <= 5) return 2;
-  if (wave <= 9) return 3;
-  return 4;
+  return 2; // a triangle has at most 2 outward sides
 }
 
 export function getPathLengthRewardMultiplier(pathLength: number): number {

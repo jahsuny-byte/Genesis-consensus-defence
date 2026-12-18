@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '@/core/state';
-import { getTileCells, hexKey } from '@/core/hex';
+import { hexKey } from '@/core/hex';
+import { getTileCellsOf } from '@/systems/tileGen';
 import { IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
 import {
   DEFAULT_RARITY_MULTIPLIERS,
@@ -21,7 +22,7 @@ import {
 function placeTestTower(engine: GameEngine, type: 'chain' | 'penetration' | 'splash' | 'aura' | 'dot' | 'armor_reduction' = 'chain', idx = 0) {
   const tile1 = engine.state.tiles[1];
   const pathSet = new Set(tile1.pathCellKeys);
-  const cells = getTileCells(tile1.center).filter((c) => !pathSet.has(hexKey(c)));
+  const cells = getTileCellsOf(tile1).filter((c) => !pathSet.has(hexKey(c)));
   engine.setSelectedBuildType(type);
   return engine.placeTower(cells[idx])!;
 }
@@ -189,7 +190,9 @@ describe('Banner Rules — Sections 1 to 5', () => {
     // Event banner routing: lowest_level assigns to t2 (level 1 < t1 level 3)
     engine.setEventBannerRouting('lowest_level');
     engine.state.wave = 3;
-    const minted = engine.triggerWaveBannerEvent();
+    // Some events are restricted to another tower type; retry until one fits a chain tower.
+    let minted = engine.triggerWaveBannerEvent();
+    for (let i = 0; i < 20 && t2.slots.length === 0; i++) minted = engine.triggerWaveBannerEvent();
     expect(minted.length).toBeGreaterThanOrEqual(1);
     expect(t2.slots.length).toBeGreaterThanOrEqual(1);
   });

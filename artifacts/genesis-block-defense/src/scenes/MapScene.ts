@@ -2,8 +2,6 @@ import { getRollingShare } from '@/systems/consensus';
 import Phaser from 'phaser';
 import {
   HEX_SIZE,
-  TILE_RADIUS,
-  getTileCells,
   hexCorners,
   hexDistance,
   hexEquals,
@@ -21,6 +19,8 @@ import { computeTowerStats, getPrimaryModifierKey } from '@/systems/targeting';
 import { getEffectiveSlow } from '@/systems/combat';
 import type { Match } from '@/systems/match';
 import { rotateToWedge } from '@/core/wedge';
+import { TRI_SIDE } from '@/core/tri';
+import { getTileCellsOf } from '@/systems/tileGen';
 import { CONSENSUS_CONFIG } from '@/data/consensus';
 
 const hexColor = (c: string): number => parseInt(c.replace('#', ''), 16);
@@ -203,7 +203,7 @@ export class MapScene extends Phaser.Scene {
     for (const e of boards) {
       for (const t of e.state.tiles) {
         const p = hexToPixel(t.center, HEX_SIZE);
-        maxR = Math.max(maxR, Math.hypot(p.x, p.y) + TILE_RADIUS * HEX_SIZE * 2);
+        maxR = Math.max(maxR, Math.hypot(p.x, p.y) + TRI_SIDE * HEX_SIZE * 1.5);
       }
     }
     const cam = this.cameras.main;
@@ -225,7 +225,7 @@ export class MapScene extends Phaser.Scene {
     // 2. Did user click one of the 3 frontier "?" tiles?
     if (state.phase === 'between_waves') {
       for (const candidate of state.frontier) {
-        if (hexDistance(hex, candidate.center) <= TILE_RADIUS) {
+        if (getTileCellsOf(candidate.previewTile).some((c) => hexEquals(c, hex))) {
           this.engine.revealFrontierTile(candidate.id);
           return;
         }
@@ -253,7 +253,7 @@ export class MapScene extends Phaser.Scene {
 
     // 1. Draw revealed tiles
     for (const tile of state.tiles) {
-      const cells = getTileCells(tile.center);
+      const cells = getTileCellsOf(tile);
       const pathSet = new Set(tile.pathCellKeys);
 
       for (const cell of cells) {
@@ -332,7 +332,7 @@ export class MapScene extends Phaser.Scene {
     const isSelectable = state.phase === 'between_waves';
 
     for (const candidate of state.frontier) {
-      const cells = getTileCells(candidate.center);
+      const cells = getTileCellsOf(candidate.previewTile);
       for (const cell of cells) {
         const pt = hexToPixel(cell, HEX_SIZE);
         const fillColor = intelUnlocked ? 0x172554 : 0x161b26;
@@ -455,7 +455,7 @@ export class MapScene extends Phaser.Scene {
       for (const tile of tiles) {
         if (tile.isBase) continue;
         const pathSet = new Set(tile.pathCellKeys);
-        for (const cell of getTileCells(tile.center)) {
+        for (const cell of getTileCellsOf(tile)) {
           const pt = rotateToWedge(hexToPixel(cell, HEX_SIZE), bot.poolId);
           const isPath = pathSet.has(hexKey(cell));
           this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 0.8, isPath ? 0x1a2232 : 0x0d1320, 0.9, color, isPath ? 0.45 : 0.18, 1);

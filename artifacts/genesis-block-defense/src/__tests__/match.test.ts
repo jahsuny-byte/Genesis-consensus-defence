@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '@/core/state';
-import { isInWedge } from '@/core/wedge';
 import { Match } from '@/systems/match';
 import { hexToPixel, TILE_NEIGHBOR_OFFSETS } from '@/core/hex';
 import { rotateToWedge } from '@/core/wedge';
@@ -44,7 +43,7 @@ describe('six-pool match', () => {
     const towers = match.bots.map((b) => b.engine.state.towers.length);
     expect(towers.some((n) => n > 0)).toBe(true);
     for (const b of [player, ...match.bots.map((x) => x.engine)]) {
-      for (const t of b.state.tiles) if (!t.isBase) expect(isInWedge(t.center)).toBe(true);
+      for (const t of b.state.tiles) if (!t.isBase) expect(t.tri && t.tri.i >= 0 && t.tri.j >= 0).toBe(true);
     }
     const c = player.state.consensus;
     const botSigs = c.pools.slice(1).reduce((a, p) => a + p.totalSignatures, 0);

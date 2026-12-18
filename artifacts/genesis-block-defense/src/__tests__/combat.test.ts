@@ -8,7 +8,8 @@ import {
 import { SeededRng } from '@/core/rng';
 import { GLOBAL_MAX_SLOW } from '@/data/modifiers';
 import { GameEngine } from '@/core/state';
-import { getTileCells, hexKey } from '@/core/hex';
+import { hexKey } from '@/core/hex';
+import { getTileCellsOf } from '@/systems/tileGen';
 import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import { createEnemyInstance } from '@/systems/spawning';
 import { selectTarget } from '@/systems/targeting';
@@ -92,7 +93,7 @@ describe('combat damage, armor, evasion, and slow math', () => {
 
     const tile1 = engine.state.tiles[1];
     const pathSet = new Set(tile1.pathCellKeys);
-    const buildCell = getTileCells(tile1.center).find((c) => !pathSet.has(hexKey(c)))!;
+    const buildCell = getTileCellsOf(tile1).find((c) => !pathSet.has(hexKey(c)))!;
 
     engine.setSelectedBuildType('splash');
     const tower = engine.placeTower(buildCell)!;
@@ -119,7 +120,7 @@ describe('combat damage, armor, evasion, and slow math', () => {
 
     const tile1 = engine.state.tiles[1];
     const pathSet = new Set(tile1.pathCellKeys);
-    const buildCell = getTileCells(tile1.center).find((c) => !pathSet.has(hexKey(c)))!;
+    const buildCell = getTileCellsOf(tile1).find((c) => !pathSet.has(hexKey(c)))!;
 
     engine.setSelectedBuildType('chain');
     const tower = engine.placeTower(buildCell)!;
@@ -155,16 +156,19 @@ describe('combat damage, armor, evasion, and slow math', () => {
     const tile1 = engine.state.tiles[1];
     const tile2 = generateTile('tile-2', 2, tile1, 0, 1, new SeededRng(5), 0, undefined, engine.state.tiles);
     engine.state.tiles.push(tile2);
-    const buildable1 = getTileCells(tile1.center).filter(
+    const buildable1 = getTileCellsOf(tile1).filter(
       (c) => !tile1.pathCellKeys.includes(hexKey(c)),
     );
-    const build2 = getTileCells(tile2.center).find(
+    const build2 = getTileCellsOf(tile2).find(
       (c) => !tile2.pathCellKeys.includes(hexKey(c)),
     )!;
 
     const nearTowerA = engine.placeTower(buildable1[0])!;
     const nearTowerB = engine.placeTower(buildable1[1])!;
     const farTower = engine.placeTower(build2)!;
+    // Triangle tiles are small enough that tile 2 is in range; move the far tower away.
+    farTower.x += 2000;
+    farTower.y += 2000;
 
     // Spawn a high-EXP 51% Attacker (200 EXP) between nearTowerA and nearTowerB and kill it via DoT
     const midX = (nearTowerA.x + nearTowerB.x) / 2;
@@ -253,7 +257,7 @@ describe('combat damage, armor, evasion, and slow math', () => {
 
     const tile1 = engine30.state.tiles[1];
     const pathSet = new Set(tile1.pathCellKeys);
-    const cell = getTileCells(tile1.center).find((c) => !pathSet.has(hexKey(c)))!;
+    const cell = getTileCellsOf(tile1).find((c) => !pathSet.has(hexKey(c)))!;
 
     engine30.placeTower(cell);
     engine120.placeTower(cell);

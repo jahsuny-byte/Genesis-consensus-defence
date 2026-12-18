@@ -37,5 +37,11 @@ export function getDeadEndChance(wave: number): number {
   return DEAD_END.chanceMin + t * (DEAD_END.chanceMax - DEAD_END.chanceMin);
 }
 
-/** The tile with this index must share at least 2 sides with the player's tiles. */
-export const CURL_RULE = { tileIndex: 3, minSharedSides: 2 };
+/**
+ * Curl rule (off for triangle tiles): the tile with this index must share at least
+ * minSharedSides sides with the player's tiles. With triangles a tile can only share 2
+ * sides by closing the ring of 6 around a corner, and the first ring sits on the wedge
+ * edge, so that tile is always a dead end. The center bias already curls the first six
+ * tiles around the first corner. Set tileIndex to 6 to force it.
+ */
+export const CURL_RULE = { tileIndex: 0, minSharedSides: 2 };
