@@ -8,7 +8,11 @@ export interface WaveEnemyGroup {
 
 export interface WaveConfig {
   baseEnemyHp: number;
-  hpGrowthPerWave: number; // exponential multiplier per wave
+  hpGrowthPerWave: number; // exponential multiplier per wave, up to hpKneeWave
+  /** HP growth per wave after hpKneeWave. */
+  hpLateGrowthPerWave: number;
+  /** Wave where HP growth switches from early to late. */
+  hpKneeWave: number;
   countGrowthPerWave: number;
   baseMoveSpeedCellsPerSec: number;
   spawnIntervalSec: number;
@@ -22,6 +26,8 @@ export interface WaveConfig {
 export const WAVE_CONFIG: WaveConfig = {
   baseEnemyHp: 38,
   hpGrowthPerWave: 1.24,
+  hpLateGrowthPerWave: 1.24,
+  hpKneeWave: 10,
   countGrowthPerWave: 0.08,
   baseMoveSpeedCellsPerSec: 1.55,
   spawnIntervalSec: 0.65,
@@ -32,9 +38,12 @@ export const WAVE_CONFIG: WaveConfig = {
 };
 
 export function getWaveBaselineHp(wave: number): number {
+  const x = Math.max(0, wave - 1);
+  const k = Math.max(0, WAVE_CONFIG.hpKneeWave - 1);
   return Math.round(
     WAVE_CONFIG.baseEnemyHp *
-      Math.pow(WAVE_CONFIG.hpGrowthPerWave, Math.max(0, wave - 1)),
+      Math.pow(WAVE_CONFIG.hpGrowthPerWave, Math.min(x, k)) *
+      Math.pow(WAVE_CONFIG.hpLateGrowthPerWave, Math.max(0, x - k)),
   );
 }
 

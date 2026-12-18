@@ -5,6 +5,7 @@ import { CENTER_BIAS, DEAD_END } from '@/data/tileBias';
 import { BASE_TOWER_CONFIG, TOWER_UPKEEP_CONFIG } from '@/data/towers';
 import { BOT_CONFIG, TUNING } from '@/data/tuning';
 import { WAVE_CONFIG } from '@/data/waves';
+import { BALANCE_CONFIG } from '@/data/balance';
 
 /**
  * How a link (or the Level / Slope masters) scales a value.
@@ -59,11 +60,20 @@ export const SECTIONS = [
   'Economy',
   'Map generation',
   'Buildings (advanced)',
+  'Wave balance',
 ] as const;
 
 const S = SECTIONS;
 
 export const PARAMS: TuneParam[] = [
+  // Wave balance (difficulty targets against the hash budget)
+  { id: 'balance.pressure.standard', label: 'Standard: wave pressure', section: 'Wave balance', min: 0.1, max: 3, step: 0.01, help: 'Wave EHP / damage the max hash budget can deal at base stats. 1 = only just clears without levels or banners.', ...field(DIFFICULTY_PRESETS.standard, 'wavePressure') },
+  { id: 'balance.pressure.hardcore', label: 'Hardcore: wave pressure', section: 'Wave balance', min: 0.1, max: 3, step: 0.01, ...field(DIFFICULTY_PRESETS.hardcore, 'wavePressure') },
+  { id: 'balance.pressure.sandbox', label: 'Sandbox: wave pressure', section: 'Wave balance', min: 0.1, max: 3, step: 0.01, ...field(DIFFICULTY_PRESETS.sandbox, 'wavePressure') },
+  { id: 'balance.pressureSlope', label: 'Pressure change per wave', section: 'Wave balance', min: -0.1, max: 0.1, step: 0.001, help: '0.02 = each wave 2% harder relative to the budget.', ...field(BALANCE_CONFIG, 'pressureSlope') },
+  { id: 'balance.slots', label: 'Useful tower cells per path cell', section: 'Wave balance', min: 0.5, max: 6, step: 0.1, help: 'Caps the towers the budget can use: only cells within range of the path count.', ...field(BALANCE_CONFIG, 'towerSlotsPerPathCell') },
+  { id: 'balance.fitFrom', label: 'Fit HP curve from wave', section: 'Wave balance', min: 1, max: 30, step: 1, int: true, ...field(BALANCE_CONFIG, 'fitFromWave') },
+  { id: 'balance.fitTo', label: 'Fit HP curve to wave', section: 'Wave balance', min: 2, max: 30, step: 1, int: true, ...field(BALANCE_CONFIG, 'fitToWave') },
   // Wave length & pacing
   { id: 'tower.range', label: 'Tower range (hexes)', section: S[0], min: 0.5, max: 5, step: 0.05, level: -1, help: 'Base range before banners. 1 = adjacent cells only.', ...field(BASE_TOWER_CONFIG, 'baseRangeHex') },
   { id: 'creep.speed', label: 'Creep move speed (cells/s)', section: S[0], min: 0.2, max: 6, step: 0.05, level: 1, ...field(WAVE_CONFIG, 'baseMoveSpeedCellsPerSec') },
@@ -76,7 +86,9 @@ export const PARAMS: TuneParam[] = [
 
   // Creep toughness
   { id: 'creep.hp', label: 'Base creep HP', section: S[1], min: 2, max: 400, step: 1, level: 1, ...field(WAVE_CONFIG, 'baseEnemyHp') },
-  { id: 'creep.hpGrowth', label: 'HP growth per wave (x)', section: S[1], min: 1, max: 1.8, step: 0.005, kind: 'growth', slope: 1, ...field(WAVE_CONFIG, 'hpGrowthPerWave') },
+  { id: 'creep.hpGrowth', label: 'HP growth per wave (x)', section: S[1], min: 1, max: 2.5, step: 0.005, kind: 'growth', slope: 1, help: 'Up to the knee wave.', ...field(WAVE_CONFIG, 'hpGrowthPerWave') },
+  { id: 'creep.hpKnee', label: 'HP growth knee wave', section: S[1], min: 2, max: 40, step: 1, int: true, help: 'Wave where HP growth switches to the late rate.', ...field(WAVE_CONFIG, 'hpKneeWave') },
+  { id: 'creep.hpLateGrowth', label: 'Late HP growth per wave (x)', section: S[1], min: 1, max: 1.8, step: 0.005, kind: 'growth', slope: 1, help: 'After the knee wave.', ...field(WAVE_CONFIG, 'hpLateGrowthPerWave') },
   { id: 'creep.armor', label: 'Creep armor (x)', section: S[1], min: 0, max: 4, step: 0.05, level: 1, ...field(TUNING, 'creepArmor') },
   { id: 'creep.evasion', label: 'Creep evasion (x)', section: S[1], min: 0, max: 3, step: 0.05, level: 1, ...field(TUNING, 'creepEvasion') },
 
@@ -201,7 +213,7 @@ export const LINKS: TuneLink[] = [
   { id: 'durability', label: 'Creep durability', help: 'HP, armor and evasion together.', members: { 'creep.hp': 1, 'creep.armor': 1, 'creep.evasion': 1 } },
   { id: 'towerPower', label: 'Tower power (DPS)', help: 'Damage and attack speed together.', members: { 'tower.damage': 1, 'tower.attackSpeed': 1 } },
   { id: 'affordability', label: 'Affordability', help: 'Income up and tower cost down: how many towers a board can afford.', members: { 'coin.bounty': 1, 'coin.blockReward': 1, 'econ.startHash': 1, 'tower.cost': -1 } },
-  { id: 'escalation', label: 'Escalation', help: 'All per-wave growth rates together.', members: { 'creep.hpGrowth': 1, 'creep.countGrowth': 1, 'econ.difficultyMult': 1, 'map.deadEndMax': 1 } },
+  { id: 'escalation', label: 'Escalation', help: 'All per-wave growth rates together.', members: { 'creep.hpGrowth': 1, 'creep.hpLateGrowth': 1, 'creep.countGrowth': 1, 'econ.difficultyMult': 1, 'map.deadEndMax': 1 } },
   { id: 'snowball', label: 'Snowball', help: 'How much the leader gains from leading.', members: { 'race.bonusHigh': 1, 'race.bonusMajority': 1, 'coin.confirmBase': 1 } },
   { id: 'botStrength', label: 'Bot strength', help: 'Bot towers per round.', members: { 'bot.towersMin': 1, 'bot.towersMax': 1 } },
   { id: 'progression', label: 'Progression speed', help: 'EXP up, level cost down: how fast towers level.', members: { 'exp.mult': 1, 'exp.toLevel2': -1, 'exp.growth': -1 } },

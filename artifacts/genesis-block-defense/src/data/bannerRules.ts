@@ -1025,6 +1025,11 @@ export interface DifficultyConfig {
   bankingCap: number;
   /** How many banked banners are exchanged for 1 player-targeted banner */
   bankExchangeCost: number;
+  /**
+   * Wave pressure target: wave EHP / damage the max hash budget can deal at base stats.
+   * 1.0 = towers bought with all max hash only just clear the wave; levels and banners are the edge.
+   */
+  wavePressure: number;
 }
 
 export const DIFFICULTY_PRESETS: Record<DifficultyPresetId, DifficultyConfig> = {
@@ -1044,6 +1049,7 @@ export const DIFFICULTY_PRESETS: Record<DifficultyPresetId, DifficultyConfig> = 
     startingRerolls: 3,
     bankingCap: 12,
     bankExchangeCost: 2,
+    wavePressure: 0.8,
   },
   hardcore: {
     id: 'hardcore',
@@ -1061,6 +1067,7 @@ export const DIFFICULTY_PRESETS: Record<DifficultyPresetId, DifficultyConfig> = 
     startingRerolls: 1,
     bankingCap: 8,
     bankExchangeCost: 3,
+    wavePressure: 1.0,
   },
   sandbox: {
     id: 'sandbox',
@@ -1078,6 +1085,7 @@ export const DIFFICULTY_PRESETS: Record<DifficultyPresetId, DifficultyConfig> = 
     startingRerolls: 10,
     bankingCap: 24,
     bankExchangeCost: 2,
+    wavePressure: 0.55,
   },
 };
 
@@ -1193,4 +1201,10 @@ export function resolveCombinationInfo(
     blurb: `A 3-slot ${prefix.toLowerCase()} build combining ${entryNames.join(', ')}.`,
     authored: false,
   };
+}
+
+/** Creep HP multiplier for a difficulty: its wave pressure relative to Standard. */
+export function getDifficultyHpMultiplier(cfg: Pick<DifficultyConfig, 'wavePressure'>): number {
+  const std = DIFFICULTY_PRESETS.standard.wavePressure;
+  return std > 0 && cfg.wavePressure > 0 ? cfg.wavePressure / std : 1;
 }

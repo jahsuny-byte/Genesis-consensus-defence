@@ -26,6 +26,7 @@ import {
   isBannerLevel,
   resolveCombinationInfo,
   type CodexEntry,
+  getDifficultyHpMultiplier,
   type DifficultyConfig,
   type DifficultyPresetId,
 } from '@/data/bannerRules';
@@ -708,7 +709,7 @@ export class GameEngine {
         item.type,
         this.state.wave,
         path,
-        item.hpMultiplier,
+        item.hpMultiplier * getDifficultyHpMultiplier(this.state.difficultyConfig),
         false,
       );
       if (item.visitedPools) enemy.visitedPools = [...item.visitedPools];
@@ -796,7 +797,7 @@ export class GameEngine {
           'hard_fork',
           this.state.wave,
           enemy.path,
-          0.5,
+          0.5 * getDifficultyHpMultiplier(this.state.difficultyConfig),
           true,
         );
         copy.x = enemy.x + (i === 0 ? -6 : 6);

@@ -21,6 +21,9 @@ import {
 } from '@/tuning/store';
 import { computeReadouts, type WaveReadout } from '@/tuning/readouts';
 import type { SimResult } from '@/tuning/sim';
+import { computeWaveBalance, fitHpCurve, type WaveBalanceRow } from '@/tuning/balance';
+import { BALANCE_CONFIG } from '@/data/balance';
+import type { DifficultyPresetId } from '@/data/bannerRules';
 
 const fmt = (v: number, d = 2) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : Number(v.toFixed(d)).toString());
 
@@ -137,6 +140,25 @@ function ChartLegend({ rows }: { rows: WaveReadout[] }) {
 
 const SNAP_WAVES = [1, 3, 5, 10, 15, 20, 30];
 
+const pressureColor = (r: WaveBalanceRow) => {
+  const x = r.pressure / r.targetPressure;
+  return x > 1.15 ? 'var(--danger)' : x < 0.85 ? 'var(--amber)' : 'var(--emerald)';
+};
+const BALANCE_ROWS: { label: string; help: string; get: (r: WaveBalanceRow) => string; color?: (r: WaveBalanceRow) => string }[] = [
+  { label: 'Max hash held', help: 'Starting hash plus all hash income before this wave, minus upkeep', get: (r) => fmt(r.maxHash, 0) },
+  { label: 'Hash income / wave', help: 'Best-case hash production this wave', get: (r) => fmt(r.hashIncome, 0) },
+  { label: 'Towers', help: 'Level-1 towers the held hash buys, capped by cells in range of the path', get: (r) => fmt(r.towers, 0) },
+  { label: 'Potential DPS', help: 'All those towers firing, with chain, splash and pierce factors', get: (r) => fmt(r.potentialDps, 0) },
+  { label: 'Fire time', help: 'Seconds creeps are in range of the towers', get: (r) => `${fmt(r.busySec, 1)}s` },
+  { label: 'Potential damage', help: 'Potential DPS × fire time', get: (r) => fmt(r.potentialDamage, 0) },
+  { label: 'Wave EHP', help: 'Total effective HP of the wave (armor, evasion, shields)', get: (r) => fmt(r.waveEhp, 0) },
+  { label: 'Pressure', help: 'Wave EHP / potential damage', get: (r) => fmt(r.pressure, 2), color: pressureColor },
+  { label: 'Target pressure', help: 'Set per difficulty in Wave balance', get: (r) => fmt(r.targetPressure, 2) },
+  { label: 'Base HP now', help: 'Current wave baseline HP', get: (r) => fmt(r.currentBaseHp, 0) },
+  { label: 'Base HP for target', help: 'Baseline HP that would hit the target pressure', get: (r) => fmt(r.targetBaseHp, 0) },
+];
+
+
 const READOUT_ROWS: { label: string; get: (r: WaveReadout) => string; help?: string }[] = [
   { label: 'Creeps', get: (r) => fmt(r.creeps, 0) },
   { label: 'Path cells (mempool to leak)', get: (r) => fmt(r.pathCells, 0) },
@@ -171,6 +193,8 @@ export function TuningPage({ engine, onClose }: { engine: GameEngine; onClose: (
   const [killRate, setKillRate] = useState(0.7);
   const [botKillRate, setBotKillRate] = useState(0.7);
   const [rows, setRows] = useState<WaveReadout[]>([]);
+  const [difficulty, setDifficulty] = useState<DifficultyPresetId>('standard');
+  const [balance, setBalance] = useState<WaveBalanceRow[]>([]);
   const [simOpt, setSimOpt] = useState({ matches: 4, waves: 15, seed: 1 });
   const [sim, setSim] = useState<SimResult | null>(null);
   const [simProgress, setSimProgress] = useState<{ done: number; total: number } | null>(null);
@@ -193,12 +217,14 @@ export function TuningPage({ engine, onClose }: { engine: GameEngine; onClose: (
     const t = setTimeout(() => {
       try {
         setRows(computeReadouts({ waves: 30, killRate, botKillRate, seed: 1 }));
+        // Balance uses the best case: the player kills everything.
+        setBalance(computeWaveBalance(30, difficulty, { killRate: 1, botKillRate, seed: 1 }));
       } catch (e) {
         flash(`Readout error: ${(e as Error).message}`, false);
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [s, killRate, botKillRate]);
+  }, [s, killRate, botKillRate, difficulty]);
 
   useEffect(() => () => workerRef.current?.terminate(), []);
 
@@ -243,6 +269,19 @@ export function TuningPage({ engine, onClose }: { engine: GameEngine; onClose: (
     }
   };
 
+  const balSnap = useMemo(() => SNAP_WAVES.map((w) => balance[w - 1]).filter(Boolean), [balance]);
+  const fitHp = () => {
+    const f = fitHpCurve(balance);
+    const hp = Math.round(f.baseHp * 10) / 10;
+    const g = Math.round(f.growth * 1000) / 1000;
+    const lg = Math.round(f.lateGrowth * 1000) / 1000;
+    let n = setEffective(s, 'creep.hp', hp);
+    n = setEffective(n, 'creep.hpGrowth', g);
+    n = setEffective(n, 'creep.hpKnee', f.kneeWave);
+    n = setEffective(n, 'creep.hpLateGrowth', lg);
+    setS(n);
+    flash(`Creep HP ${hp}, growth ${g} to wave ${f.kneeWave}, then ${lg}. Fit error about ${Math.round(f.rmsLogError * 100)}%.`);
+  };
   const snap = useMemo(() => SNAP_WAVES.map((w) => rows[w - 1]).filter(Boolean), [rows]);
   const changedCount = PARAMS.filter((p) => effectiveValue(s, p.id) !== DEFAULTS[p.id]).length;
   const masters = LINKS.filter((l) => l.master);
@@ -325,6 +364,37 @@ export function TuningPage({ engine, onClose }: { engine: GameEngine; onClose: (
             </div>
             <div className="text-[10px] opacity-60 mt-2 leading-snug">
               Estimates from formulas and a sample board, base towers only. Banners, tower types and upgrades are not counted. Coin assumes six even pools. Run the simulation for real matches.
+            </div>
+          </div>
+
+          <div className="panel p-3 mb-3">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <span className="label">Wave balance</span>
+              <select className="mono text-[11px] bg-[#060a12] border border-[var(--line)] h-7 px-1" value={difficulty} onChange={(e) => setDifficulty(e.target.value as DifficultyPresetId)} data-testid="select-balance-difficulty">
+                <option value="standard">Standard</option>
+                <option value="hardcore">Hardcore</option>
+                <option value="sandbox">Sandbox</option>
+              </select>
+              <button className="btn btn-sm btn-primary" disabled={balance.length === 0} onClick={fitHp} title="Fit creep base HP and HP growth so waves match this difficulty's pressure" data-testid="button-fit-hp">Fit creep HP to difficulty</button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[11px] mono" data-testid="tuning-balance">
+                <thead>
+                  <tr className="opacity-70"><th className="text-left font-normal">Wave</th>{balSnap.map((r) => <th key={r.wave} className="text-right font-normal">{r.wave}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {BALANCE_ROWS.map((row) => (
+                    <tr key={row.label} className="border-t border-[var(--line)]/40" title={row.help}>
+                      <td className="py-0.5 pr-2 font-sans">{row.label}</td>
+                      {balSnap.map((r) => <td key={r.wave} className="text-right" style={{ color: row.color?.(r) }}>{row.get(r)}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {balSnap.length > 0 && <div className="text-[10px] opacity-70 mt-1">Setup at wave {balSnap[balSnap.length - 1].wave}: {balSnap[balSnap.length - 1].setup}</div>}
+            <div className="text-[10px] opacity-60 mt-2 leading-snug">
+              Max hash: best-case economy (every kill, all coin sold, fiat into the best hash upgrade, no hash sold). Towers are level 1 with no banners, bought with all hash held before the wave, capped by cells in range of the path. Pressure = wave EHP / damage those towers can deal while creeps are in range. Above 1 means the max budget cannot clear the wave without levels and banners. Green is within 15% of target.
             </div>
           </div>
 
