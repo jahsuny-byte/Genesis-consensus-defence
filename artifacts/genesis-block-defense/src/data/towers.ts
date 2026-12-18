@@ -73,3 +73,24 @@ export function getTowerTypeCost(
     baseCost * TUNING.towerCost * Math.pow(1 + BASE_TOWER_CONFIG.costInflationRate, purchasedOfType),
   );
 }
+
+/**
+ * Tower hash upkeep, charged at the end of every wave. Rises with tower level;
+ * the Hash Efficiency stat removes a share of it. If the pool can't cover it,
+ * every tower fires slower next wave in proportion to the shortfall.
+ */
+export const TOWER_UPKEEP_CONFIG = {
+  /** Hash per wave for a level 1 tower. */
+  baseHashPerWave: 1,
+  /** Multiplier per level above 1 (x1.2 = +20% per level). */
+  growthPerLevel: 1.2,
+  /** Fire-rate floor when no upkeep is paid at all. */
+  minThrottle: 0.5,
+};
+
+export function getTowerUpkeep(level: number, hashEfficiency: number = 0): number {
+  const raw =
+    TOWER_UPKEEP_CONFIG.baseHashPerWave *
+    Math.pow(TOWER_UPKEEP_CONFIG.growthPerLevel, Math.max(0, level - 1));
+  return raw * Math.max(0, 1 - hashEfficiency);
+}

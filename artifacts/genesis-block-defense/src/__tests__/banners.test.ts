@@ -200,12 +200,12 @@ describe('Banner Rules — Sections 1 to 5', () => {
   it('enforces hard caps, cap-waste warnings, diminishing returns, combination names, codex, and cosmetic renaming', () => {
     const diff = DIFFICULTY_PRESETS.standard;
     // Crit chance cap at 100%
-    const critAtCap = evaluateGenericStat('crit_chance', 20, diff);
+    const critAtCap = evaluateGenericStat('crit', 25, diff);
     expect(critAtCap.effectiveValue).toBe(1.0);
     expect(critAtCap.atCap).toBe(true);
 
     // Card warns when boost is wasted beyond cap
-    const wastedCard = buildOfferCard('crit_chance', 'stat', 'boost', 0, 15, 'legendary', diff, 1);
+    const wastedCard = buildOfferCard('accuracy', 'stat', 'boost', 0, 15, 'legendary', diff, 1);
     expect(wastedCard.wastesBeyondCap).toBe(true);
     expect(wastedCard.capWarningText).toBeTruthy();
 
@@ -232,10 +232,15 @@ describe('Banner Rules — Sections 1 to 5', () => {
     const placeholder = resolveCombinationInfo('chain', [
       { entryId: 'chain_bounces', kind: 'skill' },
       { entryId: 'chain_decay_reduction', kind: 'skill' },
-      { entryId: 'bounty', kind: 'stat' },
+      { entryId: 'corruption', kind: 'stat' },
     ]);
-    expect(placeholder?.name).toBe('Lightning: Bounces, Decay, Bounty');
+    expect(placeholder?.name).toBe('Lightning: Bounces, Decay, Corruption');
     expect(placeholder?.authored).toBe(false);
+
+    // Merged Crit stat raises both chance and damage; it never flags waste (damage keeps scaling)
+    const critCard = buildOfferCard('crit', 'stat', 'boost', 0, 30, 'legendary', diff, 2);
+    expect(critCard.wastesBeyondCap).toBe(false);
+    expect(critCard.effectDeltaText).toContain('crit dmg');
 
     // Codex recording & cosmetic renaming
     const engine = new GameEngine(505);

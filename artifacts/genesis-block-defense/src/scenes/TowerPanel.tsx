@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
 import { computeTowerStats } from '@/systems/targeting';
-import { TARGETING_PRIORITIES, type TargetingPriority } from '@/data/towers';
+import { TARGETING_PRIORITIES, getTowerUpkeep, type TargetingPriority } from '@/data/towers';
 import {
   GENERIC_STATS,
   GENERIC_STAT_IDS,
@@ -128,6 +128,8 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
               <Stat k="RNG" v={`${fmt(stats.rangeHex, 2)} hex`} />
               <Stat k="ACC" v={`${fmt(stats.accuracy * 100, 0)}%`} />
               <Stat k="CRIT" v={`${fmt(stats.critChance * 100, 0)}% x${fmt(stats.critMultiplier, 2)}`} />
+              <Stat k="CORR" v={`${fmt(stats.corruption * 100, 0)}%`} />
+              <Stat k="UPKEEP" v={`${fmt(getTowerUpkeep(tower.level, stats.hashEfficiency), 1)} H/w`} color="var(--amber)" />
               <Stat k="BOUNTY" v={`x${fmt(stats.bountyMultiplier, 2)}`} color="var(--emerald)" />
               <Stat k="KILLS" v={tower.kills} color="var(--cyan)" />
             </div>

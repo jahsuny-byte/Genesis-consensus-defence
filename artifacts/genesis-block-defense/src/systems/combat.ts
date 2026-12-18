@@ -78,6 +78,10 @@ export interface TowerEffectiveStats {
   critChance: number;
   critMultiplier: number;
   bountyMultiplier: number;
+  /** Fraction of enemy armor ignored (Corruption stat + Sabot Tip, max 1). */
+  corruption: number;
+  /** Fraction of hash upkeep removed (Hash Efficiency stat). */
+  hashEfficiency: number;
 }
 
 export interface CombatTower {
@@ -111,6 +115,8 @@ export interface CombatTower {
   exp: number;
   level: number;
   expToNextLevel: number;
+  /** 1 = upkeep paid; lower = fire-rate penalty for unpaid hash upkeep. */
+  upkeepThrottle?: number;
   pendingLevelUps: number;
 }
 
@@ -699,9 +705,9 @@ function applyDirectDamage(
   }
 
   const sabotSkill = getSlotSkillEval(tower, 'pierce_armor_ignore', difficulty);
-  const effectiveEnemyArmor = sabotSkill
-    ? enemy.armor * Math.max(0, 1 - sabotSkill.effectiveValue)
-    : enemy.armor;
+  // Corruption and Sabot Tip stack: both ignore a share of armor (max 100%).
+  const armorIgnored = Math.min(1, (stats.corruption ?? 0) + (sabotSkill?.effectiveValue ?? 0));
+  const effectiveEnemyArmor = enemy.armor * Math.max(0, 1 - armorIgnored);
 
   let finalDamage = calculateMitigatedDamage(rawDamage, effectiveEnemyArmor, false, enemy.armorShred);
 

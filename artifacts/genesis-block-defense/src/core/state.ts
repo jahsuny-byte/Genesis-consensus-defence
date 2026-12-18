@@ -44,6 +44,8 @@ import {
 import { generateTowerBannerOffer } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
+  TOWER_UPKEEP_CONFIG,
+  getTowerUpkeep,
   getExpForNextLevel,
   getTowerTypeCost,
   type TargetingPriority,
@@ -808,6 +810,24 @@ export class GameEngine {
     }
   }
 
+  /** Charges hash upkeep for every tower. A shortfall throttles fire rate next wave. */
+  private chargeTowerUpkeep(): void {
+    const econ = this.state.economy;
+    let due = 0;
+    for (const tower of this.state.towers) {
+      const eff = computeTowerStats(tower, false, this.state.difficultyConfig).hashEfficiency;
+      due += getTowerUpkeep(tower.level, eff);
+    }
+    due = Math.round(due * 10) / 10;
+    const paid = Math.min(econ.hash, due);
+    econ.hash = Math.round((econ.hash - paid) * 10) / 10;
+    econ.lastUpkeepDue = due;
+    econ.lastUpkeepPaid = paid;
+    const ratio = due > 0 ? paid / due : 1;
+    const throttle = TOWER_UPKEEP_CONFIG.minThrottle + (1 - TOWER_UPKEEP_CONFIG.minThrottle) * ratio;
+    for (const tower of this.state.towers) tower.upkeepThrottle = throttle;
+  }
+
   private completeWave(): void {
     this.state.phase = 'between_waves';
     this.state.summary.wavesCleared += 1;
@@ -824,6 +844,7 @@ export class GameEngine {
         undefined,
         true,
       );
+      this.chargeTowerUpkeep();
       this.state.summary.totalFiatEarned = Number(
         (this.state.summary.totalFiatEarned + this.state.lastSettlement.computeFiatEarned).toFixed(2),
       );
@@ -857,6 +878,7 @@ export class GameEngine {
       },
     );
     this.syncRng();
+    this.chargeTowerUpkeep();
     this.state.waveSignatures = 0;
     this.state.waveLeaks = 0;
     this.state.waveOriginals = 0;

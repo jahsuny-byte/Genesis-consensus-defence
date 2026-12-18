@@ -109,20 +109,14 @@ export function evaluateGenericStat(
       const clamped = Math.min(ceiling, raw);
       return { effectiveValue: clamped, rawUncappedValue: raw, cap: ceiling, atCap: raw >= ceiling - 1e-6 };
     }
-    case 'crit_chance': {
-      const base = BASE_TOWER_CONFIG.baseCritChance;
+    case 'crit':
+    case 'corruption':
+    case 'hash_efficiency': {
+      const base = statId === 'crit' ? BASE_TOWER_CONFIG.baseCritChance : 0;
       const raw = base + boostTotal * def.perBoostUnit;
       const ceiling = cap ?? 1.0;
       const clamped = Math.min(ceiling, raw);
       return { effectiveValue: clamped, rawUncappedValue: raw, cap: ceiling, atCap: raw >= ceiling - 1e-6 };
-    }
-    case 'crit_damage': {
-      const val = BASE_TOWER_CONFIG.baseCritMultiplier + boostTotal * def.perBoostUnit;
-      return { effectiveValue: val, rawUncappedValue: val, cap: null, atCap: false };
-    }
-    case 'bounty': {
-      const mult = 1 + boostTotal * def.perBoostUnit;
-      return { effectiveValue: mult, rawUncappedValue: mult, cap: null, atCap: false };
     }
   }
 }
@@ -185,6 +179,11 @@ export function evaluateTowerSkill(
   };
 }
 
+/** Crit multiplier from the merged Crit stat's boost total. */
+export function getCritMultiplier(boostTotal: number): number {
+  return BASE_TOWER_CONFIG.baseCritMultiplier + boostTotal * (GENERIC_STATS.crit.secondaryPerBoostUnit ?? 0);
+}
+
 function formatStatValue(statId: GenericStatId, val: number): string {
   switch (statId) {
     case 'damage':
@@ -194,12 +193,10 @@ function formatStatValue(statId: GenericStatId, val: number): string {
     case 'range':
       return `${val.toFixed(2)} hex`;
     case 'accuracy':
-    case 'crit_chance':
+    case 'crit':
+    case 'corruption':
+    case 'hash_efficiency':
       return `${Math.round(val * 100)}%`;
-    case 'crit_damage':
-      return `x${val.toFixed(2)}`;
-    case 'bounty':
-      return `x${val.toFixed(2)}`;
   }
 }
 
@@ -250,10 +247,15 @@ export function buildOfferCard(
 
     const deltaVal = after.effectiveValue - before.effectiveValue;
     let effectDeltaText: string;
-    if (statId === 'accuracy' || statId === 'crit_chance') {
-      effectDeltaText = `+${Math.round(deltaVal * 100)}%`;
-    } else if (statId === 'crit_damage' || statId === 'bounty') {
-      effectDeltaText = `+${deltaVal.toFixed(2)}x`;
+    if (statId === 'crit') {
+      const dmgDelta = (resultingTotal - currentTotal) * (def.secondaryPerBoostUnit ?? 0);
+      effectDeltaText = `+${Math.round(deltaVal * 100)}% chance, +${Math.round(dmgDelta * 100)}% crit dmg`;
+    } else if (statId === 'accuracy') {
+      effectDeltaText = `-${Math.round(deltaVal * 100)}% evasion`;
+    } else if (statId === 'corruption') {
+      effectDeltaText = `+${Math.round(deltaVal * 100)}% armor ignored`;
+    } else if (statId === 'hash_efficiency') {
+      effectDeltaText = `-${Math.round(deltaVal * 100)}% upkeep`;
     } else if (statId === 'attack_speed') {
       effectDeltaText = `+${deltaVal.toFixed(2)}/s`;
     } else if (statId === 'range') {
@@ -277,9 +279,12 @@ export function buildOfferCard(
       currentTotal,
       resultingTotal,
       effectDeltaText,
-      resultingEffectText: formatStatValue(statId, after.effectiveValue),
-      wastesBeyondCap,
-      capWarningText,
+      resultingEffectText:
+        statId === 'crit'
+          ? `${Math.round(after.effectiveValue * 100)}% chance, x${getCritMultiplier(resultingTotal).toFixed(2)} crit dmg`
+          : formatStatValue(statId, after.effectiveValue),
+      wastesBeyondCap: statId === 'crit' ? false : wastesBeyondCap,
+      capWarningText: statId === 'crit' ? undefined : capWarningText,
     };
   }
 

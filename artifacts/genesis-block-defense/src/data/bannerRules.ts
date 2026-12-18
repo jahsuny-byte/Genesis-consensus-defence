@@ -15,10 +15,10 @@ export type GenericStatId =
   | 'damage'
   | 'attack_speed'
   | 'range'
+  | 'crit'
   | 'accuracy'
-  | 'crit_chance'
-  | 'crit_damage'
-  | 'bounty';
+  | 'corruption'
+  | 'hash_efficiency';
 
 export interface GenericStatDef {
   id: GenericStatId;
@@ -28,6 +28,8 @@ export interface GenericStatDef {
   accentHex: string;
   /** Base additive effect per 1.0 boost total */
   perBoostUnit: number;
+  /** Second effect per boost unit (Crit: crit damage) */
+  secondaryPerBoostUnit?: number;
   /** Optional override of the default 1/2/3/5 rarity table */
   rarityTable?: RarityValueTable;
   /** Hard ceiling for the computed stat (e.g. 1.0 = 100% crit/accuracy) */
@@ -73,44 +75,49 @@ export const GENERIC_STATS: Record<GenericStatId, GenericStatDef> = {
     diminishingRate: 0.14,
     unit: 'hex',
   },
+  crit: {
+    id: 'crit',
+    name: 'Crit',
+    shortLabel: 'CRIT',
+    description: '+5% crit chance and +15% crit damage per boost unit (chance max 100%).',
+    accentHex: '#fbbf24',
+    perBoostUnit: 0.05,
+    secondaryPerBoostUnit: 0.15,
+    cap: 1.0,
+    diminishingReturns: false,
+    unit: 'pct',
+  },
   accuracy: {
     id: 'accuracy',
     name: 'Accuracy',
     shortLabel: 'ACC',
-    description: '+10% evasion bypass per boost unit (max 100%).',
+    description: '-10% enemy evasion per boost unit. At 100%, direct hits never miss.',
     accentHex: '#a78bfa',
     perBoostUnit: 0.1,
     cap: 1.0,
     diminishingReturns: false,
     unit: 'pct',
   },
-  crit_chance: {
-    id: 'crit_chance',
-    name: 'Crit Chance',
-    shortLabel: 'CRIT%',
-    description: '+8% critical strike chance per boost unit (max 100%).',
-    accentHex: '#fbbf24',
-    perBoostUnit: 0.08,
+  corruption: {
+    id: 'corruption',
+    name: 'Corruption',
+    shortLabel: 'CORR',
+    description: 'Ignores 10% of enemy armor per boost unit (max 100%).',
+    accentHex: '#c084fc',
+    perBoostUnit: 0.1,
     cap: 1.0,
     diminishingReturns: false,
     unit: 'pct',
   },
-  crit_damage: {
-    id: 'crit_damage',
-    name: 'Crit Damage',
-    shortLabel: 'CDMG',
-    description: '+20% critical strike multiplier per boost unit.',
-    accentHex: '#fb923c',
-    perBoostUnit: 0.2,
-    unit: 'mult',
-  },
-  bounty: {
-    id: 'bounty',
-    name: 'Bounty',
-    shortLabel: 'COIN',
-    description: '+15% coin bounty per kill per boost unit.',
-    accentHex: '#f59e0b',
-    perBoostUnit: 0.15,
+  hash_efficiency: {
+    id: 'hash_efficiency',
+    name: 'Hash Efficiency',
+    shortLabel: 'HEFF',
+    description: '-10% tower hash upkeep per boost unit (max 60%).',
+    accentHex: '#2dd4bf',
+    perBoostUnit: 0.1,
+    cap: 0.6,
+    diminishingReturns: false,
     unit: 'pct',
   },
 };
@@ -1141,7 +1148,7 @@ const AUTHORED_COMBINATIONS: Record<string, AuthoredCombination> = {
     name: 'Gauss Lance',
     blurb: 'Punches clean through entire columns without losing kinetic punch.',
   },
-  [makeCombinationKey('penetration', ['pierce_armor_ignore', 'crit_chance', 'crit_damage'])]: {
+  [makeCombinationKey('penetration', ['pierce_armor_ignore', 'pierce_shatter_crit', 'crit'])]: {
     name: 'Zero-Day Rail',
     blurb: 'Armor-piercing critical slugs engineered to erase bosses.',
   },

@@ -2,7 +2,7 @@ import { DIFFICULTY_PRESETS } from '@/data/bannerRules';
 import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { ECONOMY_CONFIG, MINING_HARDWARE, MINING_HARDWARE_ORDER, POWER_SOURCES, POWER_SOURCE_ORDER } from '@/data/economy';
 import { CENTER_BIAS, DEAD_END } from '@/data/tileBias';
-import { BASE_TOWER_CONFIG } from '@/data/towers';
+import { BASE_TOWER_CONFIG, TOWER_UPKEEP_CONFIG } from '@/data/towers';
 import { BOT_CONFIG, TUNING } from '@/data/tuning';
 import { WAVE_CONFIG } from '@/data/waves';
 
@@ -146,6 +146,9 @@ export const PARAMS: TuneParam[] = [
   { id: 'econ.conviction', label: 'Holding price gain per wave', section: S[7], min: 0, max: 0.5, step: 0.005, ...field(ECONOMY_CONFIG, 'convictionGainPerWave') },
   { id: 'econ.computeRate', label: 'Idle hash to fiat rate', section: S[7], min: 0, max: 5, step: 0.01, ...field(ECONOMY_CONFIG, 'idleHashFiatRate') },
   { id: 'econ.sellImpact', label: 'Sell price impact per coin', section: S[7], min: 0, max: 0.5, step: 0.005, ...field(ECONOMY_CONFIG, 'sellPriceImpactPerCoin') },
+  { id: 'upkeep.base', label: 'Tower hash upkeep, level 1 (per wave)', section: S[7], min: 0, max: 20, step: 0.1, level: 1, help: 'Hash each tower costs per wave. Hash Efficiency reduces it.', ...field(TOWER_UPKEEP_CONFIG, 'baseHashPerWave') },
+  { id: 'upkeep.growth', label: 'Upkeep growth per tower level (x)', section: S[7], min: 1, max: 2, step: 0.01, kind: 'growth', slope: 1, ...field(TOWER_UPKEEP_CONFIG, 'growthPerLevel') },
+  { id: 'upkeep.minThrottle', label: 'Fire rate when upkeep unpaid', section: S[7], min: 0, max: 1, step: 0.05, level: -1, help: '0.5 = towers fire at half speed if no upkeep is paid.', ...field(TOWER_UPKEEP_CONFIG, 'minThrottle') },
 
   // Map generation
   { id: 'map.centerBias', label: 'Center bias weight', section: S[8], min: 0, max: 10, step: 0.1, ...field(CENTER_BIAS, 'weight') },

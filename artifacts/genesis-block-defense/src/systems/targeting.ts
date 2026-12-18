@@ -9,7 +9,7 @@ import {
 } from '@/data/bannerRules';
 import type { AutoPickFallback } from '@/data/banners';
 import { COMBAT_CONFIG } from '@/data/simulation';
-import { evaluateGenericStat, evaluateTowerSkill } from './bannerSystem';
+import { evaluateGenericStat, evaluateTowerSkill, getCritMultiplier } from './bannerSystem';
 import {
   distancePx,
   type CombatEnemy,
@@ -77,6 +77,8 @@ export function computeTowerStats(
   if (regulatorSlowed) {
     attackSpeed *= COMBAT_CONFIG.regulatorSlowMultiplier;
   }
+  // Unpaid hash upkeep throttles fire rate until the next wave's upkeep is paid.
+  attackSpeed *= tower.upkeepThrottle ?? 1;
 
   let rangeHex = evaluateGenericStat('range', getStatBoost(tower, 'range'), difficulty).effectiveValue;
   rangeHex += getSkillEffect(tower, 'pierce_velocity', difficulty);
@@ -85,11 +87,13 @@ export function computeTowerStats(
   rangeHex = Math.min(rngCap, rangeHex);
 
   const accuracy = evaluateGenericStat('accuracy', getStatBoost(tower, 'accuracy'), difficulty).effectiveValue;
-  const critChance = evaluateGenericStat('crit_chance', getStatBoost(tower, 'crit_chance'), difficulty).effectiveValue;
-  let critMultiplier = evaluateGenericStat('crit_damage', getStatBoost(tower, 'crit_damage'), difficulty).effectiveValue;
+  const critChance = evaluateGenericStat('crit', getStatBoost(tower, 'crit'), difficulty).effectiveValue;
+  let critMultiplier = getCritMultiplier(getStatBoost(tower, 'crit'));
+  const corruption = evaluateGenericStat('corruption', getStatBoost(tower, 'corruption'), difficulty).effectiveValue;
+  const hashEfficiency = evaluateGenericStat('hash_efficiency', getStatBoost(tower, 'hash_efficiency'), difficulty).effectiveValue;
   critMultiplier += getSkillEffect(tower, 'pierce_shatter_crit', difficulty);
 
-  let bountyMultiplier = evaluateGenericStat('bounty', getStatBoost(tower, 'bounty'), difficulty).effectiveValue;
+  let bountyMultiplier = 1;
   bountyMultiplier += getSkillEffect(tower, 'aura_drain_bounty', difficulty);
   bountyMultiplier += getSkillEffect(tower, 'dot_ember_bounty', difficulty);
   bountyMultiplier += getSkillEffect(tower, 'shred_breach_bounty', difficulty);
@@ -103,6 +107,8 @@ export function computeTowerStats(
     critChance,
     critMultiplier,
     bountyMultiplier,
+    corruption,
+    hashEfficiency,
   };
 }
 

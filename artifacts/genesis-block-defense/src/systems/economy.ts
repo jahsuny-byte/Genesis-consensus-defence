@@ -31,6 +31,9 @@ export interface EconomyState {
   miningHardware: MiningHardwareId;
   /** Fraction of produced hash sold as compute for fiat (0..0.8) */
   idleHashSellRatio: number;
+  /** Hash upkeep charged for towers at the end of the last wave. */
+  lastUpkeepDue: number;
+  lastUpkeepPaid: number;
 
   coinPrice: number;
   equilibriumPrice: number;
@@ -61,6 +64,8 @@ export function createInitialEconomyState(): EconomyState {
     energyUseCapPerWave: SPAWN_AND_ECON_CONFIG.initialEnergyUseCapPerWave,
     miningHardware: 'cpu',
     idleHashSellRatio: 0,
+    lastUpkeepDue: 0,
+    lastUpkeepPaid: 0,
     coinPrice: ECONOMY_CONFIG.startingCoinPrice,
     equilibriumPrice: ECONOMY_CONFIG.startingCoinPrice,
     convictionBonus: 0,
