@@ -1,3 +1,5 @@
+import { BOT_CONFIG } from '@/data/tuning';
+import { BASE_TOWER_CONFIG } from '@/data/towers';
 import { hexDistance, hexKey, type HexCoord } from '@/core/hex';
 import { getTileCellsOf } from './tileGen';
 import type { SeededRng } from '@/core/rng';
@@ -28,7 +30,7 @@ export function createBotPersonality(rng: SeededRng): BotPersonality {
   return {
     favorite: rng.pick(IMPLEMENTED_ATTACK_MODIFIER_IDS),
     favoriteChance: 0.55 + rng.next() * 0.35,
-    towersPerRound: rng.int(2, 4),
+    towersPerRound: rng.int(BOT_CONFIG.towersPerRoundMin, Math.max(BOT_CONFIG.towersPerRoundMin, BOT_CONFIG.towersPerRoundMax)),
     sellRatio: 0.25 + rng.next() * 0.4,
     fiatReserve: 30 + rng.int(0, 60),
   };
@@ -103,6 +105,7 @@ function buildTowers(engine: GameEngine, p: BotPersonality, rng: SeededRng): voi
     // Score buildable cells by path coverage, favoring cells near the mempool
     // (towers that kill early sign first).
     let best: { cell: HexCoord; score: number } | null = null;
+    const coverRadius = Math.max(1, Math.floor(BASE_TOWER_CONFIG.baseRangeHex));
     const seen = new Set<string>();
     for (const t of tiles) {
       for (const cell of getTileCellsOf(t)) {
@@ -111,7 +114,7 @@ function buildTowers(engine: GameEngine, p: BotPersonality, rng: SeededRng): voi
         seen.add(k);
         if (!engine.canPlaceTowerAt(cell)) continue;
         let cover = 0;
-        for (const pc of pathCells) if (hexDistance(pc, cell) <= 2) cover += 1;
+        for (const pc of pathCells) if (hexDistance(pc, cell) <= coverRadius) cover += 1;
         if (cover === 0) continue;
         const nearCenter = 1 / (1 + hexDistance(cell, { q: 0, r: 0 }) / 10);
         const score = cover + nearCenter * 4 + rng.next();

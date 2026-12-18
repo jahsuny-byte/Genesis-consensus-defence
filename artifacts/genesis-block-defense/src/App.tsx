@@ -8,6 +8,7 @@ import { BannerHubPanel } from '@/scenes/BannerHubPanel';
 import { BaseOverlay } from '@/scenes/BaseOverlay';
 import { GameOverModal } from '@/scenes/GameOverModal';
 import { DebugSaveModal } from '@/scenes/DebugSaveModal';
+import { TuningPage } from '@/scenes/TuningPage';
 
 type Tone = 'info' | 'success' | 'warn' | 'danger';
 interface Toast { id: number; message: string; tone: Tone }
@@ -23,6 +24,7 @@ function App() {
   const [towerOpen, setTowerOpen] = useState(false);
   const [bannersOpen, setBannersOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
+  const [tuningOpen, setTuningOpen] = useState(false);
   const toastSeq = useRef(0);
 
   useEffect(() => {
@@ -83,7 +85,7 @@ function App() {
         {bannersOpen && <BannerHubPanel engine={engine} state={state} onClose={() => setBannersOpen(false)} />}
         <div className="absolute left-2 bottom-2 flex flex-col items-start gap-1.5">
           <TowerBuildBar engine={engine} state={state} />
-          <DebugBar engine={engine} state={state} onOpenSave={() => setSaveOpen(true)} />
+          <DebugBar engine={engine} state={state} onOpenSave={() => setSaveOpen(true)} onOpenTuning={() => setTuningOpen(true)} />
         </div>
         <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 w-[min(420px,90vw)] max-sm:bottom-14">
           {toasts.map((t) => (
@@ -95,6 +97,7 @@ function App() {
         <BannerModal engine={engine} state={state} />
         <GameOverModal engine={engine} state={state} />
         {saveOpen && <DebugSaveModal engine={engine} onClose={() => setSaveOpen(false)} />}
+        {tuningOpen && <TuningPage engine={engine} onClose={() => setTuningOpen(false)} />}
       </div>
     </div>
   );

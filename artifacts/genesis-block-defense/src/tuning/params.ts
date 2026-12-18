@@ -1,0 +1,205 @@
+import { DIFFICULTY_PRESETS } from '@/data/bannerRules';
+import { CONSENSUS_CONFIG } from '@/data/consensus';
+import { ECONOMY_CONFIG, MINING_HARDWARE, MINING_HARDWARE_ORDER, POWER_SOURCES, POWER_SOURCE_ORDER } from '@/data/economy';
+import { CENTER_BIAS, DEAD_END } from '@/data/tileBias';
+import { BASE_TOWER_CONFIG } from '@/data/towers';
+import { BOT_CONFIG, TUNING } from '@/data/tuning';
+import { WAVE_CONFIG } from '@/data/waves';
+
+/**
+ * How a link (or the Level / Slope masters) scales a value.
+ * - 'mult': value = base * factor
+ * - 'growth': value = 1 + (base - 1) * factor (for per-wave multipliers like x1.24)
+ */
+export type LinkKind = 'mult' | 'growth';
+
+export interface TuneParam {
+  id: string;
+  label: string;
+  section: string;
+  help?: string;
+  min: number;
+  max: number;
+  step: number;
+  int?: boolean;
+  kind?: LinkKind;
+  /** Applies when the next match starts rather than live. */
+  nextMatch?: boolean;
+  /** Level master exponent: +1 harder when raised, -1 harder when lowered. */
+  level?: number;
+  /** Slope master exponent. */
+  slope?: number;
+  /** Collapsed by default (long tables). */
+  advanced?: boolean;
+  get: () => number;
+  set: (v: number) => void;
+}
+
+function field<T extends object>(obj: T, key: keyof T & string) {
+  const o = obj as unknown as Record<string, number>;
+  return {
+    get: () => o[key],
+    set: (v: number) => {
+      o[key] = v;
+    },
+  };
+}
+
+const DEFAULT_THRESHOLDS = [...DIFFICULTY_PRESETS.standard.levelUpThresholds];
+const DEFAULT_REPEAT = DIFFICULTY_PRESETS.standard.levelUpRepeatInterval;
+
+export const SECTIONS = [
+  'Wave length & pacing',
+  'Creep toughness',
+  'Tower power',
+  'Progression (EXP & banners)',
+  'Coin & rewards',
+  'Consensus race',
+  'Bots',
+  'Economy',
+  'Map generation',
+  'Buildings (advanced)',
+] as const;
+
+const S = SECTIONS;
+
+export const PARAMS: TuneParam[] = [
+  // Wave length & pacing
+  { id: 'tower.range', label: 'Tower range (hexes)', section: S[0], min: 0.5, max: 5, step: 0.05, level: -1, help: 'Base range before banners. 1 = adjacent cells only.', ...field(BASE_TOWER_CONFIG, 'baseRangeHex') },
+  { id: 'creep.speed', label: 'Creep move speed (cells/s)', section: S[0], min: 0.2, max: 6, step: 0.05, level: 1, ...field(WAVE_CONFIG, 'baseMoveSpeedCellsPerSec') },
+  { id: 'creep.count', label: 'Creeps per wave (x)', section: S[0], min: 0.1, max: 6, step: 0.05, level: 1, help: 'Multiplies every creep type count.', ...field(TUNING, 'creepCount') },
+  { id: 'creep.countGrowth', label: 'Creep count growth per wave', section: S[0], min: 0, max: 0.5, step: 0.005, slope: 1, help: '+8% = 0.08', ...field(WAVE_CONFIG, 'countGrowthPerWave') },
+  { id: 'creep.interval', label: 'Spawn interval (s)', section: S[0], min: 0.05, max: 2, step: 0.01, level: -1, ...field(WAVE_CONFIG, 'spawnIntervalSec') },
+  { id: 'path.min', label: 'Path cells per tile, wave 1', section: S[0], min: 2, max: 8, step: 1, int: true, ...field(WAVE_CONFIG, 'minPathLength') },
+  { id: 'path.max', label: 'Path cells per tile, wave 15+', section: S[0], min: 2, max: 8, step: 1, int: true, ...field(WAVE_CONFIG, 'maxPathLength') },
+  { id: 'path.twoEntrances', label: 'Two entrances from wave', section: S[0], min: 1, max: 40, step: 1, int: true, ...field(WAVE_CONFIG, 'twoEntrancesFromWave') },
+
+  // Creep toughness
+  { id: 'creep.hp', label: 'Base creep HP', section: S[1], min: 2, max: 400, step: 1, level: 1, ...field(WAVE_CONFIG, 'baseEnemyHp') },
+  { id: 'creep.hpGrowth', label: 'HP growth per wave (x)', section: S[1], min: 1, max: 1.8, step: 0.005, kind: 'growth', slope: 1, ...field(WAVE_CONFIG, 'hpGrowthPerWave') },
+  { id: 'creep.armor', label: 'Creep armor (x)', section: S[1], min: 0, max: 4, step: 0.05, level: 1, ...field(TUNING, 'creepArmor') },
+  { id: 'creep.evasion', label: 'Creep evasion (x)', section: S[1], min: 0, max: 3, step: 0.05, level: 1, ...field(TUNING, 'creepEvasion') },
+
+  // Tower power
+  { id: 'tower.damage', label: 'Base damage', section: S[2], min: 1, max: 200, step: 0.5, level: -1, ...field(BASE_TOWER_CONFIG, 'baseDamage') },
+  { id: 'tower.attackSpeed', label: 'Attack speed (shots/s)', section: S[2], min: 0.1, max: 6, step: 0.05, level: -1, ...field(BASE_TOWER_CONFIG, 'baseAttackSpeed') },
+  { id: 'tower.critChance', label: 'Crit chance', section: S[2], min: 0, max: 1, step: 0.01, ...field(BASE_TOWER_CONFIG, 'baseCritChance') },
+  { id: 'tower.critMult', label: 'Crit multiplier', section: S[2], min: 1, max: 5, step: 0.05, ...field(BASE_TOWER_CONFIG, 'baseCritMultiplier') },
+  { id: 'tower.cost', label: 'Tower cost (x)', section: S[2], min: 0.1, max: 5, step: 0.05, level: 1, help: 'Multiplies every tower type base cost.', ...field(TUNING, 'towerCost') },
+  { id: 'tower.inflation', label: 'Cost inflation per tower bought', section: S[2], min: 0, max: 1, step: 0.01, slope: 1, ...field(BASE_TOWER_CONFIG, 'costInflationRate') },
+
+  // Progression
+  { id: 'exp.mult', label: 'EXP per kill (x)', section: S[3], min: 0, max: 5, step: 0.05, level: -1, ...field(TUNING, 'exp') },
+  { id: 'exp.toLevel2', label: 'EXP needed for level 2', section: S[3], min: 5, max: 500, step: 1, level: 1, ...field(BASE_TOWER_CONFIG, 'baseExpToLevel') },
+  { id: 'exp.growth', label: 'EXP growth per level (x)', section: S[3], min: 1, max: 3, step: 0.01, kind: 'growth', slope: 1, ...field(BASE_TOWER_CONFIG, 'expGrowthPerLevel') },
+  {
+    id: 'banner.levelScale', label: 'Banner level spacing (x)', section: S[3], min: 0.3, max: 3, step: 0.05, nextMatch: true,
+    help: 'Scales the banner levels [3, 6, 10, 15, then every 5].',
+    get: () => TUNING.bannerLevelScale,
+    set: (v) => {
+      TUNING.bannerLevelScale = v;
+      const t = DEFAULT_THRESHOLDS.map((x) => Math.max(2, Math.round(x * v)));
+      for (let i = 1; i < t.length; i++) if (t[i] <= t[i - 1]) t[i] = t[i - 1] + 1;
+      DIFFICULTY_PRESETS.standard.levelUpThresholds = t;
+      DIFFICULTY_PRESETS.standard.levelUpRepeatInterval = Math.max(1, Math.round(DEFAULT_REPEAT * v));
+    },
+  },
+  { id: 'banner.eventMin', label: 'Banner event every (min waves)', section: S[3], min: 1, max: 20, step: 1, int: true, nextMatch: true, ...field(DIFFICULTY_PRESETS.standard, 'bannerEventMinWaves') },
+  { id: 'banner.eventMax', label: 'Banner event every (max waves)', section: S[3], min: 1, max: 20, step: 1, int: true, nextMatch: true, ...field(DIFFICULTY_PRESETS.standard, 'bannerEventMaxWaves') },
+
+  // Coin & rewards
+  { id: 'coin.bounty', label: 'Coin bounty per kill (x)', section: S[4], min: 0, max: 5, step: 0.05, level: -1, ...field(TUNING, 'bounty') },
+  { id: 'coin.blockReward', label: 'Block reward (coin)', section: S[4], min: 0, max: 10, step: 0.01, level: -1, ...field(ECONOMY_CONFIG, 'baseBlockRewardCoin') },
+  { id: 'coin.signature', label: 'Signature reward (x block)', section: S[4], min: 0, max: 5, step: 0.05, level: -1, ...field(CONSENSUS_CONFIG, 'signatureRewardMult') },
+  { id: 'coin.confirmBase', label: 'First confirmation (x block)', section: S[4], min: 0, max: 3, step: 0.01, ...field(CONSENSUS_CONFIG, 'confirmationBaseMult') },
+  { id: 'coin.confirmDecay', label: 'Confirmation decay per order', section: S[4], min: 0, max: 1, step: 0.01, help: 'Each later confirmer gets this fraction of the previous.', ...field(CONSENSUS_CONFIG, 'confirmationDecay') },
+  { id: 'coin.halvingEvery', label: 'Halving every (waves)', section: S[4], min: 1, max: 60, step: 1, int: true, ...field(ECONOMY_CONFIG, 'halvingEveryWaves') },
+  { id: 'coin.halvingFactor', label: 'Halving factor', section: S[4], min: 0.1, max: 1, step: 0.01, ...field(ECONOMY_CONFIG, 'halvingFactor') },
+
+  // Consensus race
+  { id: 'race.majority', label: 'Majority share to win', section: S[5], min: 0.2, max: 0.9, step: 0.01, ...field(CONSENSUS_CONFIG, 'majorityShare') },
+  { id: 'race.window', label: 'Rolling share window (waves)', section: S[5], min: 1, max: 20, step: 1, int: true, ...field(CONSENSUS_CONFIG, 'shareWindowWaves') },
+  { id: 'race.bandLow', label: 'Signer bonus starts at share', section: S[5], min: 0, max: 0.5, step: 0.01, ...field(CONSENSUS_CONFIG, 'bonusBandLow') },
+  { id: 'race.bandHigh', label: 'Signer bonus band top', section: S[5], min: 0.05, max: 0.6, step: 0.01, ...field(CONSENSUS_CONFIG, 'bonusBandHigh') },
+  { id: 'race.bonusHigh', label: 'Bonus at band top (x)', section: S[5], min: 1, max: 4, step: 0.05, kind: 'growth', ...field(CONSENSUS_CONFIG, 'bonusAtBandHigh') },
+  { id: 'race.bonusMajority', label: 'Bonus at majority (x)', section: S[5], min: 1, max: 6, step: 0.05, kind: 'growth', ...field(CONSENSUS_CONFIG, 'bonusAtMajority') },
+
+  // Bots
+  { id: 'bot.towersMin', label: 'Bot towers per round (min)', section: S[6], min: 0, max: 12, step: 1, int: true, nextMatch: true, level: 1, ...field(BOT_CONFIG, 'towersPerRoundMin') },
+  { id: 'bot.towersMax', label: 'Bot towers per round (max)', section: S[6], min: 0, max: 12, step: 1, int: true, nextMatch: true, level: 1, ...field(BOT_CONFIG, 'towersPerRoundMax') },
+
+  // Economy
+  { id: 'econ.startHash', label: 'Starting hash', section: S[7], min: 0, max: 1000, step: 1, int: true, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingHash') },
+  { id: 'econ.startEnergy', label: 'Starting energy', section: S[7], min: 0, max: 500, step: 1, int: true, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingEnergy') },
+  { id: 'econ.startCoin', label: 'Starting coin', section: S[7], min: 0, max: 100, step: 0.1, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingCoin') },
+  { id: 'econ.startFiat', label: 'Starting fiat', section: S[7], min: 0, max: 2000, step: 1, int: true, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingFiat') },
+  { id: 'econ.blocksPerWave', label: 'Blocks per wave', section: S[7], min: 1, max: 50, step: 1, int: true, ...field(ECONOMY_CONFIG, 'baseBlocksPerWave') },
+  { id: 'econ.blocksGrowth', label: 'Blocks added per wave', section: S[7], min: 0, max: 10, step: 0.1, ...field(ECONOMY_CONFIG, 'blocksGrowthPerWave') },
+  { id: 'econ.difficulty', label: 'Mining difficulty', section: S[7], min: 1, max: 2000, step: 1, level: 1, ...field(ECONOMY_CONFIG, 'baseDifficulty') },
+  { id: 'econ.difficultyStep', label: 'Difficulty step every (waves)', section: S[7], min: 1, max: 30, step: 1, int: true, ...field(ECONOMY_CONFIG, 'difficultyStepWaves') },
+  { id: 'econ.difficultyMult', label: 'Difficulty x per step', section: S[7], min: 1, max: 4, step: 0.01, kind: 'growth', slope: 1, help: 'Real Bitcoin caps a retarget at 4x.', ...field(ECONOMY_CONFIG, 'difficultyMultiplierPerStep') },
+  { id: 'econ.startPrice', label: 'Starting coin price', section: S[7], min: 1, max: 1000, step: 1, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingCoinPrice') },
+  { id: 'econ.priceRecovery', label: 'Price recovery per wave', section: S[7], min: 0, max: 1, step: 0.01, ...field(ECONOMY_CONFIG, 'priceRecoveryRate') },
+  { id: 'econ.conviction', label: 'Holding price gain per wave', section: S[7], min: 0, max: 0.5, step: 0.005, ...field(ECONOMY_CONFIG, 'convictionGainPerWave') },
+  { id: 'econ.computeRate', label: 'Idle hash to fiat rate', section: S[7], min: 0, max: 5, step: 0.01, ...field(ECONOMY_CONFIG, 'idleHashFiatRate') },
+  { id: 'econ.sellImpact', label: 'Sell price impact per coin', section: S[7], min: 0, max: 0.5, step: 0.005, ...field(ECONOMY_CONFIG, 'sellPriceImpactPerCoin') },
+
+  // Map generation
+  { id: 'map.centerBias', label: 'Center bias weight', section: S[8], min: 0, max: 10, step: 0.1, ...field(CENTER_BIAS, 'weight') },
+  { id: 'map.breakawayMin', label: 'Breakaway chance, wave 1', section: S[8], min: 0, max: 1, step: 0.01, ...field(CENTER_BIAS, 'breakawayMin') },
+  { id: 'map.breakawayMax', label: 'Breakaway chance, late', section: S[8], min: 0, max: 1, step: 0.01, ...field(CENTER_BIAS, 'breakawayMax') },
+  { id: 'map.deadEndMin', label: 'Dead-end chance, wave 1', section: S[8], min: 0, max: 1, step: 0.01, ...field(DEAD_END, 'chanceMin') },
+  { id: 'map.deadEndMax', label: 'Dead-end chance, late', section: S[8], min: 0, max: 1, step: 0.01, slope: 1, ...field(DEAD_END, 'chanceMax') },
+];
+
+// Buildings: generated from the tables.
+for (const id of POWER_SOURCE_ORDER) {
+  const src = POWER_SOURCES[id];
+  PARAMS.push(
+    { id: `power.${id}.production`, label: `${src.name}: energy per wave`, section: S[9], min: 0, max: 1000, step: 1, int: true, advanced: true, ...field(src, 'production') },
+    { id: `power.${id}.upkeep`, label: `${src.name}: upkeep (fiat)`, section: S[9], min: 0, max: 500, step: 1, advanced: true, ...field(src, 'fiatCostPerWave') },
+    { id: `power.${id}.cost`, label: `${src.name}: upgrade cost`, section: S[9], min: 0, max: 5000, step: 5, advanced: true, ...field(src, 'upgradeCostFiat') },
+  );
+}
+for (const id of MINING_HARDWARE_ORDER) {
+  const hw = MINING_HARDWARE[id];
+  PARAMS.push(
+    { id: `rig.${id}.hashPerEnergy`, label: `${hw.name}: hash per energy`, section: S[9], min: 0, max: 20, step: 0.05, advanced: true, ...field(hw, 'hashPerEnergy') },
+    { id: `rig.${id}.bonus`, label: `${hw.name}: flat hash`, section: S[9], min: 0, max: 2000, step: 1, advanced: true, ...field(hw, 'baseHashBonus') },
+    { id: `rig.${id}.cost`, label: `${hw.name}: upgrade cost`, section: S[9], min: 0, max: 5000, step: 5, advanced: true, ...field(hw, 'upgradeCostFiat') },
+  );
+}
+
+export const PARAM_BY_ID = new Map(PARAMS.map((p) => [p.id, p]));
+
+export interface TuneLink {
+  id: string;
+  label: string;
+  help: string;
+  members: Record<string, number>;
+  master?: boolean;
+}
+
+function fromFlag(flag: 'level' | 'slope'): Record<string, number> {
+  const m: Record<string, number> = {};
+  for (const p of PARAMS) if (p[flag]) m[p.id] = p[flag]!;
+  return m;
+}
+
+export const LINKS: TuneLink[] = [
+  { id: 'level', label: 'Pressure: Level', master: true, help: 'How hard wave 1 is. Moves every base difficulty value.', members: fromFlag('level') },
+  { id: 'slope', label: 'Pressure: Slope', master: true, help: 'How fast it gets harder. Moves every per-wave growth rate.', members: fromFlag('slope') },
+  { id: 'creepPressure', label: 'Creep pressure', help: 'More creeps, faster, in a denser stream.', members: { 'creep.count': 1, 'creep.speed': 1, 'creep.interval': -1 } },
+  { id: 'waveLength', label: 'Wave density', help: 'More creeps with a shorter interval; spawn time stays the same.', members: { 'creep.count': 1, 'creep.interval': -1 } },
+  { id: 'killWindow', label: 'Map scale (kill window)', help: 'Range and speed together, so time in range stays the same.', members: { 'tower.range': 1, 'creep.speed': 1 } },
+  { id: 'durability', label: 'Creep durability', help: 'HP, armor and evasion together.', members: { 'creep.hp': 1, 'creep.armor': 1, 'creep.evasion': 1 } },
+  { id: 'towerPower', label: 'Tower power (DPS)', help: 'Damage and attack speed together.', members: { 'tower.damage': 1, 'tower.attackSpeed': 1 } },
+  { id: 'affordability', label: 'Affordability', help: 'Income up and tower cost down: how many towers a board can afford.', members: { 'coin.bounty': 1, 'coin.blockReward': 1, 'econ.startHash': 1, 'tower.cost': -1 } },
+  { id: 'escalation', label: 'Escalation', help: 'All per-wave growth rates together.', members: { 'creep.hpGrowth': 1, 'creep.countGrowth': 1, 'econ.difficultyMult': 1, 'map.deadEndMax': 1 } },
+  { id: 'snowball', label: 'Snowball', help: 'How much the leader gains from leading.', members: { 'race.bonusHigh': 1, 'race.bonusMajority': 1, 'coin.confirmBase': 1 } },
+  { id: 'botStrength', label: 'Bot strength', help: 'Bot towers per round.', members: { 'bot.towersMin': 1, 'bot.towersMax': 1 } },
+  { id: 'progression', label: 'Progression speed', help: 'EXP up, level cost down: how fast towers level.', members: { 'exp.mult': 1, 'exp.toLevel2': -1, 'exp.growth': -1 } },
+  { id: 'richness', label: 'Reward richness', help: 'All coin income together.', members: { 'coin.bounty': 1, 'coin.blockReward': 1, 'coin.signature': 1 } },
+  { id: 'inflation', label: 'Coin scarcity', help: 'Faster halvings and harder mining.', members: { 'coin.halvingFactor': -1, 'econ.difficultyMult': 1 } },
+  { id: 'bannerPace', label: 'Banner pace', help: 'Banners come sooner and more often.', members: { 'banner.levelScale': -1, 'banner.eventMin': -1, 'banner.eventMax': -1 } },
+];

@@ -1,3 +1,4 @@
+import { TUNING } from '@/data/tuning';
 import { HEX_SIZE, type Point2D } from '@/core/hex';
 import type { SeededRng } from '@/core/rng';
 import { ENEMY_DEFINITIONS, type EnemyTypeId } from '@/data/enemies';
@@ -32,6 +33,24 @@ export function computePathTotalLength(path: Point2D[]): number {
   return total;
 }
 
+/** Every creep type in a wave, one entry per creep, before shuffling. */
+export function getWaveCreepTypes(wave: number): EnemyTypeId[] {
+  const composition = getWaveComposition(wave);
+  const countScale = 1 + Math.max(0, wave - 1) * WAVE_CONFIG.countGrowthPerWave;
+  const flatTypes: EnemyTypeId[] = [];
+  for (const group of composition) {
+    const def = ENEMY_DEFINITIONS[group.type];
+    let count = Math.max(
+      1,
+      Math.round(def.baseCount * (group.countMultiplier ?? 1) * countScale * TUNING.creepCount),
+    );
+    if (def.maxCount !== undefined) count = Math.min(def.maxCount, count);
+    if (def.flags.boss) count = 1;
+    for (let i = 0; i < count; i++) flatTypes.push(group.type);
+  }
+  return flatTypes;
+}
+
 /**
  * Builds the timed spawn queue for a newly revealed tile's wave, distributing across all entrances.
  */
@@ -40,28 +59,9 @@ export function buildWaveSpawnQueue(
   tile: TileData,
   rng: SeededRng,
 ): PendingSpawn[] {
-  const composition = getWaveComposition(wave);
   const entranceCount = Math.max(1, tile.entrances.length);
-  const countScale = 1 + Math.max(0, wave - 1) * WAVE_CONFIG.countGrowthPerWave;
   const tileHpMult = tile.modifier?.enemyHpMultiplier ?? 1.0;
-
-  const flatTypes: EnemyTypeId[] = [];
-  for (const group of composition) {
-    const def = ENEMY_DEFINITIONS[group.type];
-    let count = Math.max(
-      1,
-      Math.round(def.baseCount * (group.countMultiplier ?? 1) * countScale),
-    );
-    if (def.maxCount !== undefined) {
-      count = Math.min(def.maxCount, count);
-    }
-    if (def.flags.boss) {
-      count = 1;
-    }
-    for (let i = 0; i < count; i++) {
-      flatTypes.push(group.type);
-    }
-  }
+  const flatTypes = getWaveCreepTypes(wave);
 
   // Interleave enemy types gently while keeping bosses near the back
   const bosses = flatTypes.filter((t) => ENEMY_DEFINITIONS[t].flags.boss);
@@ -99,10 +99,10 @@ export function createEnemyInstance(
     hp: baseHp,
     maxHp: baseHp,
     baseSpeed: speedPxPerSec,
-    armor: def.armor,
-    evasion: def.evasion,
-    bounty: isClone ? def.bounty * SPAWN_AND_ECON_CONFIG.cloneBountyRatio : def.bounty,
-    expReward: isClone ? Math.max(1, Math.round(def.expReward * SPAWN_AND_ECON_CONFIG.cloneExpRatio)) : def.expReward,
+    armor: def.armor * TUNING.creepArmor,
+    evasion: Math.min(0.95, def.evasion * TUNING.creepEvasion),
+    bounty: (isClone ? def.bounty * SPAWN_AND_ECON_CONFIG.cloneBountyRatio : def.bounty) * TUNING.bounty,
+    expReward: (isClone ? Math.max(1, Math.round(def.expReward * SPAWN_AND_ECON_CONFIG.cloneExpRatio)) : def.expReward) * TUNING.exp,
     leakDamage: isClone ? Math.max(1, Math.floor(def.leakDamage * SPAWN_AND_ECON_CONFIG.cloneLeakDamageRatio)) : def.leakDamage,
     path,
     waypointIdx: 1,

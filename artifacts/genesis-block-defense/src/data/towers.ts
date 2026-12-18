@@ -1,3 +1,4 @@
+import { TUNING } from './tuning';
 import { ATTACK_MODIFIERS, type AttackModifierId } from './modifiers';
 
 export type TargetingPriority =
@@ -41,7 +42,7 @@ export const BASE_TOWER_CONFIG: BaseTowerConfig = {
   name: 'Hash Turret',
   baseDamage: 18,
   baseAttackSpeed: 1.15,
-  baseRangeHex: 3.2,
+  baseRangeHex: 1,
   baseAccuracy: 0.05,
   baseCritChance: 0.05,
   baseCritMultiplier: 1.5,
@@ -62,7 +63,7 @@ export function getExpForNextLevel(level: number): number {
 
 export function getNextTowerCost(towersPurchased: number): number {
   return Math.round(
-    BASE_TOWER_CONFIG.baseHashCost *
+    BASE_TOWER_CONFIG.baseHashCost * TUNING.towerCost *
       Math.pow(1 + BASE_TOWER_CONFIG.costInflationRate, towersPurchased),
   );
 }
@@ -73,6 +74,6 @@ export function getTowerTypeCost(
 ): number {
   const baseCost = ATTACK_MODIFIERS[towerType]?.baseCostHash ?? BASE_TOWER_CONFIG.baseHashCost;
   return Math.round(
-    baseCost * Math.pow(1 + BASE_TOWER_CONFIG.costInflationRate, purchasedOfType),
+    baseCost * TUNING.towerCost * Math.pow(1 + BASE_TOWER_CONFIG.costInflationRate, purchasedOfType),
   );
 }

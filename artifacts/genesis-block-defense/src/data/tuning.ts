@@ -1,0 +1,26 @@
+/**
+ * Global tuning multipliers that have no single config value of their own.
+ * Edited live by the Tuning page; 1.0 = unchanged.
+ */
+export const TUNING = {
+  /** Multiplies every creep type's count per wave. */
+  creepCount: 1,
+  /** Multiplies every creep type's armor. */
+  creepArmor: 1,
+  /** Multiplies every creep type's evasion (still capped in combat). */
+  creepEvasion: 1,
+  /** Multiplies coin bounty per kill. */
+  bounty: 1,
+  /** Multiplies EXP per kill. */
+  exp: 1,
+  /** Multiplies every tower type's base hash cost. */
+  towerCost: 1,
+  /** Multiplies how many waves apart banner level-ups are (applied to the thresholds). */
+  bannerLevelScale: 1,
+};
+
+/** Bot tuning. Personalities are rolled when a match starts. */
+export const BOT_CONFIG = {
+  towersPerRoundMin: 2,
+  towersPerRoundMax: 4,
+};

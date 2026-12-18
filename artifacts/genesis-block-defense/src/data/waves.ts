@@ -15,6 +15,8 @@ export interface WaveConfig {
   minPathLength: number;
   maxPathLength: number;
   pathLengthRewardBonusPerCell: number;
+  /** First wave whose tiles get 2 entrances. */
+  twoEntrancesFromWave: number;
 }
 
 export const WAVE_CONFIG: WaveConfig = {
@@ -26,6 +28,7 @@ export const WAVE_CONFIG: WaveConfig = {
   minPathLength: 3,
   maxPathLength: 6,
   pathLengthRewardBonusPerCell: 0.08,
+  twoEntrancesFromWave: 3,
 };
 
 export function getWaveBaselineHp(wave: number): number {
@@ -45,7 +48,7 @@ export function getWaveTargetPathLength(wave: number): number {
 }
 
 export function getWaveEntranceCount(wave: number): number {
-  if (wave <= 2) return 1;
+  if (wave < WAVE_CONFIG.twoEntrancesFromWave) return 1;
   return 2; // a triangle has at most 2 outward sides
 }
 

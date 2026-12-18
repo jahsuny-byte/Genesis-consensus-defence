@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Battery, Bug, Coins, Cpu, Crosshair, DollarSign, Gift, Hexagon, Home, Pause, Play, RefreshCw, RotateCcw, Save, Shield, Sliders, Wallet, Zap, ZoomIn, ZoomOut } from 'lucide-react';
+import { Battery, Bug, Coins, Cpu, Crosshair, DollarSign, Gift, Hexagon, Home, Pause, Play, RefreshCw, RotateCcw, Save, Shield, Sliders, Wallet, Zap, ZoomIn, ZoomOut, SlidersHorizontal } from 'lucide-react';
 import { getRollingShare } from '@/systems/consensus';
 import type { GameEngine, GameState } from '@/core/state';
 import { ATTACK_MODIFIERS, IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
@@ -170,7 +170,7 @@ export function TowerBuildBar({ engine, state }: { engine: GameEngine; state: Ga
   );
 }
 
-export function DebugBar({ engine, state, onOpenSave }: { engine: GameEngine; state: GameState; onOpenSave: () => void }) {
+export function DebugBar({ engine, state, onOpenSave, onOpenTuning }: { engine: GameEngine; state: GameState; onOpenSave: () => void; onOpenTuning?: () => void }) {
   const [tileConfigOpen, setTileConfigOpen] = useState(false);
   const ov = state.debugTileOverrides;
   const hasOverride = ov.entranceCount !== null || ov.pathLength !== null;
@@ -238,6 +238,7 @@ export function DebugBar({ engine, state, onOpenSave }: { engine: GameEngine; st
         <button className="btn btn-sm" onClick={() => engine.debugOpenBanner()} data-testid="button-debug-banner"><Gift size={12} />Banner</button>
         <button className="btn btn-sm" onClick={() => engine.debugGrantResources()} data-testid="button-debug-resources"><Wallet size={12} />+Resources</button>
         <button className="btn btn-sm" onClick={onOpenSave} data-testid="button-debug-save"><Save size={12} />Save / Load</button>
+        {onOpenTuning && <button className="btn btn-sm" onClick={onOpenTuning} data-testid="button-debug-tuning"><SlidersHorizontal size={12} />Tuning</button>}
       </div>
     </div>
   );
