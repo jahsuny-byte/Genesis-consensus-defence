@@ -129,7 +129,6 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
               <Stat k="ACC" v={`${fmt(stats.accuracy * 100, 0)}%`} />
               <Stat k="CRIT" v={`${fmt(stats.critChance * 100, 0)}% x${fmt(stats.critMultiplier, 2)}`} />
               <Stat k="BOUNTY" v={`x${fmt(stats.bountyMultiplier, 2)}`} color="var(--emerald)" />
-              <Stat k="EFF" v={`${fmt((1 - stats.energyCostMultiplier) * 100, 0)}%`} />
               <Stat k="KILLS" v={tower.kills} color="var(--cyan)" />
             </div>
 
@@ -367,8 +366,6 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                 <button key={p.id} className={`btn btn-sm !justify-start ${group.targetingPriority === p.id ? 'btn-on' : ''}`} onClick={() => engine.updateGroupRule(group.id, { targetingPriority: p.id as TargetingPriority })} data-testid={`button-priority-${p.id}`}>{p.label}</button>
               ))}
             </div>
-            <div className="flex justify-between mt-2"><span className="label !text-[9px]">Energy Budget</span><span className="mono text-[12px] text-[var(--cyan)]">{group.energyBudget}</span></div>
-            <input type="range" className="range" min={0} max={50} value={group.energyBudget} onChange={(e) => engine.updateGroupRule(group.id, { energyBudget: Number(e.target.value) })} data-testid="input-energy-budget" />
           </div>
         )}
       </Section>

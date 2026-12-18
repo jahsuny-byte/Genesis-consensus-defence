@@ -32,8 +32,6 @@ export interface BaseTowerConfig {
   baseHashCost: number;
   /** Every tower bought multiplies the next tower's cost by (1 + inflationRate). */
   costInflationRate: number;
-  defaultEnergyBudget: number;
-  skillEnergyCost: number;
   baseExpToLevel: number;
   expGrowthPerLevel: number;
 }
@@ -48,8 +46,6 @@ export const BASE_TOWER_CONFIG: BaseTowerConfig = {
   baseCritMultiplier: 1.5,
   baseHashCost: 35,
   costInflationRate: 0.22,
-  defaultEnergyBudget: 10,
-  skillEnergyCost: 2,
   baseExpToLevel: 50,
   expGrowthPerLevel: 1.45,
 };

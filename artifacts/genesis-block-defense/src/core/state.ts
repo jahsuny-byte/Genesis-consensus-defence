@@ -1514,12 +1514,11 @@ export class GameEngine {
 
   public updateGroupRule(
     groupId: string,
-    patch: Partial<Pick<TowerGroupRule, 'targetingPriority' | 'energyBudget' | 'name'>>,
+    patch: Partial<Pick<TowerGroupRule, 'targetingPriority' | 'name'>>,
   ): void {
     const group = this.state.towerGroups.find((g) => g.id === groupId);
     if (!group) return;
     if (patch.targetingPriority !== undefined) group.targetingPriority = patch.targetingPriority;
-    if (patch.energyBudget !== undefined) group.energyBudget = Math.max(0, patch.energyBudget);
     if (patch.name !== undefined && patch.name.trim()) group.name = patch.name.trim();
     this.notify();
   }
@@ -1530,7 +1529,6 @@ export class GameEngine {
       name: name.trim() || `Squad ${this.state.towerGroups.length + 1}`,
       isSmartGroup: false,
       targetingPriority: 'first',
-      energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
       priorityList: [],
       autoPickFallback: 'ask',
     };

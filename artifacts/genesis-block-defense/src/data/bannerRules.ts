@@ -18,7 +18,6 @@ export type GenericStatId =
   | 'accuracy'
   | 'crit_chance'
   | 'crit_damage'
-  | 'energy_efficiency'
   | 'bounty';
 
 export interface GenericStatDef {
@@ -104,18 +103,6 @@ export const GENERIC_STATS: Record<GenericStatId, GenericStatDef> = {
     accentHex: '#fb923c',
     perBoostUnit: 0.2,
     unit: 'mult',
-  },
-  energy_efficiency: {
-    id: 'energy_efficiency',
-    name: 'Energy Efficiency',
-    shortLabel: 'EFF',
-    description: '-8% skill energy cost per boost unit (capped at 80%).',
-    accentHex: '#2dd4bf',
-    perBoostUnit: 0.08,
-    cap: 0.8,
-    diminishingReturns: true,
-    diminishingRate: 0.18,
-    unit: 'pct',
   },
   bounty: {
     id: 'bounty',

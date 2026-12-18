@@ -78,7 +78,6 @@ export interface TowerEffectiveStats {
   critChance: number;
   critMultiplier: number;
   bountyMultiplier: number;
-  energyCostMultiplier: number;
 }
 
 export interface CombatTower {

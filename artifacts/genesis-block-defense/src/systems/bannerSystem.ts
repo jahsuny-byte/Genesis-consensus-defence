@@ -120,27 +120,6 @@ export function evaluateGenericStat(
       const val = BASE_TOWER_CONFIG.baseCritMultiplier + boostTotal * def.perBoostUnit;
       return { effectiveValue: val, rawUncappedValue: val, cap: null, atCap: false };
     }
-    case 'energy_efficiency': {
-      const rawReduction = boostTotal * def.perBoostUnit;
-      const ceiling = cap ?? 0.8;
-      if (useDR && boostTotal > 0) {
-        const rate = def.diminishingRate ?? 0.18;
-        const val = ceiling * (1 - Math.pow(1 - rate, boostTotal));
-        return {
-          effectiveValue: Math.min(ceiling, val),
-          rawUncappedValue: rawReduction,
-          cap: ceiling,
-          atCap: val >= ceiling - 1e-4,
-        };
-      }
-      const clamped = Math.min(ceiling, rawReduction);
-      return {
-        effectiveValue: clamped,
-        rawUncappedValue: rawReduction,
-        cap: ceiling,
-        atCap: rawReduction >= ceiling - 1e-6,
-      };
-    }
     case 'bounty': {
       const mult = 1 + boostTotal * def.perBoostUnit;
       return { effectiveValue: mult, rawUncappedValue: mult, cap: null, atCap: false };
@@ -216,7 +195,6 @@ function formatStatValue(statId: GenericStatId, val: number): string {
       return `${val.toFixed(2)} hex`;
     case 'accuracy':
     case 'crit_chance':
-    case 'energy_efficiency':
       return `${Math.round(val * 100)}%`;
     case 'crit_damage':
       return `x${val.toFixed(2)}`;
@@ -272,7 +250,7 @@ export function buildOfferCard(
 
     const deltaVal = after.effectiveValue - before.effectiveValue;
     let effectDeltaText: string;
-    if (statId === 'accuracy' || statId === 'crit_chance' || statId === 'energy_efficiency') {
+    if (statId === 'accuracy' || statId === 'crit_chance') {
       effectDeltaText = `+${Math.round(deltaVal * 100)}%`;
     } else if (statId === 'crit_damage' || statId === 'bounty') {
       effectDeltaText = `+${deltaVal.toFixed(2)}x`;

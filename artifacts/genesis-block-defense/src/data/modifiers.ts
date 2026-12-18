@@ -14,7 +14,6 @@ export type StatModifierId =
   | 'range'
   | 'accuracy'
   | 'crit'
-  | 'energy_efficiency'
   | 'bounty';
 
 export interface AttackModifierDef {
@@ -295,18 +294,6 @@ export const STAT_MODIFIERS: Record<StatModifierId, StatModifierDef> = {
     perLevelValue: 0.08,
     secondaryPerLevel: 0.2,
     accentHex: '#fbbf24',
-  },
-  energy_efficiency: {
-    id: 'energy_efficiency',
-    name: 'Coolant Loop',
-    shortLabel: 'EFF',
-    description: 'Reduces special skill energy cost by 10% per level.',
-    ultimateName: 'Superconductor',
-    ultimateDescription: 'Skills consume 50% less energy.',
-    maxLevel: 5,
-    baseCostHash: 18,
-    perLevelValue: 0.1,
-    accentHex: '#2dd4bf',
   },
   bounty: {
     id: 'bounty',

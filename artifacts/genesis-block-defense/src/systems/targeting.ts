@@ -24,7 +24,6 @@ export interface TowerGroupRule {
   /** For smart groups, matches all towers with this primary attack modifier (or 'base' for unmodified). */
   smartModifierKey?: AttackModifierId | 'base';
   targetingPriority: TargetingPriority;
-  energyBudget: number;
   /** Optional priority list copied from a tower to sync across the group */
   priorityList: string[];
   autoPickFallback: AutoPickFallback;
@@ -90,9 +89,6 @@ export function computeTowerStats(
   let critMultiplier = evaluateGenericStat('crit_damage', getStatBoost(tower, 'crit_damage'), difficulty).effectiveValue;
   critMultiplier += getSkillEffect(tower, 'pierce_shatter_crit', difficulty);
 
-  const effReduction = evaluateGenericStat('energy_efficiency', getStatBoost(tower, 'energy_efficiency'), difficulty).effectiveValue;
-  const energyCostMultiplier = Math.max(COMBAT_CONFIG.minEnergyCostMultiplier, 1 - effReduction);
-
   let bountyMultiplier = evaluateGenericStat('bounty', getStatBoost(tower, 'bounty'), difficulty).effectiveValue;
   bountyMultiplier += getSkillEffect(tower, 'aura_drain_bounty', difficulty);
   bountyMultiplier += getSkillEffect(tower, 'dot_ember_bounty', difficulty);
@@ -107,7 +103,6 @@ export function computeTowerStats(
     critChance,
     critMultiplier,
     bountyMultiplier,
-    energyCostMultiplier,
   };
 }
 
@@ -169,7 +164,6 @@ export function createDefaultGroups(): TowerGroupRule[] {
       isSmartGroup: true,
       smartModifierKey: 'base',
       targetingPriority: 'first',
-      energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
       priorityList: [],
       autoPickFallback: 'ask',
     },
@@ -179,7 +173,6 @@ export function createDefaultGroups(): TowerGroupRule[] {
       isSmartGroup: true,
       smartModifierKey: 'chain',
       targetingPriority: 'first',
-      energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
       priorityList: [],
       autoPickFallback: 'ask',
     },
@@ -189,7 +182,6 @@ export function createDefaultGroups(): TowerGroupRule[] {
       isSmartGroup: true,
       smartModifierKey: 'penetration',
       targetingPriority: 'first',
-      energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
       priorityList: [],
       autoPickFallback: 'ask',
     },
@@ -199,7 +191,6 @@ export function createDefaultGroups(): TowerGroupRule[] {
       isSmartGroup: true,
       smartModifierKey: 'splash',
       targetingPriority: 'strongest',
-      energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
       priorityList: [],
       autoPickFallback: 'ask',
     },
@@ -209,7 +200,6 @@ export function createDefaultGroups(): TowerGroupRule[] {
       isSmartGroup: true,
       smartModifierKey: 'aura',
       targetingPriority: 'first',
-      energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
       priorityList: [],
       autoPickFallback: 'ask',
     },
@@ -219,7 +209,6 @@ export function createDefaultGroups(): TowerGroupRule[] {
       isSmartGroup: true,
       smartModifierKey: 'dot',
       targetingPriority: 'strongest',
-      energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
       priorityList: [],
       autoPickFallback: 'ask',
     },
@@ -229,7 +218,6 @@ export function createDefaultGroups(): TowerGroupRule[] {
       isSmartGroup: true,
       smartModifierKey: 'armor_reduction',
       targetingPriority: 'most_armored',
-      energyBudget: BASE_TOWER_CONFIG.defaultEnergyBudget,
       priorityList: [],
       autoPickFallback: 'ask',
     },

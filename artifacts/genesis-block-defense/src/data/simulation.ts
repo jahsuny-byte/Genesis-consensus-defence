@@ -23,7 +23,6 @@ export const COMBAT_CONFIG = {
   /** Minimum effective tower attack speed (shots/sec) */
   minAttackSpeed: 0.1,
   /** Minimum energy cost multiplier after efficiency reductions */
-  minEnergyCostMultiplier: 0.2,
   /** Radius in hexes used by largest_group targeting priority */
   clusterGroupRadiusHex: 1.5,
   /** Half-width in pixels for rail penetration line collision */
