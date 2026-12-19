@@ -393,12 +393,14 @@ export function generateTile(
 }
 
 /**
- * Computes frontier slots matching the entrance sides of `furthestTile`.
- * Falls back to backing up out of a dead end when no side is free.
+ * Frontier: every free in-wedge slot that shares a side with one of the player's tiles,
+ * newest tiles first. A slot is skipped if it would be an enclosed hole (all three sides
+ * closed by the player's tiles or the mempool), because creeps couldn't leak from it.
+ * A side on the wedge edge counts as open for leaking. `_furthestTile` is unused.
  */
 export function generateFrontierCandidates(
   existingTiles: TileData[],
-  furthestTile: TileData,
+  _furthestTile: TileData,
   nextWaveNumber: number,
   rng: SeededRng,
   frontierQualityBonus: number = 0,
@@ -407,69 +409,37 @@ export function generateFrontierCandidates(
   const occupied = new Set(existingTiles.map((t) => triKey(tileTri(t))));
   occupied.add(triKey(MEMPOOL_TRI));
   const isFree = (n: TriId) => isTriInWedge(n) && !occupied.has(triKey(n));
-  const entranceDirections =
-    furthestTile.entranceDirs && furthestTile.entranceDirs.length > 0
-      ? furthestTile.entranceDirs
-      : [0];
-
+  const hasOpenSide = (slot: TriId) => triNeighbors(slot).some((n) => !isTriInWedge(n) || !occupied.has(triKey(n)));
+  const ordered = [...existingTiles].filter((t) => !t.isBase).sort((x, y) => y.index - x.index);
+  const seen = new Set<string>();
   const candidates: FrontierCandidate[] = [];
-  for (const dir of entranceDirections) {
-    const slot = tileNeighborTris(furthestTile)[dir];
-    if (!slot || !isFree(slot)) continue;
-    const previewTile = generateTile(
-      `tile-${existingTiles.length}`,
-      existingTiles.length,
-      furthestTile,
-      dir,
-      nextWaveNumber,
-      rng,
-      frontierQualityBonus,
-      overrides,
-      existingTiles,
-    );
-    candidates.push({
-      id: `frontier-${dir}-${triKey(slot)}`,
-      center: previewTile.center,
-      parentTileId: furthestTile.id,
-      directionIdx: dir,
-      previewTile,
-    });
-  }
-
-  // Dead end: back up to the newest tile with a free in-wedge side and open an exit there.
-  if (candidates.length === 0) {
-    const ordered = [...existingTiles].filter((t) => !t.isBase).sort((x, y) => y.index - x.index);
-    for (const t of ordered) {
-      const nbs = tileNeighborTris(t);
-      const dirs = [0, 1, 2].filter((d) => isFree(nbs[d]));
-      if (dirs.length === 0) continue;
-      for (const dir of dirs) {
-        const patched = addExit(t, dir, existingTiles, rng);
-        const others = existingTiles.map((o) => (o.id === t.id ? patched : o));
-        const previewTile = generateTile(
-          `tile-${existingTiles.length}`,
-          existingTiles.length,
-          patched,
-          dir,
-          nextWaveNumber,
-          rng,
-          frontierQualityBonus,
-          overrides,
-          others,
-        );
-        candidates.push({
-          id: `frontier-${dir}-${triKey(nbs[dir])}`,
-          center: previewTile.center,
-          parentTileId: t.id,
-          directionIdx: dir,
-          previewTile,
-          parentPatch: patched,
-        });
-      }
-      break;
+  for (const t of ordered) {
+    const nbs = tileNeighborTris(t);
+    for (let dir = 0; dir < nbs.length; dir++) {
+      const slot = nbs[dir];
+      const k = triKey(slot);
+      if (seen.has(k) || !isFree(slot) || !hasOpenSide(slot)) continue;
+      seen.add(k);
+      const previewTile = generateTile(
+        `tile-${existingTiles.length}`,
+        existingTiles.length,
+        t,
+        dir,
+        nextWaveNumber,
+        rng,
+        frontierQualityBonus,
+        overrides,
+        existingTiles,
+      );
+      candidates.push({
+        id: `frontier-${dir}-${k}`,
+        center: previewTile.center,
+        parentTileId: t.id,
+        directionIdx: dir,
+        previewTile,
+      });
     }
   }
-
   return candidates;
 }
 

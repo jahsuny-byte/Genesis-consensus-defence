@@ -20,11 +20,9 @@ export function getBreakawayChance(wave: number): number {
 }
 
 /**
- * Dead-end pockets: a tile placed where it has no free in-wedge side to grow from.
- * Normally the generator steers around pockets. With the chance below, a tile skips
- * that check, so pockets are rare early and more common as waves get harder.
- * When the newest tile is trapped, the frontier backs up to the nearest older tile
- * with an open side and opens a new exit there.
+ * Pocket chance: only steers where a new tile's own entrance cells go. The frontier
+ * offers every open slot next to any of the player's tiles, except enclosed holes,
+ * so it never gets stuck and no backing up is needed.
  */
 export const DEAD_END = {
   chanceMin: 0.02,

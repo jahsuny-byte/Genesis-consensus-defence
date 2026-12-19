@@ -39,7 +39,7 @@ describe('tile placement rules', () => {
     expect(getDeadEndChance(15)).toBeGreaterThan(getDeadEndChance(2));
   });
 
-  it('curl tile shares 2 sides when possible, exits never face existing tiles, and every tile links to its parent exit', () => {
+  it('new tiles grow from any open side of any tile, and enclosed holes are never offered', () => {
     const curlChecks: number[] = [];
     for (const seed of [1337, 7, 42, 99]) {
       const e = new GameEngine(seed);
@@ -47,6 +47,18 @@ describe('tile placement rules', () => {
       for (let w = 0; w < 10; w++) {
         const f = e.state.frontier;
         expect(f.length).toBeGreaterThan(0);
+        // Every open in-wedge slot next to a tile is offered, unless it would be enclosed.
+        const occ = new Set(e.state.tiles.filter((t) => t.tri).map((t) => triKey(t.tri!)));
+        occ.add('0,0,u');
+        const offered = new Set(f.map((c) => triKey(c.previewTile.tri!)));
+        for (const t of e.state.tiles) {
+          if (t.isBase) continue;
+          for (const n of triNeighbors(t.tri!)) {
+            if (n.i < 0 || n.j < 0 || occ.has(triKey(n))) continue;
+            const enclosed = triNeighbors(n).every((m) => m.i >= 0 && m.j >= 0 && occ.has(triKey(m)));
+            expect(offered.has(triKey(n))).toBe(!enclosed);
+          }
+        }
         e.revealFrontierTile(pick.pick(f).id);
         e.state.phase = 'between_waves';
         e.state.enemies = [];
@@ -58,15 +70,8 @@ describe('tile placement rules', () => {
         if (t.isBase) continue;
         expect(t.tri!.i >= 0 && t.tri!.j >= 0).toBe(true);
         const parent = tiles.find((p) => p.id === t.parentTileId)!;
-        if (!parent.isBase) {
-          expect(parent.entrances.some((en) => hexNeighbors(t.exit!).some((n) => hexEquals(n, en)))).toBe(true);
-        }
-        if (!t.deadEnd) {
-          for (const d of t.entranceDirs) {
-            const o = at.get(triKey(triNeighbors(t.tri!)[d]));
-            if (o) expect(o.parentTileId).toBe(t.id);
-          }
-        }
+        if (!parent.isBase) expect(trisShareSide(t.tri!, parent.tri!)).toBe(true);
+        void at;
         if (t.index === CURL_RULE.tileIndex) curlChecks.push(
           tiles.filter((o) => !o.isBase && o !== t && o.tri && trisShareSide(t.tri!, o.tri)).length,
         );
