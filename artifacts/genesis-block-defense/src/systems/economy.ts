@@ -5,7 +5,6 @@ import { SEND_CONFIG } from '@/data/sends';
 import { applySaleToPool, createInitialMarket, noteSalePrice, quoteSale, type MarketState } from './market';
 import {
   ECONOMY_CONFIG,
-  MINING_HARDWARE,
   POWER_SOURCES,
   STORAGE_TIERS,
   type ForesightBuildingStub,
@@ -157,34 +156,46 @@ export function calculateBlockShare(
   };
 }
 
+/** What the towers (rigs) need and mine in a wave. */
+export interface RigLoad {
+  /** Energy all towers draw per wave. */
+  draw: number;
+  /** Hash all towers mine per wave when fully powered (sum of damage per second). */
+  hash: number;
+}
+
 /**
- * Computes how much hash the base produces for a wave given current buildings and energy cap.
+ * Energy goes to the towers first; the batteries cover any shortfall (up to their
+ * discharge limit) and store what is left over. Towers mine hash in proportion to
+ * the share of their draw that was met.
  */
-export function computeWaveProductionPreview(econ: EconomyState): {
+export function computeWaveProductionPreview(
+  econ: EconomyState,
+  load: RigLoad = { draw: 0, hash: 0 },
+): {
   energyGenerated: number;
   energyAllocated: number;
+  energyDraw: number;
+  energyAfter: number;
   storageCapacity: number;
   hashProduced: number;
   energyBillFiat: number;
 } {
   const power = getPowerTotals(econ);
-  const rig = MINING_HARDWARE[econ.miningHardware];
-
   const energyGenerated = power.production;
-  const availableEnergy = Math.min(power.capacity, econ.energy + energyGenerated);
-  const energyAllocated = Math.min(
-    availableEnergy,
-    power.maxDischarge,
-    Math.max(0, econ.energyUseCapPerWave),
-  );
-
-  const hashProduced = Math.round(
-    rig.baseHashBonus + energyAllocated * rig.hashPerEnergy * power.efficiency,
-  );
+  const fromGeneration = Math.min(energyGenerated, load.draw);
+  const fromBattery = Math.min(econ.energy, power.maxDischarge, load.draw - fromGeneration);
+  const energyAllocated = fromGeneration + fromBattery;
+  const surplus = energyGenerated - fromGeneration;
+  const energyAfter = Math.min(power.capacity, econ.energy - fromBattery + surplus);
+  const powered = load.draw > 0 ? energyAllocated / load.draw : 1;
+  const hashProduced = Math.round(load.hash * powered * power.efficiency);
 
   return {
     energyGenerated,
     energyAllocated,
+    energyDraw: load.draw,
+    energyAfter,
     storageCapacity: power.capacity,
     hashProduced,
     energyBillFiat: power.billFiat,
@@ -219,12 +230,13 @@ export function settleWaveEconomy(
   },
   /** Match mode: blocks are settled for all six boards at round end instead. */
   skipBlocks: boolean = false,
+  /** Energy draw and hash of the towers. */
+  load: RigLoad = { draw: 0, hash: 0 },
 ): WaveEconomySettlement {
-  const preview = computeWaveProductionPreview(econ);
+  const preview = computeWaveProductionPreview(econ, load);
 
   // Energy storage update
-  const afterGen = Math.min(preview.storageCapacity, econ.energy + preview.energyGenerated);
-  econ.energy = Math.max(0, afterGen - preview.energyAllocated);
+  econ.energy = Math.max(0, preview.energyAfter);
 
   // Pollution stub tracking
   econ.pollutionTotal += getPowerTotals(econ).pollution;

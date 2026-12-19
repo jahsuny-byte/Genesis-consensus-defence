@@ -75,7 +75,21 @@ export function getTowerTypeCost(
 }
 
 /**
- * Tower hash upkeep, charged at the end of every wave. Rises with tower level;
+ * Towers are the rigs: they draw energy each wave and mine hash equal to their
+ * damage per second. Energy per wave by tier (index = tier): 1 energy per 2
+ * base damage per second. Tier 3 is a placeholder until second merges exist.
+ */
+export const TOWER_POWER_CONFIG = {
+  energyByTier: [0, 10, 19, 30] as number[],
+};
+
+export function getTowerEnergyDraw(tier: number = 1): number {
+  const t = TOWER_POWER_CONFIG.energyByTier;
+  return t[Math.max(1, Math.min(t.length - 1, tier))];
+}
+
+/**
+ * (Retired) Tower hash upkeep, charged at the end of every wave. Rises with tower level;
  * the Hash Efficiency stat removes a share of it. If the pool can't cover it,
  * every tower fires slower next wave in proportion to the shortfall.
  */

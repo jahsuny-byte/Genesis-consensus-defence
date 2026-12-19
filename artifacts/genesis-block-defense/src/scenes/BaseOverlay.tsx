@@ -1,6 +1,6 @@
 import { BatteryCharging, Coins, Cpu, Factory, X } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
-import { MINING_HARDWARE, MINING_HARDWARE_ORDER, POWER_SOURCES, POWER_SOURCE_ORDER, STORAGE_TIERS } from '@/data/economy';
+import { POWER_SOURCES, POWER_SOURCE_ORDER, STORAGE_TIERS } from '@/data/economy';
 import { computeWaveProductionPreview } from '@/systems/economy';
 import { POWER_BUILD_CONFIG, getPowerTotals, powerBuildCost, powerBuildingName } from '@/systems/power';
 import { Section, Stat, fmt } from './ui';
@@ -9,8 +9,7 @@ import { MarketDepth } from './MarketDepth';
 export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; state: GameState; onClose: () => void }) {
   const e = state.economy;
   const power = getPowerTotals(e);
-  const rIdx = MINING_HARDWARE_ORDER.indexOf(e.miningHardware);
-  const prev = computeWaveProductionPreview(e);
+  const prev = computeWaveProductionPreview(e, engine.getRigLoad());
 
   return (
     <div className="!absolute right-2 top-[76px] bottom-2 w-[min(340px,calc(100vw-16px))] panel pointer-events-auto overflow-y-auto p-4 rise z-30" data-testid="panel-base">
@@ -38,8 +37,6 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
       <Section title="Batteries" icon={<BatteryCharging size={12} />}>
         <div className="flex justify-between"><span className="label !text-[9px]">Stored</span><span className="mono text-[12px]">{fmt(e.energy)}/{power.capacity}</span></div>
         <div className="bar !h-2 mt-1"><i style={{ width: `${(e.energy / Math.max(1, power.capacity)) * 100}%`, background: 'var(--cyan)' }} /></div>
-        <div className="flex justify-between mt-2"><span className="label !text-[9px]">Energy Use Cap / Wave</span><span className="mono text-[12px] text-[var(--cyan)]">{e.energyUseCapPerWave}</span></div>
-        <input type="range" className="range" min={0} max={power.maxDischarge} value={e.energyUseCapPerWave} onChange={(ev) => engine.setEnergyUseCap(Number(ev.target.value))} data-testid="input-energy-cap" />
         <div className="grid grid-cols-2 gap-1 mt-1">
           {STORAGE_TIERS.map((t) => {
             const cost = powerBuildCost({ kind: 'battery', batteryLevel: t.level });
@@ -62,21 +59,13 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
         </Section>
       )}
 
-      <Section title="Mining Rig" icon={<Cpu size={12} />}>
-        <div className="grid grid-cols-4 gap-1">
-          {MINING_HARDWARE_ORDER.map((id, i) => {
-            const d = MINING_HARDWARE[id];
-            const owned = i <= rIdx;
-            return <button key={id} className={`btn !h-auto py-1.5 flex-col !gap-0 ${id === e.miningHardware ? 'btn-on' : ''}`} disabled={i <= rIdx || e.fiat < d.upgradeCostFiat} onClick={() => engine.upgradeMiningHardware(id)} data-testid={`button-rig-${id}`}>
-              <span className="mono text-[12px]">{id.toUpperCase()}</span><span className="mono text-[9px] font-normal">{owned ? `${d.hashPerEnergy}h/e` : `$${d.upgradeCostFiat}`}</span></button>;
-          })}
-        </div>
+      <Section title="Towers" icon={<Cpu size={12} />}>
+        <div className="mono text-[10px] text-[hsl(var(--muted-foreground))]">Towers are the rigs: they draw energy and mine hash equal to their damage per second.</div>
         <div className="mt-2 p-2 bg-white/[.02] border border-[var(--line)]">
           <div className="label !text-[9px] mb-1">Next wave preview</div>
-          <Stat k="Energy alloc" v={`${prev.energyAllocated} / ${prev.energyGenerated} gen`} />
-          <Stat k="Hash produced" v={prev.hashProduced} color="var(--amber)" />
+          <Stat k="Energy draw" v={`${prev.energyAllocated} / ${prev.energyDraw} E`} color={prev.energyAllocated + 1e-6 < prev.energyDraw ? 'var(--danger)' : undefined} />
+          <Stat k="Hash mined" v={prev.hashProduced} color="var(--amber)" />
           <Stat k="Energy bill" v={`-$${prev.energyBillFiat}`} color="var(--danger)" />
-          <Stat k="Tower upkeep (last wave)" v={`-${fmt(e.lastUpkeepPaid, 1)} / ${fmt(e.lastUpkeepDue, 1)} H`} color={e.lastUpkeepPaid + 1e-6 < e.lastUpkeepDue ? 'var(--danger)' : 'var(--amber)'} />
         </div>
       </Section>
 

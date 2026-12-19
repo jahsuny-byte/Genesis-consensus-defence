@@ -117,10 +117,6 @@ function manageEconomy(engine: GameEngine, p: BotPersonality): void {
     const cell = pickPowerCell(engine);
     if (cell) engine.placePowerBuilding(cell, { kind: 'plant', plant: nextPower });
   }
-  const nextRig = MINING_HARDWARE_ORDER[MINING_HARDWARE_ORDER.indexOf(econ.miningHardware) + 1];
-  if (nextRig && econ.fiat - MINING_HARDWARE[nextRig].upgradeCostFiat >= p.fiatReserve) {
-    engine.upgradeMiningHardware(nextRig);
-  }
 }
 
 /** Power goes on the open cell farthest from the creep routes (worst tower cell). */

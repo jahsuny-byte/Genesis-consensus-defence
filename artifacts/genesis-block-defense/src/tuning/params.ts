@@ -1,8 +1,8 @@
 import { DIFFICULTY_PRESETS } from '@/data/bannerRules';
 import { CONSENSUS_CONFIG } from '@/data/consensus';
-import { ECONOMY_CONFIG, MINING_HARDWARE, MINING_HARDWARE_ORDER, POWER_SOURCES, POWER_SOURCE_ORDER } from '@/data/economy';
+import { ECONOMY_CONFIG, POWER_SOURCES, POWER_SOURCE_ORDER } from '@/data/economy';
 import { CENTER_BIAS, DEAD_END, MAZE_CONFIG } from '@/data/tileBias';
-import { BASE_TOWER_CONFIG, TOWER_UPKEEP_CONFIG } from '@/data/towers';
+import { BASE_TOWER_CONFIG, TOWER_POWER_CONFIG } from '@/data/towers';
 import { BOT_CONFIG, TUNING } from '@/data/tuning';
 import { WAVE_CONFIG } from '@/data/waves';
 import { BALANCE_CONFIG } from '@/data/balance';
@@ -211,9 +211,9 @@ export const PARAMS: TuneParam[] = [
   { id: 'econ.priceRecovery', label: 'Price recovery per wave', section: S[7], min: 0, max: 1, step: 0.01, ...field(ECONOMY_CONFIG, 'priceRecoveryRate') },
   { id: 'econ.conviction', label: 'Holding price gain per wave', section: S[7], min: 0, max: 0.5, step: 0.005, ...field(ECONOMY_CONFIG, 'convictionGainPerWave') },
   { id: 'econ.sellImpact', label: 'Sell price impact per coin', section: S[7], min: 0, max: 0.5, step: 0.005, ...field(ECONOMY_CONFIG, 'sellPriceImpactPerCoin') },
-  { id: 'upkeep.base', label: 'Tower hash upkeep, level 1 (per wave)', section: S[7], min: 0, max: 20, step: 0.1, level: 1, help: 'Hash each tower costs per wave. Hash Efficiency reduces it.', ...field(TOWER_UPKEEP_CONFIG, 'baseHashPerWave') },
-  { id: 'upkeep.growth', label: 'Upkeep growth per tower level (x)', section: S[7], min: 1, max: 2, step: 0.01, kind: 'growth', slope: 1, ...field(TOWER_UPKEEP_CONFIG, 'growthPerLevel') },
-  { id: 'upkeep.minThrottle', label: 'Fire rate when upkeep unpaid', section: S[7], min: 0, max: 1, step: 0.05, level: -1, help: '0.5 = towers fire at half speed if no upkeep is paid.', ...field(TOWER_UPKEEP_CONFIG, 'minThrottle') },
+  { id: 'power.towerDraw1', label: 'Tower energy draw (per wave)', section: S[7], min: 0, max: 100, step: 1, int: true, help: 'Energy a tower draws each wave. Towers mine hash equal to their damage per second.', get: () => TOWER_POWER_CONFIG.energyByTier[1], set: (v: number) => { TOWER_POWER_CONFIG.energyByTier[1] = v; } },
+  { id: 'power.towerDraw2', label: 'First merge energy draw (per wave)', section: S[7], min: 0, max: 200, step: 1, int: true, get: () => TOWER_POWER_CONFIG.energyByTier[2], set: (v: number) => { TOWER_POWER_CONFIG.energyByTier[2] = v; } },
+  { id: 'power.towerDraw3', label: 'Second merge energy draw (per wave)', section: S[7], min: 0, max: 300, step: 1, int: true, get: () => TOWER_POWER_CONFIG.energyByTier[3], set: (v: number) => { TOWER_POWER_CONFIG.energyByTier[3] = v; } },
 
   // Map generation
   { id: 'map.rockShare', label: 'Rock share per tile', section: S[8], min: 0, max: 0.6, step: 0.01, help: 'Share of free tile cells that start as rocks.', ...field(MAZE_CONFIG, 'obstacleShare') },
@@ -235,14 +235,6 @@ for (const id of POWER_SOURCE_ORDER) {
     { id: `power.${id}.production`, label: `${src.name}: energy per wave`, section: S[9], min: 0, max: 1000, step: 1, int: true, advanced: true, ...field(src, 'production') },
     { id: `power.${id}.upkeep`, label: `${src.name}: upkeep (fiat)`, section: S[9], min: 0, max: 500, step: 1, advanced: true, ...field(src, 'fiatCostPerWave') },
     { id: `power.${id}.cost`, label: `${src.name}: upgrade cost`, section: S[9], min: 0, max: 5000, step: 5, advanced: true, ...field(src, 'upgradeCostFiat') },
-  );
-}
-for (const id of MINING_HARDWARE_ORDER) {
-  const hw = MINING_HARDWARE[id];
-  PARAMS.push(
-    { id: `rig.${id}.hashPerEnergy`, label: `${hw.name}: hash per energy`, section: S[9], min: 0, max: 20, step: 0.05, advanced: true, ...field(hw, 'hashPerEnergy') },
-    { id: `rig.${id}.bonus`, label: `${hw.name}: flat hash`, section: S[9], min: 0, max: 2000, step: 1, advanced: true, ...field(hw, 'baseHashBonus') },
-    { id: `rig.${id}.cost`, label: `${hw.name}: upgrade cost`, section: S[9], min: 0, max: 5000, step: 5, advanced: true, ...field(hw, 'upgradeCostFiat') },
   );
 }
 

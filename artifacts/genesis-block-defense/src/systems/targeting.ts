@@ -95,8 +95,6 @@ export function computeTowerStats(
   if (regulatorSlowed) {
     attackSpeed *= COMBAT_CONFIG.regulatorSlowMultiplier;
   }
-  // Unpaid hash upkeep throttles fire rate until the next wave's upkeep is paid.
-  attackSpeed *= tower.upkeepThrottle ?? 1;
 
   let rangeHex = evaluateGenericStat('range', getStatBoost(tower, 'range'), difficulty).effectiveValue;
   rangeHex += getSkillEffect(tower, 'pierce_velocity', difficulty);

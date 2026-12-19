@@ -47,8 +47,7 @@ import {
 import { generateTowerBannerOffer } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
-  TOWER_UPKEEP_CONFIG,
-  getTowerUpkeep,
+  getTowerEnergyDraw,
   getExpForNextLevel,
   getTowerTypeCost,
   type TargetingPriority,
@@ -105,6 +104,7 @@ import {
   createInitialEconomyState,
   sellCoin,
   settleWaveEconomy,
+  type RigLoad,
   type EconomyState,
   type WaveEconomySettlement,
 } from '@/systems/economy';
@@ -426,7 +426,6 @@ export class GameEngine {
     econ.fiat = Number((econ.fiat + refund).toFixed(2));
     // Stored energy can't exceed the smaller capacity.
     econ.energy = Math.min(econ.energy, getPowerTotals(econ).capacity);
-    econ.energyUseCapPerWave = Math.min(econ.energyUseCapPerWave, getPowerTotals(econ).maxDischarge);
     this.rerouteAll();
     this.events.emit('toast', { message: `Demolished ${powerBuildingName(b)} (+$${refund})`, tone: 'info' });
     this.notify();
@@ -977,22 +976,21 @@ export class GameEngine {
     }
   }
 
-  /** Charges hash upkeep for every tower. A shortfall throttles fire rate next wave. */
-  private chargeTowerUpkeep(): void {
-    const econ = this.state.economy;
-    let due = 0;
-    for (const tower of this.state.towers) {
-      const eff = computeTowerStats(tower, false, this.state.difficultyConfig).hashEfficiency;
-      due += getTowerUpkeep(tower.level, eff);
+  /** Hash a tower mines per wave: its damage per second. */
+  public getTowerHashRate(tower: CombatTower): number {
+    const s = computeTowerStats(tower, false, this.state.difficultyConfig);
+    return Math.round(s.damage * s.attackSpeed * 10) / 10;
+  }
+
+  /** Energy draw and hash of all towers for the next wave. */
+  public getRigLoad(): RigLoad {
+    let draw = 0;
+    let hash = 0;
+    for (const t of this.state.towers) {
+      draw += getTowerEnergyDraw(t.tier ?? 1);
+      hash += this.getTowerHashRate(t);
     }
-    due = Math.round(due * 10) / 10;
-    const paid = Math.min(econ.hash, due);
-    econ.hash = Math.round((econ.hash - paid) * 10) / 10;
-    econ.lastUpkeepDue = due;
-    econ.lastUpkeepPaid = paid;
-    const ratio = due > 0 ? paid / due : 1;
-    const throttle = TOWER_UPKEEP_CONFIG.minThrottle + (1 - TOWER_UPKEEP_CONFIG.minThrottle) * ratio;
-    for (const tower of this.state.towers) tower.upkeepThrottle = throttle;
+    return { draw, hash: Math.round(hash) };
   }
 
   private completeWave(): void {
@@ -1010,8 +1008,8 @@ export class GameEngine {
         activeTile?.rewardMultiplier ?? 1,
         undefined,
         true,
+        this.getRigLoad(),
       );
-      this.chargeTowerUpkeep();
       this.match.onWaveComplete(this);
       if ((this.state.phase as GameState["phase"]) === "game_over") {
         this.notify();
@@ -1040,6 +1038,8 @@ export class GameEngine {
         },
         rng: this.rng,
       },
+      false,
+      this.getRigLoad(),
     );
     // Solo board: the market closes the round on this board alone.
     {
@@ -1055,7 +1055,6 @@ export class GameEngine {
       settlement.priceAfter = econ.coinPrice;
     }
     this.syncRng();
-    this.chargeTowerUpkeep();
     this.state.waveSignatures = 0;
     this.state.waveLeaks = 0;
     this.state.waveOriginals = 0;
