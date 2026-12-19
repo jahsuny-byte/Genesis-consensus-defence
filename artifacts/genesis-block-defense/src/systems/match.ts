@@ -5,7 +5,8 @@ import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { SIMULATION_CONFIG } from '@/data/simulation';
 import { botPickFrontier, botPrepareRound, createBotPersonality, type BotPersonality } from './botAI';
 import { createInitialConsensusState, settleRound, type RoundResult } from './consensus';
-import { getWaveBlockReward, recoverPrice } from './economy';
+import { getWaveBlockReward } from './economy';
+import { advanceMarketRound, cloneMarket, type MarketState } from './market';
 import { SEND_CONFIG } from '@/data/sends';
 import type { PendingSpawn } from './spawning';
 import type { SendPlan } from './sends';
@@ -38,8 +39,9 @@ export class Match {
   private respawnsReceived: number[] = [];
   /** Leaked transactions that crossed every board this round without being signed. */
   public respawnsDropped = 0;
-  /** One coin price for the whole match. */
+  /** One coin price and market for the whole match. */
   public marketPrice = 0;
+  public market!: MarketState;
   /** Sends made between waves, waiting for the next wave, per board index. */
   private queuedSends: PendingSpawn[][] = [];
   /** Creeps each board sent this round (for the HUD). */
@@ -87,6 +89,7 @@ export class Match {
     this.queuedSends = new Array(CONSENSUS_CONFIG.poolCount).fill(0).map(() => []);
     this.sentThisRound = new Array(CONSENSUS_CONFIG.poolCount).fill(0);
     this.marketPrice = this.player.state.economy.coinPrice;
+    this.market = cloneMarket(this.player.state.economy.market);
     this.syncPrice();
     this.version++;
   }
@@ -111,7 +114,11 @@ export class Match {
 
   /** Writes the shared market price to every board. */
   private syncPrice(): void {
-    for (const e of this.boards()) e.state.economy.coinPrice = this.marketPrice;
+    this.market.supply = this.boards().reduce((t, e) => t + e.state.economy.coin, 0);
+    for (const e of this.boards()) {
+      e.state.economy.coinPrice = this.marketPrice;
+      e.state.economy.market = cloneMarket(this.market);
+    }
   }
 
   /**
@@ -121,6 +128,7 @@ export class Match {
    */
   private handleSell(from: GameEngine, plan: SendPlan): void {
     this.marketPrice = from.state.economy.coinPrice;
+    this.market = cloneMarket(from.state.economy.market);
     this.syncPrice();
     const boards = this.boards();
     const fromIdx = boards.indexOf(from);
@@ -245,9 +253,15 @@ export class Match {
     this.lastRound = round;
     boards.forEach((e, i) => e.applyRoundResult(round.pools[i], round.shares[i], round.totalSignatures));
 
-    // Shared price recovers toward equilibrium, lifted by the average conviction.
+    // Shared market closes the round: FUD, adoption, then price drifts toward fair value.
     const conviction = boards.reduce((a, e) => a + e.state.economy.convictionBonus, 0) / boards.length;
-    this.marketPrice = recoverPrice(this.marketPrice, this.player.state.economy.equilibriumPrice, conviction);
+    const leaks = boards.reduce((a, e) => a + e.state.waveLeaks, 0);
+    const tx = round.totalSignatures + leaks;
+    this.marketPrice = advanceMarketRound(this.market, this.marketPrice, this.player.state.wave + 1, {
+      signaturesPerBoard: round.totalSignatures / boards.length,
+      leakShare: tx > 0 ? leaks / tx : 0,
+      avgConviction: conviction,
+    }, this.rng);
     this.syncPrice();
 
     if (round.majorityPoolId !== null) {

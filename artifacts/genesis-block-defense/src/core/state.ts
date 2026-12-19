@@ -88,6 +88,7 @@ import {
 } from '@/systems/targeting';
 import type { TowerSlotEntry } from '@/systems/bannerSystem';
 import { planSend, type SendPlan } from '@/systems/sends';
+import { advanceMarketRound, createInitialMarket, getAdoptionCountMult, quoteSale } from '@/systems/market';
 import {
   MERGE_CONFIG,
   POOL_AURA_CONFIG,
@@ -98,7 +99,6 @@ import {
 import {
   createInitialEconomyState,
   sellCoin,
-  getSalePriceDrop,
   settleWaveEconomy,
   type EconomyState,
   type WaveEconomySettlement,
@@ -288,7 +288,10 @@ export function deserializeGameState(json: string): GameState {
   parsed.waveSignatures ??= 0;
   parsed.waveLeaks ??= 0;
   parsed.respawnQueue ??= [];
-  if (parsed.economy) parsed.economy.sendVolatility ??= 0;
+  if (parsed.economy) {
+    parsed.economy.sendVolatility ??= 0;
+    parsed.economy.market ??= createInitialMarket(parsed.economy.coinPrice);
+  }
   parsed.waveOriginals ??= 0;
   return parsed;
 }
@@ -571,7 +574,7 @@ export class GameEngine {
     );
 
     // Queue spawns from all entrances on the newly revealed tile
-    this.state.spawnQueue = buildWaveSpawnQueue(nextWave, revealed, this.rng);
+    this.state.spawnQueue = buildWaveSpawnQueue(nextWave, revealed, this.rng, getAdoptionCountMult(this.state.economy.market));
     this.state.respawnQueue = [];
     this.state.waveOriginals = this.state.spawnQueue.length;
     this.state.waveSignatures = 0;
@@ -910,6 +913,18 @@ export class GameEngine {
         rng: this.rng,
       },
     );
+    // Solo board: the market closes the round on this board alone.
+    {
+      const econ = this.state.economy;
+      econ.market.supply = econ.coin;
+      const tx = this.state.waveSignatures + this.state.waveLeaks;
+      econ.coinPrice = advanceMarketRound(econ.market, econ.coinPrice, this.state.wave + 1, {
+        signaturesPerBoard: this.state.waveSignatures,
+        leakShare: tx > 0 ? this.state.waveLeaks / tx : 0,
+        avgConviction: econ.convictionBonus,
+      }, this.rng);
+      settlement.priceAfter = econ.coinPrice;
+    }
     this.syncRng();
     this.chargeTowerUpkeep();
     this.state.waveSignatures = 0;
@@ -1833,10 +1848,11 @@ export class GameEngine {
   public previewSale(amount: number): { sold: number; fiat: number; priceDrop: number; plan: SendPlan } {
     const econ = this.state.economy;
     const sold = Math.max(0, Math.min(econ.coin, amount));
-    const priceDrop = getSalePriceDrop(econ.coinPrice, sold);
+    const q = quoteSale(econ.market, econ.coinPrice, sold);
+    const priceDrop = q.drop;
     return {
       sold,
-      fiat: Number((sold * econ.coinPrice).toFixed(2)),
+      fiat: q.fiat,
       priceDrop,
       plan: planSend(this.getSendWave(), sold, priceDrop, econ.sendVolatility ?? 0),
     };

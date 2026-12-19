@@ -10,6 +10,7 @@ import {
   POWER_SOURCES,
   POWER_SOURCE_ORDER,
 } from '@/data/economy';
+import { getCyclePhase } from '@/systems/market';
 import { IMPLEMENTED_ATTACK_MODIFIER_IDS, type AttackModifierId } from '@/data/modifiers';
 
 /** Simple bot personality. Tune freely. */
@@ -93,7 +94,11 @@ function resolveEventBanners(engine: GameEngine, rng: SeededRng): void {
 
 function manageEconomy(engine: GameEngine, p: BotPersonality): void {
   const econ = engine.state.economy;
-  if (econ.coin > 0.2) engine.sellCoinAmount(econ.coin * p.sellRatio);
+  // Sell into strength, hold through weakness, unless fiat is short.
+  const phase = getCyclePhase(engine.getSendWave());
+  const mood = phase === 'Peak' ? 1.8 : phase === 'Bull' ? 1.2 : phase === 'Bear' ? 0.6 : 0.3;
+  const short = econ.fiat < p.fiatReserve ? 1.5 : 1;
+  if (econ.coin > 0.2) engine.sellCoinAmount(econ.coin * Math.min(0.9, p.sellRatio * mood * short));
   const nextPower = POWER_SOURCE_ORDER[POWER_SOURCE_ORDER.indexOf(econ.powerSource) + 1];
   if (nextPower && econ.fiat - POWER_SOURCES[nextPower].upgradeCostFiat >= p.fiatReserve) {
     engine.upgradePowerSource(nextPower);

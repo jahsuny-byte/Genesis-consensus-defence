@@ -8,6 +8,7 @@ import { WAVE_CONFIG } from '@/data/waves';
 import { BALANCE_CONFIG } from '@/data/balance';
 import { MERGE_CONFIG, POOL_AURA_CONFIG } from '@/data/pools';
 import { SEND_CONFIG } from '@/data/sends';
+import { MARKET_CONFIG } from '@/data/market';
 
 /**
  * How a link (or the Level / Slope masters) scales a value.
@@ -65,6 +66,7 @@ export const SECTIONS = [
   'Wave balance',
   'Pools',
   'Sends',
+  'Market',
 ] as const;
 
 const S = SECTIONS;
@@ -98,6 +100,25 @@ export const PARAMS: TuneParam[] = [
   { id: 'send.carry', label: 'Volatility kept next round', section: 'Sends', min: 0, max: 1, step: 0.05, ...field(SEND_CONFIG, 'volatilityCarry') },
   { id: 'send.spread', label: 'Type spread (ranks)', section: 'Sends', min: 0, max: 4, step: 1, int: true, ...field(SEND_CONFIG, 'rankSpread') },
   { id: 'send.interval', label: 'Seconds between sent creeps', section: 'Sends', min: 0.1, max: 3, step: 0.05, ...field(SEND_CONFIG, 'intervalSec') },
+  // Shared market
+  { id: 'market.startAdoption', label: 'Starting adoption', section: 'Market', min: 0.05, max: 2, step: 0.01, help: 'Wave size scales with adoption.', ...field(MARKET_CONFIG, 'startAdoption') },
+  { id: 'market.adoptionBaseGrowth', label: 'Adoption growth per round', section: 'Market', min: 0, max: 0.3, step: 0.005, ...field(MARKET_CONFIG, 'adoptionBaseGrowth') },
+  { id: 'market.adoptionPerSignature', label: 'Adoption per signature (per board)', section: 'Market', min: 0, max: 0.05, step: 0.0005, ...field(MARKET_CONFIG, 'adoptionPerSignature') },
+  { id: 'market.adoptionFudLoss', label: 'Adoption lost at full FUD', section: 'Market', min: 0, max: 0.5, step: 0.01, ...field(MARKET_CONFIG, 'adoptionFudLoss') },
+  { id: 'market.depthCoinPerAdoption', label: 'Depth: coin per adoption', section: 'Market', min: 5, max: 1000, step: 5, help: 'Bigger depth, smaller price drop per coin sold.', ...field(MARKET_CONFIG, 'depthCoinPerAdoption') },
+  { id: 'market.depthShareOfSupply', label: 'Depth: share of coin held', section: 'Market', min: 0, max: 3, step: 0.05, ...field(MARKET_CONFIG, 'depthShareOfSupply') },
+  { id: 'market.basePrice', label: 'Fair price at start', section: 'Market', min: 5, max: 200, step: 1, ...field(MARKET_CONFIG, 'basePrice') },
+  { id: 'market.adoptionPriceExponent', label: 'Fair price vs adoption (exponent)', section: 'Market', min: 0, max: 2, step: 0.05, ...field(MARKET_CONFIG, 'adoptionPriceExponent') },
+  { id: 'market.cycleAmplitude', label: 'Cycle swing (+/-)', section: 'Market', min: 0, max: 0.9, step: 0.01, ...field(MARKET_CONFIG, 'cycleAmplitude') },
+  { id: 'market.cyclePeriodWaves', label: 'Cycle length (waves)', section: 'Market', min: 2, max: 24, step: 1, int: true, ...field(MARKET_CONFIG, 'cyclePeriodWaves') },
+  { id: 'market.cyclePeakDelayWaves', label: 'Peak waves after halving', section: 'Market', min: 0, max: 12, step: 1, int: true, ...field(MARKET_CONFIG, 'cyclePeakDelayWaves') },
+  { id: 'market.noise', label: 'Random swing per round', section: 'Market', min: 0, max: 0.5, step: 0.01, ...field(MARKET_CONFIG, 'noise') },
+  { id: 'market.priceApproachRate', label: 'Price pull to fair value per round', section: 'Market', min: 0.05, max: 1, step: 0.01, ...field(MARKET_CONFIG, 'priceApproachRate') },
+  { id: 'market.fudDecay', label: 'FUD kept per round', section: 'Market', min: 0, max: 1, step: 0.01, ...field(MARKET_CONFIG, 'fudDecay') },
+  { id: 'market.fudDropTolerance', label: 'Price drop with no FUD', section: 'Market', min: 0, max: 0.6, step: 0.01, ...field(MARKET_CONFIG, 'fudDropTolerance') },
+  { id: 'market.fudPerPriceDrop', label: 'FUD per extra price drop', section: 'Market', min: 0, max: 5, step: 0.05, ...field(MARKET_CONFIG, 'fudPerPriceDrop') },
+  { id: 'market.fudPerLeakShare', label: 'FUD per leaked share', section: 'Market', min: 0, max: 3, step: 0.05, ...field(MARKET_CONFIG, 'fudPerLeakShare') },
+  { id: 'market.fudPriceImpact', label: 'Fair price lost at full FUD', section: 'Market', min: 0, max: 0.95, step: 0.01, ...field(MARKET_CONFIG, 'fudPriceImpact') },
   // Wave length & pacing
   { id: 'tower.range', label: 'Tower range (hexes)', section: S[0], min: 0.5, max: 5, step: 0.05, level: -1, help: 'Base range before banners. 1 = adjacent cells only.', ...field(BASE_TOWER_CONFIG, 'baseRangeHex') },
   { id: 'creep.speed', label: 'Creep move speed (cells/s)', section: S[0], min: 0.2, max: 6, step: 0.05, level: 1, ...field(WAVE_CONFIG, 'baseMoveSpeedCellsPerSec') },

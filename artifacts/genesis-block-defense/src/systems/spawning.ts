@@ -37,7 +37,7 @@ export function computePathTotalLength(path: Point2D[]): number {
 }
 
 /** Every creep type in a wave, one entry per creep, before shuffling. */
-export function getWaveCreepTypes(wave: number): EnemyTypeId[] {
+export function getWaveCreepTypes(wave: number, countMult: number = 1): EnemyTypeId[] {
   const composition = getWaveComposition(wave);
   const countScale = 1 + Math.max(0, wave - 1) * WAVE_CONFIG.countGrowthPerWave;
   const flatTypes: EnemyTypeId[] = [];
@@ -45,7 +45,7 @@ export function getWaveCreepTypes(wave: number): EnemyTypeId[] {
     const def = ENEMY_DEFINITIONS[group.type];
     let count = Math.max(
       1,
-      Math.round(def.baseCount * (group.countMultiplier ?? 1) * countScale * TUNING.creepCount),
+      Math.round(def.baseCount * (group.countMultiplier ?? 1) * countScale * TUNING.creepCount * countMult),
     );
     if (def.maxCount !== undefined) count = Math.min(def.maxCount, count);
     if (def.flags.boss) count = 1;
@@ -61,10 +61,12 @@ export function buildWaveSpawnQueue(
   wave: number,
   tile: TileData,
   rng: SeededRng,
+  /** Adoption: fewer transactions while the network is young. */
+  countMult: number = 1,
 ): PendingSpawn[] {
   const entranceCount = Math.max(1, tile.entrances.length);
   const tileHpMult = tile.modifier?.enemyHpMultiplier ?? 1.0;
-  const flatTypes = getWaveCreepTypes(wave);
+  const flatTypes = getWaveCreepTypes(wave, countMult);
 
   // Interleave enemy types gently while keeping bosses near the back
   const bosses = flatTypes.filter((t) => ENEMY_DEFINITIONS[t].flags.boss);

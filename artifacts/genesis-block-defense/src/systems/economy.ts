@@ -1,4 +1,5 @@
 import { SEND_CONFIG } from '@/data/sends';
+import { createInitialMarket, noteSalePrice, quoteSale, type MarketState } from './market';
 import {
   ECONOMY_CONFIG,
   MINING_HARDWARE,
@@ -39,6 +40,8 @@ export interface EconomyState {
   coinPrice: number;
   equilibriumPrice: number;
   convictionBonus: number; // accumulated holding price multiplier
+  /** Shared market (adoption, FUD, depth, history). Synced across boards in a match. */
+  market: MarketState;
   /** Price drops from this player's sales this round; sets how tough their sends are. */
   sendVolatility: number;
   pollutionTotal: number;
@@ -73,6 +76,7 @@ export function createInitialEconomyState(): EconomyState {
     equilibriumPrice: ECONOMY_CONFIG.startingCoinPrice,
     convictionBonus: 0,
     sendVolatility: 0,
+    market: createInitialMarket(ECONOMY_CONFIG.startingCoinPrice),
     pollutionTotal: 0,
     lastWaveBlocksFound: 0,
     lastWaveBlocksPool: ECONOMY_CONFIG.baseBlocksPerWave,
@@ -290,24 +294,14 @@ export function settleWaveEconomy(
   // Sale volatility fades each round.
   econ.sendVolatility = Number(((econ.sendVolatility ?? 0) * SEND_CONFIG.volatilityCarry).toFixed(4));
 
-  // Coin price conviction (holding raises price) + gradual recovery toward equilibrium
+  // Holding coin builds conviction, which lifts the market's fair price.
   const priceBefore = econ.coinPrice;
   if (econ.coin > 0.05) {
     econ.convictionBonus = Number(
       (econ.convictionBonus + ECONOMY_CONFIG.convictionGainPerWave).toFixed(4),
     );
   }
-  const targetPrice = econ.equilibriumPrice * (1 + econ.convictionBonus);
-  if (econ.coinPrice < targetPrice) {
-    econ.coinPrice = Number(
-      (
-        econ.coinPrice +
-        (targetPrice - econ.coinPrice) * ECONOMY_CONFIG.priceRecoveryRate
-      ).toFixed(2),
-    );
-  } else {
-    econ.coinPrice = Number(targetPrice.toFixed(2));
-  }
+  // The price itself moves between rounds in the shared market (systems/market.ts).
 
   return {
     energyGenerated: preview.energyGenerated,
@@ -328,18 +322,8 @@ export function settleWaveEconomy(
  * Drops price proportional to sale size and cuts conviction bonus proportionally.
  */
 /** Price drop (fraction) a sale of `sold` coin would cause. */
-export function getSalePriceDrop(price: number, sold: number): number {
-  if (sold <= 0 || price <= 0) return 0;
-  const dropRatio = Math.min(ECONOMY_CONFIG.maxSingleSaleImpact, sold * ECONOMY_CONFIG.sellPriceImpactPerCoin);
-  const after = Math.max(ECONOMY_CONFIG.minCoinPrice, price * (1 - dropRatio));
-  return Math.max(0, 1 - after / price);
-}
-
-/** Moves a shared price toward its target between rounds (same rule as a solo board). */
-export function recoverPrice(price: number, equilibrium: number, conviction: number): number {
-  const target = equilibrium * (1 + conviction);
-  if (price < target) return Number((price + (target - price) * ECONOMY_CONFIG.priceRecoveryRate).toFixed(2));
-  return Number(target.toFixed(2));
+export function getSalePriceDrop(econ: EconomyState, sold: number): number {
+  return quoteSale(econ.market, econ.coinPrice, sold).drop;
 }
 
 export function sellCoin(
@@ -358,7 +342,8 @@ export function sellCoin(
 
   const priceBefore = econ.coinPrice;
   const sellFraction = sold / Math.max(0.0001, econ.coin);
-  const fiatReceived = Number((sold * econ.coinPrice).toFixed(2));
+  const quote = quoteSale(econ.market, econ.coinPrice, sold);
+  const fiatReceived = quote.fiat;
 
   econ.coin = Number(Math.max(0, econ.coin - sold).toFixed(3));
   econ.fiat = Number((econ.fiat + fiatReceived).toFixed(2));
@@ -368,14 +353,9 @@ export function sellCoin(
     (econ.convictionBonus * (1 - sellFraction)).toFixed(4),
   );
 
-  // Drop market price tied to sale size
-  const dropRatio = Math.min(
-    ECONOMY_CONFIG.maxSingleSaleImpact,
-    sold * ECONOMY_CONFIG.sellPriceImpactPerCoin,
-  );
-  econ.coinPrice = Number(
-    Math.max(ECONOMY_CONFIG.minCoinPrice, econ.coinPrice * (1 - dropRatio)).toFixed(2),
-  );
+  // The sale walks down the market's depth.
+  econ.coinPrice = quote.priceAfter;
+  noteSalePrice(econ.market, econ.coinPrice);
 
   return {
     sold,
