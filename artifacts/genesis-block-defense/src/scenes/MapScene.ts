@@ -1,4 +1,4 @@
-import { goalTile } from '@/systems/board';
+import { goalTile, leakCells } from '@/systems/board';
 import { powerBuildCost, powerBuildingName, type PowerBuilding } from '@/systems/power';
 import { POWER_SOURCES } from '@/data/economy';
 import { getRollingShare } from '@/systems/consensus';
@@ -280,7 +280,7 @@ export class MapScene extends Phaser.Scene {
     const { state } = this.engine;
 
     // 1. Draw revealed tiles
-    const goalId = goalTile(state.tiles, state.activeWaveTileId)?.id;
+    const leakSet = new Set(leakCells(state.tiles, goalTile(state.tiles, state.activeWaveTileId)).map(hexKey));
     for (const tile of state.tiles) {
       const cells = getTileCellsOf(tile);
       const rockSet = new Set(tile.obstacleKeys ?? []);
@@ -288,8 +288,8 @@ export class MapScene extends Phaser.Scene {
       for (const cell of cells) {
         const pt = hexToPixel(cell, HEX_SIZE);
         const key = hexKey(cell);
-        // Routes aren't shown; only the leak entrances of the newest tile are marked.
-        const isEntrance = tile.id === goalId && tile.entrances.some((e) => hexEquals(e, cell));
+        // Routes aren't shown; only the newest tile's leak edge is marked.
+        const isEntrance = leakSet.has(hexKey(cell));
 
         let fillColor = 0x111a2e;
         let fillAlpha = 0.94;

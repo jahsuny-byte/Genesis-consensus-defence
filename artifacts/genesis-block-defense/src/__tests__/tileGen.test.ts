@@ -5,7 +5,7 @@ import { FIRST_TRI, MEMPOOL_CELLS, cellToTri, triCells, triKey, triNeighbors } f
 import { GameEngine } from '@/core/state';
 import { createBaseTile, generateTile, getTileCellsOf } from '@/systems/tileGen';
 import { bfsPath } from '@/systems/maze';
-import { boardOpenCells, detourPath, mempoolExits } from '@/systems/board';
+import { boardOpenCells, detourPath, goalTile, leakCells, mempoolExits, nearestLeak } from '@/systems/board';
 
 function assertInduced(path: { q: number; r: number }[]): void {
   const pathSet = new Set(path.map(hexKey));
@@ -60,14 +60,15 @@ describe('tile & path generation', () => {
         e.state.enemies = [];
         e.state.spawnQueue = [];
       }
-      // Routes run from the mempool to each leak entrance, one step at a time, never over rocks.
+      // The route runs from the mempool to the nearest leak cell, one step at a time, never over rocks.
       const rocks = new Set(e.state.tiles.flatMap((t) => t.obstacleKeys ?? []));
-      const goal = e.state.tiles[e.state.tiles.length - 1];
-      expect(e.state.routes.length).toBe(goal.entrances.length);
-      e.state.routes.forEach((route, i) => {
+      const goal = goalTile(e.state.tiles, e.state.activeWaveTileId)!;
+      const leaks = new Set(leakCells(e.state.tiles, goal).map(hexKey));
+      expect(e.state.routes.length).toBe(1);
+      e.state.routes.forEach((route) => {
         assertInduced(route);
         expect(hexEquals(route[0], { q: 0, r: 0 })).toBe(true);
-        expect(hexEquals(route[route.length - 1], goal.entrances[i])).toBe(true);
+        expect(leaks.has(hexKey(route[route.length - 1]))).toBe(true);
         for (let s = 1; s < route.length; s++) {
           expect(hexDistance(route[s - 1], route[s])).toBe(1);
           expect(rocks.has(hexKey(route[s]))).toBe(false);
@@ -90,19 +91,33 @@ describe('tile & path generation', () => {
       for (let pass = 0; pass < 3; pass++) {
         for (const c of cells) if (e.canPlaceTowerAt(c)) e.placeTower(c);
       }
-      const goal = e.state.tiles[e.state.tiles.length - 1];
+      const goal = goalTile(e.state.tiles, e.state.activeWaveTileId)!;
+      const leaks = leakCells(e.state.tiles, goal);
       const open = boardOpenCells(e.state.tiles, e.blockedKeys());
-      for (const en of goal.entrances) expect(bfsPath(open, { q: 0, r: 0 }, en)).not.toBeNull();
-      // Every open mempool exit still reaches the leak entrances (unless it was sealed by rocks).
+      expect(nearestLeak(open, { q: 0, r: 0 }, leaks)).not.toBeNull();
+      // Every open mempool exit still reaches the leak edge (unless rocks sealed it).
       const rocksOnly = boardOpenCells(e.state.tiles, new Set());
       for (const ex of mempoolExits(open)) {
         const [q, r] = ex.split(',').map(Number);
-        if (bfsPath(rocksOnly, { q, r }, goal.entrances[0])) expect(bfsPath(open, { q, r }, goal.entrances[0])).not.toBeNull();
+        if (nearestLeak(rocksOnly, { q, r }, leaks)) expect(nearestLeak(open, { q, r }, leaks)).not.toBeNull();
       }
       const before = boardOpenCells(e.state.tiles, new Set());
-      expect(e.state.routes[0].length).toBeGreaterThanOrEqual(bfsPath(before, { q: 0, r: 0 }, goal.entrances[0])!.length);
+      const near = nearestLeak(before, { q: 0, r: 0 }, leaks)!;
+      expect(e.state.routes[0].length).toBeGreaterThanOrEqual(bfsPath(before, { q: 0, r: 0 }, near)!.length);
       expect(e.state.routes[0].length).toBeLessThanOrEqual(open.size + 1); // + the mempool centre
     }
+  });
+
+  it('the newest tile leaks along its whole free edge, and a leak cell can be built on', () => {
+    const e = new GameEngine(11);
+    e.state.economy.hash = 1e9;
+    const goal = goalTile(e.state.tiles, e.state.activeWaveTileId)!;
+    const leaks = leakCells(e.state.tiles, goal);
+    expect(leaks.length).toBeGreaterThan(goal.entrances.length);
+    const free = leaks.find((c) => e.canPlaceTowerAt(c));
+    expect(free).toBeDefined();
+    e.placeTower(free!);
+    expect(hexEquals(e.state.routes[0][e.state.routes[0].length - 1], free!)).toBe(false);
   });
 
   it('60-80% of creeps take the shortest route; the rest detour', () => {

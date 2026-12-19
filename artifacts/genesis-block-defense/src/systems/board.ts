@@ -1,5 +1,5 @@
 import { HEX_SIZE, hexKey, hexNeighbors, hexToPixel, pixelToHex, type HexCoord, type Point2D } from '@/core/hex';
-import { triCells } from '@/core/tri';
+import { cellToTri, isMempoolTri, isTriInWedge, triCells, triKey } from '@/core/tri';
 import { ENEMY_DEFINITIONS, type EnemyTypeId } from '@/data/enemies';
 import { MAZE_CONFIG } from '@/data/tileBias';
 import type { CombatEnemy } from './combat';
@@ -10,8 +10,8 @@ import { getTileCellsOf, type TileData } from './tileGen';
 
 /**
  * Board-wide free mazing. A player's revealed tiles form one open area (no walls between
- * tiles). Creeps leave the mempool centre and walk to an entrance of the newest tile,
- * around rocks and buildings. Most take the shortest route; the rest take a detour.
+ * tiles). Creeps leave the mempool centre on any side and leak out of the newest tile
+ * anywhere along its free outer edge, around rocks and buildings. Most take the shortest route; the rest take a detour.
  */
 
 export const ORIGIN: HexCoord = { q: 0, r: 0 };
@@ -59,6 +59,43 @@ export function goalTile(tiles: TileData[], activeTileId: string | null): TileDa
   if (byId && !byId.isBase) return byId;
   for (let i = tiles.length - 1; i >= 0; i--) if (!tiles[i].isBase) return tiles[i];
   return null;
+}
+
+/**
+ * Leak cells: every non-rock cell of the goal tile on a free in-wedge side (next to an
+ * unrevealed slot). Dead-end tiles have no free side and keep their single entrance.
+ */
+export function leakCells(tiles: TileData[], goal: TileData | null): HexCoord[] {
+  if (!goal || goal.isBase) return [];
+  const taken = new Set(tiles.filter((t) => !t.isBase && t.tri).map((t) => triKey(t.tri!)));
+  const rocks = new Set(goal.obstacleKeys ?? []);
+  const out: HexCoord[] = [];
+  for (const c of getTileCellsOf(goal)) {
+    if (rocks.has(hexKey(c))) continue;
+    const free = hexNeighbors(c).some((n) => {
+      const t = cellToTri(n);
+      return !!t && isTriInWedge(t) && !isMempoolTri(t) && !taken.has(triKey(t));
+    });
+    if (free) out.push(c);
+  }
+  return out.length > 0 ? out : goal.entrances;
+}
+
+/** Nearest open leak cell from `start` (BFS), or null if none is reachable. */
+export function nearestLeak(open: ReadonlySet<string>, start: HexCoord, leaks: HexCoord[]): HexCoord | null {
+  const want = new Set(leaks.map(hexKey).filter((k) => open.has(k)));
+  if (want.size === 0) return null;
+  const dist = bfsDist(open, start);
+  let best: HexCoord | null = null;
+  let bestD = Infinity;
+  for (const c of leaks) {
+    const d = dist.get(hexKey(c));
+    if (d !== undefined && d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
 }
 
 /** Deterministic noise in [0, 1) per (seed, cell). */
@@ -181,34 +218,60 @@ export function routeFrom(open: ReadonlySet<string>, start: HexCoord, goal: HexC
   return seed === null ? bfsPath(open, start, goal) : detourPath(open, start, goal, seed);
 }
 
-/** Shortest route per goal entrance, mempool centre -> entrance. Falls back to ignoring buildings. */
+/** Shortest route, mempool centre -> nearest leak cell. Falls back to ignoring buildings. */
 export function computeRoutes(tiles: TileData[], goal: TileData | null, blocked: ReadonlySet<string>): HexCoord[][] {
   if (!goal) return [];
-  const open = boardOpenCells(tiles, blocked);
-  const loose = boardOpenCells(tiles, new Set());
-  return goal.entrances.map((en) => bfsPath(open, ORIGIN, en) ?? bfsPath(loose, ORIGIN, en) ?? [ORIGIN, en]);
+  const leaks = leakCells(tiles, goal);
+  for (const open of [boardOpenCells(tiles, blocked), boardOpenCells(tiles, new Set())]) {
+    const t = nearestLeak(open, ORIGIN, leaks);
+    const p = t && bfsPath(open, ORIGIN, t);
+    if (p) return [p];
+  }
+  return leaks.length > 0 ? [[ORIGIN, leaks[0]]] : [];
+}
+
+/** Cells that can reach any open leak cell. */
+function reachesLeak(open: ReadonlySet<string>, leaks: HexCoord[]): Set<string> {
+  const seen = new Set<string>();
+  const q: HexCoord[] = [];
+  for (const c of leaks) {
+    const k = hexKey(c);
+    if (open.has(k) && !seen.has(k)) {
+      seen.add(k);
+      q.push(c);
+    }
+  }
+  for (let h = 0; h < q.length; h++) {
+    for (const n of hexNeighbors(q[h])) {
+      const k = hexKey(n);
+      if (open.has(k) && !seen.has(k)) {
+        seen.add(k);
+        q.push(n);
+      }
+    }
+  }
+  return seen;
 }
 
 /**
- * No-blocking rule, for every exit: building on `cell` may close an exit only by standing
- * on it. Every other mempool exit that could reach a leak entrance must still reach it.
+ * No-blocking rule, for every exit and the whole leak edge: building on `cell` may close
+ * an exit or a leak cell only by standing on it. The mempool must still reach a leak cell,
+ * and every mempool exit that could reach one before must still reach one.
  */
 export function keepsBoardOpen(cell: HexCoord, tiles: TileData[], goal: TileData | null, blocked: ReadonlySet<string>): boolean {
   if (!goal) return true;
   const k = hexKey(cell);
-  if (goal.entrances.some((e) => hexKey(e) === k)) return false;
+  const leaks = leakCells(tiles, goal);
   const before = boardOpenCells(tiles, blocked);
   const next = new Set(blocked);
   next.add(k);
   const after = boardOpenCells(tiles, next);
   const exitsAfter = mempoolExits(after);
   if (exitsAfter.length === 0) return false;
-  for (const en of goal.entrances) {
-    const reachBefore = bfsDist(before, en);
-    const reachAfter = bfsDist(after, en);
-    if (!reachAfter.has(hexKey(ORIGIN))) return false;
-    for (const ex of exitsAfter) if (reachBefore.has(ex) && !reachAfter.has(ex)) return false;
-  }
+  const reachBefore = reachesLeak(before, leaks);
+  const reachAfter = reachesLeak(after, leaks);
+  if (!reachAfter.has(hexKey(ORIGIN))) return false;
+  for (const ex of exitsAfter) if (reachBefore.has(ex) && !reachAfter.has(ex)) return false;
   return true;
 }
 
@@ -288,9 +351,13 @@ export function creepHexRoute(
   const mode = modeOf(type);
   const idx = Math.max(0, Math.min(entranceIdx, goal.entrances.length - 1));
   if (mode === 'flying') return flyingRoute(goal, idx, tiles);
-  const target = goal.entrances[idx];
+  const leaks = leakCells(tiles, goal);
   const open = boardOpenCells(tiles, blocked);
-  let route = routeFrom(open, start, target, detourSeed) ?? bfsPath(boardOpenCells(tiles, new Set()), start, target) ?? [start, target];
+  const loose = boardOpenCells(tiles, new Set());
+  const target = nearestLeak(open, start, leaks);
+  const looseTarget = target ?? nearestLeak(loose, start, leaks) ?? leaks[0] ?? start;
+  let route =
+    (target && routeFrom(open, start, target, detourSeed)) ?? bfsPath(loose, start, looseTarget) ?? [start, looseTarget];
   if (mode === 'climbing') route = applyClimbingShortcuts(route);
   return route;
 }
