@@ -114,7 +114,7 @@ export const PARAMS: TuneParam[] = [
   { id: 'chain.btcPerCoin', label: 'BTC per game coin', section: 'Coin supply', min: 1000, max: 500000, step: 1000, int: true, help: 'Scales every wave\'s new coin and the circulating supply.', ...field(CHAIN_CONFIG, 'btcPerCoin') },
   { id: 'chain.satoshiBtc', label: 'Satoshi coins (BTC, never circulate)', section: 'Coin supply', min: 0, max: 2000000, step: 10000, int: true, ...field(CHAIN_CONFIG, 'satoshiBtc') },
   { id: 'chain.maxFeeShareOfFloat', label: 'Max fee, share of outside coin', section: 'Coin supply', min: 0.0005, max: 0.05, step: 0.0005, help: 'Kill bounties are fees from outside holders; each takes at most this share, so they never run out.', ...field(CHAIN_CONFIG, 'maxFeeShareOfFloat') },
-  { id: 'chain.outsideMinerShare', label: 'Outside miners\' share of new coin', section: 'Coin supply', min: 0, max: 0.9, step: 0.01, help: '0 = the players are all the miners.', ...field(CHAIN_CONFIG, 'outsideMinerShare') },
+  { id: 'chain.outsideMinerShare', label: 'Outside miners\' share of new coin', section: 'Coin supply', min: 0, max: 0.9, step: 0.01, help: 'Their coin goes straight to the market (liquidity). 0 = the players are all the miners.', ...field(CHAIN_CONFIG, 'outsideMinerShare') },
   { id: 'market.cycleAmplitude', label: 'Cycle swing (log)', section: 'Market', min: 0, max: 2, step: 0.05, ...field(MARKET_CONFIG, 'cycleAmplitude') },
   { id: 'market.cyclePeriodWaves', label: 'Cycle length (waves)', section: 'Market', min: 2, max: 24, step: 1, int: true, ...field(MARKET_CONFIG, 'cyclePeriodWaves') },
   { id: 'market.cyclePeakDelayWaves', label: 'Peak waves after halving', section: 'Market', min: 0, max: 12, step: 1, int: true, ...field(MARKET_CONFIG, 'cyclePeakDelayWaves') },

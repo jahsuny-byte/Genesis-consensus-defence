@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { GameEngine, GameState } from '@/core/state';
 import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import { getCyclePhase, getMarketDepth, quoteSale } from '@/systems/market';
-import { getCirculatingCoin, getHeightAtWave, getMaxCirculatingCoin, getNextHalvingWave, getPlayerIssuance } from '@/systems/chain';
+import { getCirculatingCoin, getHeightAtWave, getMaxCirculatingCoin, getNextHalvingWave, getPlayerIssuance, getWaveIssuance } from '@/systems/chain';
 import { planSend } from '@/systems/sends';
 import { fmt } from './ui';
 
@@ -44,6 +44,7 @@ export function MarketDepth({ engine, state }: { engine: GameEngine; state: Game
   const circ = getCirculatingCoin(height);
   const maxCirc = getMaxCirculatingCoin();
   const issuance = getPlayerIssuance(sw);
+  const toMarket = Math.max(0, getWaveIssuance(sw) - issuance);
   const halvingIn = getNextHalvingWave(sw) - 1 - sw;
 
   // Depth curve: price after selling x coin, coloured by how tough the sends get.
@@ -76,7 +77,7 @@ export function MarketDepth({ engine, state }: { engine: GameEngine; state: Game
       </div>
       <div className="flex justify-between mono text-[10px] text-[hsl(var(--muted-foreground))] mt-0.5" data-testid="text-chain-supply">
         <span className="whitespace-nowrap">block {Math.round(height).toLocaleString()}</span>
-        <span className="whitespace-nowrap">+{fmt(issuance, 1)} C/wave</span>
+        <span className="whitespace-nowrap" title="New coin per wave: to the players' pools / to the market from outside miners">+{fmt(issuance, 1)} pools +{fmt(toMarket, 1)} mkt</span>
         <span className="whitespace-nowrap">{halvingIn <= 0 ? 'halving now' : `halving ${halvingIn}w`}</span>
       </div>
 
