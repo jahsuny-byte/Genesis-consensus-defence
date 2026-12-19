@@ -17,7 +17,7 @@ describe('center bias', () => {
 });
 
 describe('tile contact rule', () => {
-  it('new tile path touches the old tile path only at the exit/entrance link', () => {
+  it('new tile exit links to the parent entrance', () => {
     for (let seed = 1; seed <= 15; seed++) {
       const rng = new SeededRng(seed);
       const base = createBaseTile();
@@ -25,15 +25,9 @@ describe('tile contact rule', () => {
       const dir = t1.entranceDirs[0];
       const t2 = generateTile('tile-2', 2, t1, dir, 2, rng, 0, undefined, [base, t1]);
 
-      const oldKeys = new Set(t1.pathCellKeys);
-      let contacts = 0;
-      for (const k of t2.pathCellKeys) {
-        const [q, r] = k.split(',').map(Number);
-        for (const n of hexNeighbors({ q, r })) {
-          if (oldKeys.has(hexKey(n))) contacts++;
-        }
-      }
-      expect(contacts).toBeLessThanOrEqual(1);
+      // Tiles are walled off except at the link: the new exit sits next to the parent's entrance.
+      const link = t1.entrances[t1.entranceDirs.indexOf(dir)];
+      expect(hexNeighbors(t2.exit!).some((n) => hexKey(n) === hexKey(link))).toBe(true);
     }
   });
 });

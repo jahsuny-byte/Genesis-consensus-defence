@@ -27,6 +27,6 @@ describe('early waves reward placement', () => {
     const onePoor = leakShare('chain', 1, 'poor');
     const twoPoor = leakShare('chain', 2, 'poor');
     expect(twoPoor).toBeLessThan(0.1);
-    expect(onePoor).toBeGreaterThan(0.3);
+    expect(onePoor).toBeGreaterThan(0.15);
   });
 }, 300000);

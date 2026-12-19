@@ -91,9 +91,9 @@ export class MapScene extends Phaser.Scene {
       .setVisible(false);
 
     // Center camera nicely between base (0,0) and the first two tiles
-    const initialFocus = hexToPixel({ q: 5, r: 4 }, HEX_SIZE);
+    const initialFocus = hexToPixel({ q: TRI_SIDE + 1, r: TRI_SIDE }, HEX_SIZE);
     this.cameras.main.centerOn(initialFocus.x, initialFocus.y);
-    this.cameras.main.setZoom(0.95);
+    this.cameras.main.setZoom(0.8);
 
     this.setupInput();
     this.bindEngineEvents();
@@ -191,9 +191,9 @@ export class MapScene extends Phaser.Scene {
   }
 
   public resetCamera(): void {
-    const focus = hexToPixel({ q: 5, r: 4 }, HEX_SIZE);
+    const focus = hexToPixel({ q: TRI_SIDE + 1, r: TRI_SIDE }, HEX_SIZE);
     this.cameras.main.pan(focus.x, focus.y, 350, 'Sine.easeInOut');
-    this.cameras.main.setZoom(0.95);
+    this.cameras.main.setZoom(0.8);
   }
 
   /** Centers on the mempool and zooms out to show all six boards. */
@@ -255,6 +255,7 @@ export class MapScene extends Phaser.Scene {
     for (const tile of state.tiles) {
       const cells = getTileCellsOf(tile);
       const pathSet = new Set(tile.pathCellKeys);
+      const rockSet = new Set(tile.obstacleKeys ?? []);
 
       for (const cell of cells) {
         const pt = hexToPixel(cell, HEX_SIZE);
@@ -278,6 +279,10 @@ export class MapScene extends Phaser.Scene {
         } else if (isExit) {
           fillColor = 0x1e3a5f;
           strokeColor = 0x38bdf8;
+        } else if (rockSet.has(key)) {
+          fillColor = 0x2a2f3a;
+          strokeColor = 0x52525b;
+          strokeAlpha = 0.9;
         } else if (isPath) {
           fillColor = 0x1d2d44;
           strokeColor = 0x3b82f6;
@@ -352,6 +357,12 @@ export class MapScene extends Phaser.Scene {
           isSelectable ? 0.45 : 0.2,
           1,
         );
+      }
+      // Rocks are visible before the tile is revealed, so players can plan the maze.
+      for (const k of candidate.previewTile.obstacleKeys ?? []) {
+        const [q, r] = k.split(',').map(Number);
+        const pt = hexToPixel({ q, r }, HEX_SIZE);
+        this.drawHexPoly(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 0.8, 0x2a2f3a, isSelectable ? 0.9 : 0.5, 0x52525b, 0.7, 1);
       }
 
       const centerPt = hexToPixel(candidate.center, HEX_SIZE);
@@ -440,7 +451,7 @@ export class MapScene extends Phaser.Scene {
       const tiles = bot.engine.state.tiles;
       let cells = 0;
       for (const t of tiles) cells += t.pathCellKeys.length;
-      const key = `${bot.engine.state.seed}:${tiles.length}:${cells}`;
+      const key = `${bot.engine.state.seed}:${tiles.length}:${cells}:${bot.engine.state.routeVersion ?? 0}`;
       if (!matchChanged && this.botStaticKeys[i] === key) return;
       this.botStaticKeys[i] = key;
       let g = this.botStaticLayers[i];
@@ -455,9 +466,15 @@ export class MapScene extends Phaser.Scene {
       for (const tile of tiles) {
         if (tile.isBase) continue;
         const pathSet = new Set(tile.pathCellKeys);
+        const rockSet = new Set(tile.obstacleKeys ?? []);
         for (const cell of getTileCellsOf(tile)) {
           const pt = rotateToWedge(hexToPixel(cell, HEX_SIZE), bot.poolId);
-          const isPath = pathSet.has(hexKey(cell));
+          const k = hexKey(cell);
+          if (rockSet.has(k)) {
+            this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 0.8, 0x2a2f3a, 0.9, 0x52525b, 0.6, 1);
+            continue;
+          }
+          const isPath = pathSet.has(k);
           this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 0.8, isPath ? 0x1a2232 : 0x0d1320, 0.9, color, isPath ? 0.45 : 0.18, 1);
         }
         for (const p of tile.paths) {
@@ -479,7 +496,7 @@ export class MapScene extends Phaser.Scene {
     if (!matchChanged) return;
     this.poolLabels.removeAll(true);
     // Pool name labels just outside the mempool, one per wedge.
-    const labelAnchor = hexToPixel({ q: 5, r: 4 }, HEX_SIZE);
+    const labelAnchor = hexToPixel({ q: TRI_SIDE + 1, r: TRI_SIDE }, HEX_SIZE);
     for (let id = 0; id < CONSENSUS_CONFIG.poolCount; id++) {
       const pool = consensus.pools[id];
       if (!pool) continue;

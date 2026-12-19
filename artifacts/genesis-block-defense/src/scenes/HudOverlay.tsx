@@ -173,7 +173,7 @@ export function TowerBuildBar({ engine, state }: { engine: GameEngine; state: Ga
 export function DebugBar({ engine, state, onOpenSave, onOpenTuning }: { engine: GameEngine; state: GameState; onOpenSave: () => void; onOpenTuning?: () => void }) {
   const [tileConfigOpen, setTileConfigOpen] = useState(false);
   const ov = state.debugTileOverrides;
-  const hasOverride = ov.entranceCount !== null || ov.pathLength !== null;
+  const hasOverride = ov.entranceCount !== null;
 
   return (
     <div className="pointer-events-auto flex flex-col items-start gap-1.5">
@@ -197,35 +197,6 @@ export function DebugBar({ engine, state, onOpenSave, onOpenTuning }: { engine: 
                 {n === null ? 'Auto' : n}
               </button>
             ))}
-          </div>
-          <div className="flex items-center justify-between mb-1">
-            <span className="label !text-[9px]">Path Length</span>
-            <div className="flex items-center gap-1.5">
-              <span className="mono text-[11px] text-[var(--cyan)]">
-                {ov.pathLength === null ? 'Auto' : `${ov.pathLength} hex`}
-              </span>
-              {ov.pathLength !== null && (
-                <button
-                  className="btn btn-sm !h-5 !px-1.5 text-[10px]"
-                  onClick={() => engine.setDebugTileOverrides({ pathLength: null })}
-                >
-                  Auto
-                </button>
-              )}
-            </div>
-          </div>
-          <input
-            type="range"
-            className="range"
-            min={2}
-            max={8}
-            value={ov.pathLength ?? 4}
-            onChange={(e) => engine.setDebugTileOverrides({ pathLength: Number(e.target.value) })}
-            data-testid="input-override-path-length"
-          />
-          <div className="flex justify-between mono text-[9px] text-[hsl(var(--muted-foreground))] mt-0.5">
-            <span>2 hex</span>
-            <span>8 hex</span>
           </div>
         </div>
       )}

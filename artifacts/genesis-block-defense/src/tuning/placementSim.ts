@@ -5,7 +5,8 @@
  */
 import { GameEngine } from '@/core/state';
 import { hexDistance, hexKey, type HexCoord } from '@/core/hex';
-import { getTileCellsOf } from '@/systems/tileGen';
+import { findTileAt, getTileCellsOf } from '@/systems/tileGen';
+import { routeTile } from '@/systems/maze';
 import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
 
@@ -41,7 +42,20 @@ export function scoreCells(engine: GameEngine, type: AttackModifierId): { cell: 
   const tiles = engine.state.tiles.filter((t) => !t.isBase);
   const pathCells: HexCoord[] = [];
   for (const t of tiles) for (const p of t.paths) pathCells.push(...p);
+  const pathKeys = new Set(pathCells.map(hexKey));
+  const blocked = engine.blockedKeys();
   const r = coverRadius(type);
+  // Building on the route reroutes creeps; score against the route the tower would make.
+  const routeAfter = (cell: HexCoord): HexCoord[] => {
+    const tile = findTileAt(cell, engine.state.tiles);
+    if (!tile || !pathKeys.has(hexKey(cell))) return pathCells;
+    const next = new Set(blocked);
+    next.add(hexKey(cell));
+    const own = new Set(tile.pathCellKeys);
+    const rest = pathCells.filter((c) => !own.has(hexKey(c)));
+    for (const p of routeTile(tile, getTileCellsOf(tile), next)) if (p) rest.push(...p);
+    return rest;
+  };
   const out: { cell: HexCoord; cover: number }[] = [];
   const seen = new Set<string>();
   for (const t of engine.state.tiles) {
@@ -51,7 +65,7 @@ export function scoreCells(engine: GameEngine, type: AttackModifierId): { cell: 
       seen.add(k);
       if (!engine.canPlaceTowerAt(cell)) continue;
       let cover = 0;
-      for (const pc of pathCells) if (hexDistance(pc, cell) <= r) cover += 1;
+      for (const pc of routeAfter(cell)) if (hexDistance(pc, cell) <= r) cover += 1;
       if (cover > 0) out.push({ cell, cover });
     }
   }

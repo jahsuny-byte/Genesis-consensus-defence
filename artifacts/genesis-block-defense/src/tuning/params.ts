@@ -1,7 +1,7 @@
 import { DIFFICULTY_PRESETS } from '@/data/bannerRules';
 import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { ECONOMY_CONFIG, MINING_HARDWARE, MINING_HARDWARE_ORDER, POWER_SOURCES, POWER_SOURCE_ORDER } from '@/data/economy';
-import { CENTER_BIAS, DEAD_END } from '@/data/tileBias';
+import { CENTER_BIAS, DEAD_END, MAZE_CONFIG } from '@/data/tileBias';
 import { BASE_TOWER_CONFIG, TOWER_UPKEEP_CONFIG } from '@/data/towers';
 import { BOT_CONFIG, TUNING } from '@/data/tuning';
 import { WAVE_CONFIG } from '@/data/waves';
@@ -216,6 +216,8 @@ export const PARAMS: TuneParam[] = [
   { id: 'upkeep.minThrottle', label: 'Fire rate when upkeep unpaid', section: S[7], min: 0, max: 1, step: 0.05, level: -1, help: '0.5 = towers fire at half speed if no upkeep is paid.', ...field(TOWER_UPKEEP_CONFIG, 'minThrottle') },
 
   // Map generation
+  { id: 'map.rockShare', label: 'Rock share per tile', section: S[8], min: 0, max: 0.6, step: 0.01, help: 'Share of free tile cells that start as rocks.', ...field(MAZE_CONFIG, 'obstacleShare') },
+  { id: 'map.rockCluster', label: 'Rock cluster chance', section: S[8], min: 0, max: 0.9, step: 0.01, help: 'Chance a rock grows into a short wall.', ...field(MAZE_CONFIG, 'clusterChance') },
   { id: 'map.centerBias', label: 'Center bias weight', section: S[8], min: 0, max: 10, step: 0.1, ...field(CENTER_BIAS, 'weight') },
   { id: 'map.breakawayMin', label: 'Breakaway chance, wave 1', section: S[8], min: 0, max: 1, step: 0.01, ...field(CENTER_BIAS, 'breakawayMin') },
   { id: 'map.breakawayMax', label: 'Breakaway chance, late', section: S[8], min: 0, max: 1, step: 0.01, ...field(CENTER_BIAS, 'breakawayMax') },

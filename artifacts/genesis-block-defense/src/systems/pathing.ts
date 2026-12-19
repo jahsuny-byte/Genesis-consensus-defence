@@ -38,62 +38,23 @@ export function buildFullHexPath(
       result.push(current.center);
       break;
     }
-
     const tilePath = current.paths[useEntranceIdx] ?? current.paths[0];
     if (!tilePath || tilePath.length === 0) {
       if (current.exit) result.push(current.exit);
     } else if (mode === 'flying') {
-      // Flying enemies ignore the winding path and go straight from entrance to exit
-      result.push(tilePath[0]);
-      result.push(tilePath[tilePath.length - 1]);
+      // Flyers ignore the maze: straight from entrance to exit.
+      result.push(tilePath[0], tilePath[tilePath.length - 1]);
     } else if (mode === 'climbing') {
-      // Climbing enemies cut corners across non-path cells adjacent to the path
-      const cut = applyClimbingShortcuts(tilePath);
-      result.push(...cut);
+      result.push(...applyClimbingShortcuts(tilePath));
     } else {
       result.push(...tilePath);
     }
-
     if (!current.parentTileId) break;
     const parent = tileMap.get(current.parentTileId);
     if (!parent) break;
-
-    if (parent.isBase) {
-      result.push(parent.center);
-      break;
-    }
-
-    // When entering the parent tile from current's exit, pick the closest entrance/path point on parent
-    const lastCell = result[result.length - 1];
-    let bestPathIdx = 0;
-    let bestStartOffset = 0;
-    let bestDist = Infinity;
-
-    parent.paths.forEach((p, pIdx) => {
-      p.forEach((cell, cIdx) => {
-        const d = hexDistance(lastCell, cell);
-        if (d < bestDist) {
-          bestDist = d;
-          bestPathIdx = pIdx;
-          bestStartOffset = cIdx;
-        }
-      });
-    });
-
-    const parentPath = parent.paths[bestPathIdx] ?? parent.paths[0];
-    if (parentPath) {
-      const sliced = parentPath.slice(bestStartOffset);
-      if (mode === 'flying') {
-        result.push(sliced[sliced.length - 1]);
-      } else if (mode === 'climbing') {
-        result.push(...applyClimbingShortcuts(sliced));
-      } else {
-        result.push(...sliced);
-      }
-    }
-
-    current = parent.parentTileId ? tileMap.get(parent.parentTileId) : undefined;
-    useEntranceIdx = 0;
+    // Enter the parent through the entrance on the shared side.
+    useEntranceIdx = Math.max(0, parent.entranceDirs.indexOf(current.parentDirectionIdx ?? -1));
+    current = parent;
   }
 
   return deduplicateConsecutive(result);

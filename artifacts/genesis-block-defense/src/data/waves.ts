@@ -28,7 +28,7 @@ export interface WaveConfig {
 export const WAVE_CONFIG: WaveConfig = {
   // Tuned with tuning/placementSim.ts: one well-placed easy/medium tower (or two
   // poorly placed) clears waves 1-3; after that ~1-2 towers per wave keep up.
-  baseEnemyHp: 20,
+  baseEnemyHp: 18,
   hpGrowthPerWave: 1.2,
   hpLateGrowthPerWave: 1.03,
   hpKneeWave: 14,

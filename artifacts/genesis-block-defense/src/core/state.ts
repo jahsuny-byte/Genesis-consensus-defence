@@ -89,6 +89,7 @@ import {
 } from '@/systems/targeting';
 import type { TowerSlotEntry } from '@/systems/bannerSystem';
 import { planSend, type SendPlan } from '@/systems/sends';
+import { keepsTileOpen, repathEnemy, rerouteTiles } from '@/systems/reroute';
 import { advanceMarketRound, createInitialMarket, getAdoptionCountMult, quoteSale, refreshReserves } from '@/systems/market';
 import {
   MERGE_CONFIG,
@@ -142,6 +143,8 @@ export interface GameState {
   paused: boolean;
 
   tiles: TileData[];
+  /** Bumped whenever creep routes change (buildings placed or removed). */
+  routeVersion: number;
   frontier: FrontierCandidate[];
   activeWaveTileId: string | null;
 
@@ -255,6 +258,7 @@ export function createInitialGameState(seed: number = SIMULATION_CONFIG.defaultS
     ),
     codex: [],
 
+    routeVersion: 0,
     debugTileOverrides: {
       entranceCount: null,
       pathLength: null,
@@ -335,6 +339,22 @@ export class GameEngine {
     }
   }
 
+  /** Cells creeps can't walk through: towers (and later, power buildings). */
+  public blockedKeys(): Set<string> {
+    return new Set(this.state.towers.map((t) => hexKey({ q: t.q, r: t.r })));
+  }
+
+  /** Recomputes all creep routes around buildings and moves live creeps onto them. */
+  public rerouteAll(): void {
+    const blocked = this.blockedKeys();
+    this.state.tiles = rerouteTiles(this.state.tiles, blocked);
+    this.rebuildTileMap();
+    this.state.routeVersion = (this.state.routeVersion ?? 0) + 1;
+    const active = this.state.activeWaveTileId ? this.tileMap.get(this.state.activeWaveTileId) : undefined;
+    if (!active) return;
+    for (const e of this.state.enemies) repathEnemy(e, active, this.tileMap, this.state.tiles, blocked);
+  }
+
   private syncRng(): void {
     this.state.rng = this.rng.getState();
   }
@@ -411,7 +431,7 @@ export class GameEngine {
     }
     this.state = loaded;
     this.rng = SeededRng.fromState(loaded.rng);
-    this.rebuildTileMap();
+    this.rerouteAll();
     this.events.emit('toast', { message: 'Game state loaded from JSON', tone: 'success' });
     // Bot boards are not saved yet; the match rebuilds them.
     this.match?.onReset?.(this);
@@ -464,8 +484,10 @@ export class GameEngine {
   }
 
   public canPlaceTowerAt(cell: HexCoord): boolean {
-    const occupied = new Set(this.state.towers.map((t) => hexKey({ q: t.q, r: t.r })));
-    return isCellBuildable(cell, this.state.tiles, occupied);
+    const occupied = this.blockedKeys();
+    if (!isCellBuildable(cell, this.state.tiles, occupied)) return false;
+    // No blocking: every entrance must still reach its tile's exit.
+    return keepsTileOpen(cell, this.state.tiles, occupied);
   }
 
   public placeTower(cell: HexCoord, buildType?: AttackModifierId): CombatTower | null {
@@ -520,6 +542,7 @@ export class GameEngine {
     };
 
     this.state.towers.push(tower);
+    this.rerouteAll();
     this.state.selectedTowerId = tower.id;
     this.events.emit('toast', {
       message: `Placed ${ATTACK_MODIFIERS[towerType].name} (-${cost} Hash)`,
@@ -561,7 +584,7 @@ export class GameEngine {
         : trimUnusedExits(this.state.tiles[parentIdx], candidate.directionIdx);
     }
     this.state.tiles.push(revealed);
-    this.rebuildTileMap();
+    this.rerouteAll();
     this.state.wave = nextWave;
     this.state.activeWaveTileId = revealed.id;
     this.state.phase = 'wave_active';
@@ -587,7 +610,7 @@ export class GameEngine {
     this.match?.onWaveStarted?.(this);
     this.events.emit('focusTile', revealed.center);
     this.events.emit('toast', {
-      message: `Wave ${nextWave} started — ${revealed.entrances.length} entrance(s), path len ${revealed.pathLength}`,
+      message: `Wave ${nextWave} started — ${revealed.entrances.length} entrance(s), route ${revealed.pathLength}`,
       tone: 'info',
     });
     this.notify();
@@ -1141,6 +1164,7 @@ export class GameEngine {
     a.nonceStacks = 0;
     a.priorityList = a.priorityList.filter((id) => kept.some((k) => k.entryId === id));
     this.state.towers = this.state.towers.filter((t) => t.id !== b.id);
+    this.rerouteAll();
     this.state.selectedTowerId = a.id;
     this.events.emit('toast', { message: `Merged into ${getPoolName(a.poolTypes)} (-${cost} hash)`, tone: 'success' });
     this.notify();
@@ -1204,6 +1228,7 @@ export class GameEngine {
 
     // Banked banners are unaffected
     this.state.towers.splice(idx, 1);
+    this.rerouteAll();
     this.events.emit('toast', {
       message: `Sold ${this.getTowerDisplayName(tower)} (+${refund} Hash). Banked banners preserved.`,
       tone: 'info',

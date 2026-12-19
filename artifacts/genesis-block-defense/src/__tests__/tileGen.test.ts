@@ -3,7 +3,8 @@ import { hexDistance, hexEquals, hexKey, hexNeighbors } from '@/core/hex';
 import { SeededRng } from '@/core/rng';
 import { FIRST_TRI, MEMPOOL_CELLS, cellToTri, triCells, triKey, triNeighbors } from '@/core/tri';
 import { GameEngine } from '@/core/state';
-import { createBaseTile, generateTile, generateWindingPath, getTileCellsOf } from '@/systems/tileGen';
+import { createBaseTile, generateTile, getTileCellsOf } from '@/systems/tileGen';
+import { openCells, bfsPath } from '@/systems/maze';
 
 function assertInduced(path: { q: number; r: number }[]): void {
   const pathSet = new Set(path.map(hexKey));
@@ -14,22 +15,22 @@ function assertInduced(path: { q: number; r: number }[]): void {
 }
 
 describe('triangle lattice', () => {
-  it('up triangles have 10 cells, down triangles 6, and cells map back to their triangle', () => {
+  it('up triangles have 21 cells, down triangles 15, and cells map back to their triangle', () => {
     for (let i = 0; i < 4; i++) {
       for (let j = 0; j < 4; j++) {
         for (const up of [true, false]) {
           const t = { i, j, up };
-          expect(triCells(t).length).toBe(up ? 10 : 6);
+          expect(triCells(t).length).toBe(up ? 21 : 15);
           for (const c of triCells(t)) expect(triKey(cellToTri(c)!)).toBe(triKey(t));
         }
       }
     }
   });
 
-  it('the mempool is up(0,0) of every wedge plus the origin (the 61-cell hexagon)', () => {
-    expect(MEMPOOL_CELLS.length).toBe(61);
+  it('the mempool is up(0,0) of every wedge plus the origin (the 127-cell hexagon)', () => {
+    expect(MEMPOOL_CELLS.length).toBe(127);
     for (const c of triCells({ i: 0, j: 0, up: true })) {
-      expect(hexDistance(c, { q: 0, r: 0 })).toBeLessThanOrEqual(4);
+      expect(hexDistance(c, { q: 0, r: 0 })).toBeLessThanOrEqual(6);
     }
     // The first tile touches the mempool.
     const mem = new Set(MEMPOOL_CELLS.map(hexKey));
@@ -72,30 +73,40 @@ describe('tile & path generation', () => {
           }
         });
         expect(tile.pathLength).toBeGreaterThanOrEqual(2);
-        expect(tile.pathLength).toBeLessThanOrEqual(tile.tri!.up ? 10 : 6);
+        expect(tile.pathLength).toBeLessThanOrEqual(tile.tri!.up ? 21 : 15);
+        // Every tile has rocks, and routes never cross them.
+        const rocks = new Set(tile.obstacleKeys ?? []);
+        expect(rocks.size).toBeGreaterThan(0);
+        for (const path of tile.paths) for (const c of path) expect(rocks.has(hexKey(c))).toBe(false);
       }
     }
   }, 120000);
 
-  it('winds toward the target length inside an up triangle', () => {
-    const rng = new SeededRng(9001);
-    const cells = triCells({ i: 1, j: 1, up: true });
-    const start = cells[0];
-    const goal = cells[cells.length - 1];
-    const p = generateWindingPath(cells, start, goal, 7, rng);
-    expect(p.length).toBeGreaterThanOrEqual(5);
-    assertInduced(p);
+  it('refuses placements that block a route, so every maze has a finite max length', () => {
+    for (const seed of [11, 12, 13]) {
+      const e = new GameEngine(seed);
+      e.state.economy.hash = 1e9;
+      const tile = e.state.tiles[1];
+      const cells = getTileCellsOf(tile);
+      // Fill every legal cell; the engine must keep the tile open throughout.
+      for (let pass = 0; pass < 3; pass++) {
+        for (const c of cells) if (e.canPlaceTowerAt(c)) e.placeTower(c);
+      }
+      const t = e.state.tiles[1];
+      const open = openCells(cells, t.obstacleKeys, e.blockedKeys());
+      for (const en of t.entrances) expect(bfsPath(open, en, t.exit!)).not.toBeNull();
+      expect(t.paths[0].length).toBeLessThanOrEqual(cells.length);
+      expect(t.paths[0].length).toBeGreaterThanOrEqual(tile.paths[0].length);
+    }
   });
 
-  it('applies debug entrance/pathLength overrides, capped at 2 entrances', () => {
+  it('applies debug entrance overrides, capped at 2 entrances', () => {
     const rng = new SeededRng(321);
     const base = createBaseTile();
     const t1 = generateTile('tile-1', 1, base, 0, 1, rng, 0, undefined, [base]);
     expect(triKey(t1.tri!)).toBe(triKey(FIRST_TRI));
     expect(t1.entrances.length).toBe(1);
-    const t2 = generateTile('tile-2', 2, base, 0, 1, rng, 0, { entranceCount: 4, pathLength: 5 }, [base]);
+    const t2 = generateTile('tile-2', 2, base, 0, 1, rng, 0, { entranceCount: 4 }, [base]);
     expect(t2.entrances.length).toBe(2);
-    expect(t2.pathLength).toBeGreaterThanOrEqual(3);
-    expect(t2.pathLength).toBeLessThanOrEqual(5);
   });
 });

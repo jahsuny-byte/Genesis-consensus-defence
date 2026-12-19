@@ -5,11 +5,11 @@ import { HEX_SIZE, TILE_RADIUS, getTileCells, hexKey, hexNeighbors, hexToPixel, 
  * rotated by 60 degrees k times, partitions the plane around the mempool exactly.
  *
  * Wedge-local coords: a = q - 1, b = r. The wedge is cut into parallelograms of side
- * TRI_SIDE, each split into an "up" triangle (x + y < TRI_SIDE, 10 cells) and a "down"
- * triangle (x + y >= TRI_SIDE, 6 cells). up(0,0) plus the origin is the mempool,
- * the same 61-cell hexagon as before. The first player tile is always down(0,0).
+ * TRI_SIDE, each split into an "up" triangle (x + y < TRI_SIDE, 21 cells) and a "down"
+ * triangle (x + y >= TRI_SIDE, 15 cells). up(0,0) plus the origin is the mempool,
+ * a 127-cell hexagon. The first player tile is always down(0,0).
  */
-export const TRI_SIDE = 4;
+export const TRI_SIDE = TILE_RADIUS; // 6: up tiles 21 cells, down tiles 15, mempool 127
 
 export interface TriId {
   i: number;

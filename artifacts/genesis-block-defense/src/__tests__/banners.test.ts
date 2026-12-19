@@ -22,7 +22,7 @@ import {
 function placeTestTower(engine: GameEngine, type: 'chain' | 'penetration' | 'splash' | 'aura' | 'dot' | 'armor_reduction' = 'chain', idx = 0) {
   const tile1 = engine.state.tiles[1];
   const pathSet = new Set(tile1.pathCellKeys);
-  const cells = getTileCellsOf(tile1).filter((c) => !pathSet.has(hexKey(c)));
+  const cells = getTileCellsOf(tile1).filter((c) => !pathSet.has(hexKey(c)) && engine.canPlaceTowerAt(c));
   engine.setSelectedBuildType(type);
   return engine.placeTower(cells[idx])!;
 }

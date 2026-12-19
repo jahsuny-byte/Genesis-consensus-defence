@@ -8,8 +8,8 @@ export interface Point2D {
   y: number;
 }
 
-export const TILE_RADIUS = 4;
-export const TILE_CELL_COUNT = 1 + 3 * TILE_RADIUS * (TILE_RADIUS + 1); // 61
+export const TILE_RADIUS = 6;
+export const TILE_CELL_COUNT = 1 + 3 * TILE_RADIUS * (TILE_RADIUS + 1); // 127
 export const HEX_SIZE = 18; // pixel radius of a single hex cell
 
 /** Axial neighbor unit vectors (pointy-top). */
@@ -23,16 +23,17 @@ export const HEX_DIRECTIONS: readonly HexCoord[] = [
 ] as const;
 
 /**
- * Super-lattice neighbor offsets for radius-4 (61-cell) hex tiles.
- * Determinant of (5,4) and (-4,9) is 5*9 - 4*(-4) = 61, guaranteeing exact tessellation.
+ * Super-lattice neighbor offsets for radius-R hex tiles: (R+1, R) rotated, which tiles
+ * the plane exactly with 1 + 3R(R+1) cells per tile.
  */
+const R = TILE_RADIUS;
 export const TILE_NEIGHBOR_OFFSETS: readonly HexCoord[] = [
-  { q: 5, r: 4 },
-  { q: -4, r: 9 },
-  { q: -9, r: 5 },
-  { q: -5, r: -4 },
-  { q: 4, r: -9 },
-  { q: 9, r: -5 },
+  { q: R + 1, r: R },
+  { q: -R, r: 2 * R + 1 },
+  { q: -2 * R - 1, r: R + 1 },
+  { q: -R - 1, r: -R },
+  { q: R, r: -2 * R - 1 },
+  { q: 2 * R + 1, r: -R - 1 },
 ] as const;
 
 export function hexKey(h: HexCoord): string {

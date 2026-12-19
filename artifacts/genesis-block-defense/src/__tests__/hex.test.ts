@@ -22,8 +22,8 @@ describe('hex math & super-lattice tessellation', () => {
       expect(hexDistance(origin, n)).toBe(1);
     }
 
-    // Rotating (5, 4) by 60 deg steps reproduces all 6 super-lattice offsets
-    const baseOffset: HexCoord = { q: 5, r: 4 };
+    // Rotating (7, 6) by 60 deg steps reproduces all 6 super-lattice offsets
+    const baseOffset: HexCoord = { q: 7, r: 6 };
     for (let step = 0; step < 6; step++) {
       expect(hexRotate60(baseOffset, step)).toEqual(TILE_NEIGHBOR_OFFSETS[step]);
     }
@@ -43,10 +43,10 @@ describe('hex math & super-lattice tessellation', () => {
     }
   });
 
-  it('each radius-4 tile has exactly 61 cells', () => {
+  it('each radius-6 tile has exactly 127 cells', () => {
     const cells = getTileCells({ q: 0, r: 0 });
     expect(cells).toHaveLength(TILE_CELL_COUNT);
-    expect(cells).toHaveLength(61);
+    expect(cells).toHaveLength(127);
   });
 
   it('super-lattice neighbor offsets tessellate with zero overlap and zero gaps', () => {

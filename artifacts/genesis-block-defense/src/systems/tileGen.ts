@@ -25,11 +25,8 @@ import {
   type TriId,
 } from '@/core/tri';
 import { CENTER_BIAS, CURL_RULE, getBreakawayChance, getDeadEndChance } from '@/data/tileBias';
-import {
-  getPathLengthRewardMultiplier,
-  getWaveEntranceCount,
-  getWaveTargetPathLength,
-} from '@/data/waves';
+import { getPathLengthRewardMultiplier, getWaveEntranceCount } from '@/data/waves';
+import { bfsPath, generateObstacles, openCells, routeTile } from './maze';
 
 export interface TileModifier {
   id: string;
@@ -54,7 +51,10 @@ export interface TileData {
   exit: HexCoord | null; // edge cell connecting toward parent tile
   paths: HexCoord[][]; // one path per entrance -> exit
   pathLength: number; // primary path length
-  pathCellKeys: string[]; // all cells occupied by paths (non-buildable)
+  /** Cells on the current creep routes (recomputed whenever buildings change). */
+  pathCellKeys: string[];
+  /** Rock cells: never walkable or buildable. */
+  obstacleKeys?: string[];
   rewardMultiplier: number;
   modifier: TileModifier | null;
   waveNumber: number; // wave that spawned on this tile
@@ -92,9 +92,6 @@ const NO_FOREIGN: ReadonlySet<string> = new Set<string>();
 /** Triangle height in pixels, the unit for the center bias. */
 const TRI_STEP_PX = TRI_SIDE * HEX_SIZE * 1.5;
 
-/** Max path length that fits each triangle shape. */
-export const MAX_PATH_UP = 8;
-export const MAX_PATH_DOWN = 5;
 
 /** All cells of a tile (the mempool hexagon for the base). */
 export function getTileCellsOf(tile: TileData): HexCoord[] {
@@ -127,343 +124,6 @@ function touchesForeign(
   );
 }
 
-function isValidPath(path: HexCoord[], start: HexCoord, goal: HexCoord): boolean {
-  if (path.length < 2) return false;
-  if (!hexEquals(path[0], start) || !hexEquals(path[path.length - 1], goal)) return false;
-  for (let i = 1; i < path.length; i++) {
-    if (hexDistance(path[i - 1], path[i]) !== 1) return false;
-  }
-  return true;
-}
-
-/**
- * Generates a strictly induced (non-self-touching) winding path inside the tile `cells`
- * from `start` to `goal` that aims for `targetLength`.
- *
- * Induced invariant: every interior path hex touches ONLY its predecessor and successor;
- * start and goal touch only 1 other path hex.
- *
- * When `foreign` (path cells of other tiles) is given, no path cell may touch a foreign
- * cell, except the goal touching `link` (the old tile's entrance). If no such path
- * exists, falls back to the unconstrained path.
- */
-export function generateWindingPath(
-  cells: HexCoord[],
-  start: HexCoord,
-  goal: HexCoord,
-  targetLength: number,
-  rng: SeededRng,
-  foreign: ReadonlySet<string> = NO_FOREIGN,
-  link: HexCoord | null = null,
-): HexCoord[] {
-  if (foreign.size > 0) {
-    const constrained = generateWindingPathCore(cells, start, goal, targetLength, rng, foreign, link);
-    if (isValidPath(constrained, start, goal)) return constrained;
-  }
-  return generateWindingPathCore(cells, start, goal, targetLength, rng, NO_FOREIGN, null);
-}
-
-function generateWindingPathCore(
-  cells: HexCoord[],
-  start: HexCoord,
-  goal: HexCoord,
-  targetLength: number,
-  rng: SeededRng,
-  foreign: ReadonlySet<string>,
-  link: HexCoord | null,
-): HexCoord[] {
-  const shortestPath = findShortestPath(cells, start, goal, rng, foreign, link);
-  if (!isValidPath(shortestPath, start, goal)) return shortestPath;
-  return generateWindingPathFast(cells, start, goal, targetLength, rng, foreign, link, shortestPath);
-}
-
-/** Integer-indexed randomized backtracking DFS over the tile's cells. */
-function generateWindingPathFast(
-  tileCells: HexCoord[],
-  start: HexCoord,
-  goal: HexCoord,
-  targetLength: number,
-  rng: SeededRng,
-  foreign: ReadonlySet<string>,
-  link: HexCoord | null,
-  shortestPath: HexCoord[],
-): HexCoord[] {
-  const N = tileCells.length;
-  const index = new Map<string, number>();
-  tileCells.forEach((c, i) => index.set(hexKey(c), i));
-  const cells = tileCells;
-  const startIdx = index.get(hexKey(start)) ?? -1;
-  const goalIdx = index.get(hexKey(goal)) ?? -1;
-  if (startIdx < 0 || goalIdx < 0) return shortestPath;
-
-  const nbr: number[][] = new Array(N);
-  const distGoal = new Int16Array(N);
-  const blocked = new Uint8Array(N);
-  for (let i = 0; i < N; i++) {
-    const c = cells[i];
-    nbr[i] = [];
-    for (const n of hexNeighbors(c)) {
-      const j = index.get(hexKey(n));
-      if (j !== undefined) nbr[i].push(j);
-    }
-    distGoal[i] = hexDistance(c, goal);
-    if (foreign.size > 0 && touchesForeign(c, foreign, i === goalIdx ? link : null)) blocked[i] = 1;
-  }
-
-  const desired = Math.max(shortestPath.length, Math.min(N, targetLength));
-  let bestPath: number[] | null = null;
-  let bestScore = scorePath(shortestPath.length, desired);
-
-  const inPath = new Uint8Array(N);
-  const queue = new Int32Array(N);
-  let visitStamp = 0;
-  const stamp = new Int32Array(N);
-
-  // Can `from` still reach the goal without touching earlier path cells?
-  const canReachGoal = (from: number): boolean => {
-    visitStamp++;
-    let head = 0;
-    let tail = 0;
-    queue[tail++] = from;
-    stamp[from] = visitStamp;
-    while (head < tail) {
-      const c = queue[head++];
-      if (c === goalIdx) return true;
-      for (const n of nbr[c]) {
-        if (stamp[n] === visitStamp) continue;
-        if (blocked[n]) continue;
-        if (n === goalIdx) return true;
-        if (inPath[n]) continue;
-        let touches = false;
-        for (const nn of nbr[n]) {
-          if (inPath[nn]) { touches = true; break; }
-        }
-        if (touches) continue;
-        stamp[n] = visitStamp;
-        queue[tail++] = n;
-      }
-    }
-    return false;
-  };
-
-  const trials = 12;
-  for (let trial = 0; trial < trials; trial++) {
-    const path: number[] = [startIdx];
-    inPath.fill(0);
-    inPath[startIdx] = 1;
-    let steps = 0;
-    const maxSteps = 300;
-    let foundExact = false;
-
-    const dfs = (): void => {
-      if (foundExact || steps >= maxSteps) return;
-      steps++;
-      const curr = path[path.length - 1];
-      if (curr === goalIdx) {
-        const sc = scorePath(path.length, desired);
-        if (sc < bestScore) {
-          bestScore = sc;
-          bestPath = [...path];
-        }
-        if (path.length === desired) foundExact = true;
-        return;
-      }
-      if (path.length >= desired + 2) return;
-
-      const candidates: number[] = [];
-      for (const n of nbr[curr]) {
-        if (inPath[n]) continue;
-        if (blocked[n]) continue;
-        let bad = false;
-        for (const nn of nbr[n]) {
-          if (nn !== curr && inPath[nn]) { bad = true; break; }
-        }
-        if (!bad) candidates.push(n);
-      }
-      if (candidates.length === 0) return;
-
-      if (path.length > 2) {
-        inPath[curr] = 0;
-        const ok = canReachGoal(curr);
-        inPath[curr] = 1;
-        if (!ok) return;
-      }
-
-      const remainingWanted = desired - path.length;
-      const shuffled = rng.shuffle(candidates);
-      shuffled.sort((a, b) => {
-        const da = distGoal[a];
-        const db = distGoal[b];
-        if (remainingWanted > da + 1) return db - da;
-        return da - db;
-      });
-
-      for (const next of shuffled) {
-        if (next === goalIdx && path.length + 1 < desired && shuffled.length > 1) continue;
-        path.push(next);
-        inPath[next] = 1;
-        dfs();
-        inPath[next] = 0;
-        path.pop();
-        if (foundExact || steps >= maxSteps) return;
-      }
-
-      if (candidates.includes(goalIdx) && !foundExact && steps < maxSteps) {
-        path.push(goalIdx);
-        inPath[goalIdx] = 1;
-        dfs();
-        inPath[goalIdx] = 0;
-        path.pop();
-      }
-    };
-
-    dfs();
-    if (bestScore === 0) break;
-  }
-
-  if (!bestPath) return shortestPath;
-  return (bestPath as number[]).map((i) => cells[i]);
-}
-
-/** Skips ahead whenever a cell touches a later, non-adjacent path cell, so the path is induced. */
-function removeChords(path: HexCoord[]): HexCoord[] {
-  const idx = new Map(path.map((c, i) => [hexKey(c), i]));
-  const out: HexCoord[] = [];
-  let i = 0;
-  while (i < path.length) {
-    out.push(path[i]);
-    let next = i + 1;
-    for (const n of hexNeighbors(path[i])) {
-      const j = idx.get(hexKey(n));
-      if (j !== undefined && j > next) next = j;
-    }
-    i = next;
-  }
-  return out;
-}
-
-function isInduced(path: HexCoord[]): boolean {
-  const idx = new Map(path.map((c, i) => [hexKey(c), i]));
-  for (let i = 0; i < path.length; i++) {
-    for (const n of hexNeighbors(path[i])) {
-      const j = idx.get(hexKey(n));
-      if (j !== undefined && Math.abs(j - i) !== 1) return false;
-    }
-  }
-  return true;
-}
-
-function scorePath(len: number, desired: number): number {
-  if (len === desired) return 0;
-  return len < desired ? (desired - len) * 1.2 : (len - desired) * 1.5;
-}
-
-function findShortestPath(
-  cells: HexCoord[],
-  start: HexCoord,
-  goal: HexCoord,
-  rng: SeededRng,
-  foreign: ReadonlySet<string> = NO_FOREIGN,
-  link: HexCoord | null = null,
-): HexCoord[] {
-  const keys = new Set(cells.map(hexKey));
-  const inTile = (h: HexCoord) =>
-    keys.has(hexKey(h)) && !touchesForeign(h, foreign, hexEquals(h, goal) ? link : null);
-  if (!inTile(start) || !inTile(goal)) return [start, goal];
-  const queue: HexCoord[] = [start];
-  const cameFrom = new Map<string, HexCoord | null>();
-  cameFrom.set(hexKey(start), null);
-
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
-    if (hexEquals(curr, goal)) break;
-    const neighbors = rng.shuffle(hexNeighbors(curr).filter(inTile));
-    for (const next of neighbors) {
-      const k = hexKey(next);
-      if (!cameFrom.has(k)) {
-        cameFrom.set(k, curr);
-        queue.push(next);
-      }
-    }
-  }
-  if (!cameFrom.has(hexKey(goal))) return [start, goal];
-
-  const path: HexCoord[] = [];
-  let cur: HexCoord | null = goal;
-  while (cur) {
-    path.push(cur);
-    cur = cameFrom.get(hexKey(cur)) ?? null;
-  }
-  path.reverse();
-  return path;
-}
-
-/**
- * Finds a secondary path from an additional entrance that merges into the primary path.
- * Avoids cells touching other tiles' paths when possible.
- */
-function generateSecondaryPath(
-  cells: HexCoord[],
-  entrance: HexCoord,
-  primaryPath: HexCoord[],
-  rng: SeededRng,
-  foreign: ReadonlySet<string> = NO_FOREIGN,
-): HexCoord[] {
-  const keys = new Set(cells.map(hexKey));
-  const primaryIndex = new Map<string, number>();
-  primaryPath.forEach((c, idx) => primaryIndex.set(hexKey(c), idx));
-
-  if (primaryIndex.has(hexKey(entrance))) {
-    return primaryPath.slice(primaryIndex.get(hexKey(entrance))!);
-  }
-
-  const search = (avoidForeign: boolean) => {
-    const inTile = (h: HexCoord) =>
-      keys.has(hexKey(h)) &&
-      (!avoidForeign || primaryIndex.has(hexKey(h)) || !touchesForeign(h, foreign, null));
-    const queue: HexCoord[] = [entrance];
-    const cameFrom = new Map<string, HexCoord | null>();
-    cameFrom.set(hexKey(entrance), null);
-    let mergeCell: HexCoord | null = null;
-
-    while (queue.length > 0) {
-      const curr = queue.shift()!;
-      if (primaryIndex.has(hexKey(curr))) {
-        mergeCell = curr;
-        break;
-      }
-      const neighbors = rng.shuffle(hexNeighbors(curr).filter(inTile));
-      for (const next of neighbors) {
-        const k = hexKey(next);
-        if (!cameFrom.has(k)) {
-          cameFrom.set(k, curr);
-          queue.push(next);
-        }
-      }
-    }
-    return { mergeCell, cameFrom };
-  };
-
-  let found = foreign.size > 0 ? search(true) : search(false);
-  if (!found.mergeCell && foreign.size > 0) found = search(false);
-  const { mergeCell, cameFrom } = found;
-
-  if (!mergeCell) {
-    return [entrance, ...primaryPath];
-  }
-
-  const prefix: HexCoord[] = [];
-  let cur: HexCoord | null = mergeCell;
-  while (cur) {
-    prefix.push(cur);
-    cur = cameFrom.get(hexKey(cur)) ?? null;
-  }
-  prefix.reverse();
-
-  const mergeIdx = primaryIndex.get(hexKey(mergeCell))!;
-  return [...prefix, ...primaryPath.slice(mergeIdx + 1)];
-}
-
 /**
  * Closes every exit on `tile` except the one facing `keepDir`, so unused branches
  * don't dead-end into tiles revealed later. Freed cells become buildable.
@@ -472,8 +132,7 @@ export function trimUnusedExits(tile: TileData, keepDir: number): TileData {
   if (tile.isBase) return tile;
   const i = tile.entranceDirs.indexOf(keepDir);
   if (i < 0 || tile.entranceDirs.length <= 1) return tile;
-  // A merged branch can touch itself near the merge; cut those shortcuts once it's alone.
-  const path = removeChords(tile.paths[i] ?? tile.paths[0]);
+  const path = tile.paths[i] ?? tile.paths[0];
   return {
     ...tile,
     entrances: [tile.entrances[i]],
@@ -487,27 +146,56 @@ function middleOf<T>(arr: T[]): T {
   return arr[Math.floor(arr.length / 2)];
 }
 
-/** Opens a new exit on `tile` facing side `dir`, with a branch that merges into its main path. */
-export function addExit(tile: TileData, dir: number, allTiles: TileData[], rng: SeededRng): TileData {
-  const foreign = new Set<string>();
-  for (const o of allTiles) if (!o.isBase && o.id !== tile.id) o.pathCellKeys.forEach((k) => foreign.add(k));
-  const own = new Set(tile.pathCellKeys);
+/**
+ * Opens a new exit on `tile` facing side `dir`. The new entrance is a border cell that
+ * the tile's exit can still reach around rocks and `blocked` buildings; if rocks seal the
+ * side, the rocks on the shortest way in are cleared.
+ */
+export function addExit(
+  tile: TileData,
+  dir: number,
+  _allTiles: TileData[],
+  _rng: SeededRng,
+  blocked: ReadonlySet<string> = new Set(),
+): TileData {
+  const cells = getTileCellsOf(tile);
   const slot = tileNeighborTris(tile)[dir];
-  const fullBorder = triBorderCells(tileTri(tile), slot);
-  const border = fullBorder.filter((c) => !own.has(hexKey(c)));
-  const clean = border.filter((c) => !touchesForeign(c, foreign, null));
-  const pool = clean.length > 0 ? clean : border;
-  const entrance = pool.length > 0 ? middleOf(pool) : middleOf(fullBorder);
-  const branch = generateSecondaryPath(getTileCellsOf(tile), entrance, tile.paths[0], rng, foreign);
-  const keys = new Set(tile.pathCellKeys);
-  branch.forEach((c) => keys.add(hexKey(c)));
-  return {
+  const used = new Set([...(tile.exit ? [tile.exit] : []), ...tile.entrances].map(hexKey));
+  const border = triBorderCells(tileTri(tile), slot).filter((c) => !used.has(hexKey(c)) && !blocked.has(hexKey(c)));
+  const mid = (border.length - 1) / 2;
+  const ordered = [...border].sort((a, b) => Math.abs(border.indexOf(a) - mid) - Math.abs(border.indexOf(b) - mid));
+  const open = openCells(cells, tile.obstacleKeys, blocked);
+  let obstacleKeys = [...(tile.obstacleKeys ?? [])];
+  let entrance = ordered.find((c) => open.has(hexKey(c)) && tile.exit && bfsPath(open, c, tile.exit) !== null) ?? null;
+  if (!entrance) {
+    entrance = ordered[0] ?? triBorderCells(tileTri(tile), slot)[0];
+    // Clear rocks along the shortest way in, ignoring rocks.
+    const noRocks = openCells(cells, [], blocked);
+    noRocks.add(hexKey(entrance));
+    const way = tile.exit ? bfsPath(noRocks, entrance, tile.exit) : null;
+    const clear = new Set((way ?? [entrance]).map(hexKey));
+    obstacleKeys = obstacleKeys.filter((k) => !clear.has(k));
+  }
+  const next: TileData = {
     ...tile,
     entrances: [...tile.entrances, entrance],
     entranceDirs: [...tile.entranceDirs, dir],
-    paths: [...tile.paths, branch],
-    pathCellKeys: Array.from(keys),
+    obstacleKeys,
   };
+  return withRoutes(next, blocked);
+}
+
+/** Recomputes a tile's routes (shortest open path per entrance) around `blocked` cells. */
+export function withRoutes(tile: TileData, blocked: ReadonlySet<string> = new Set()): TileData {
+  if (tile.isBase || !tile.exit) return tile;
+  const cells = getTileCellsOf(tile);
+  let routes = routeTile(tile, cells, blocked);
+  // Never strand a tile: if buildings cut a route (shouldn't happen), route around rocks only.
+  if (routes.some((r) => r === null)) routes = routeTile(tile, cells, new Set());
+  const paths = routes.map((r, i) => r ?? [tile.entrances[i], tile.exit!]);
+  const keys = new Set<string>();
+  for (const p of paths) for (const c of p) keys.add(hexKey(c));
+  return { ...tile, paths, pathCellKeys: Array.from(keys) };
 }
 
 /** Creates the base tile (the mempool) at origin (0, 0). */
@@ -643,82 +331,33 @@ export function generateTile(
       : getWaveEntranceCount(waveNumber);
   const entranceCount = Math.max(1, Math.min(dirs.length, requestedEntrances));
 
-  const maxLen = tri.up ? MAX_PATH_UP : MAX_PATH_DOWN;
-  let targetLen: number;
-  if (overrides?.pathLength != null) {
-    targetLen = Math.max(2, Math.min(maxLen, Math.round(overrides.pathLength)));
-  } else {
-    const base = getWaveTargetPathLength(waveNumber) + (tri.up ? 1 : -1);
-    const j = rng.int(-1, 1) + Math.round(frontierQualityBonus);
-    targetLen = Math.max(2, Math.min(maxLen, base + j));
-  }
-
-  // Primary entrance options on the first outward side: clean, not the exit, not next to it.
+  // Entrances: one per outward side used, near the middle of the side and not next to
+  // the exit. Rocks are then scattered so every entrance still reaches the exit.
+  exit = exitOptions[0] ?? exit;
   const borderFor = (d: number) => triBorderCells(tri, neighbors[d]);
-  const entranceOptionsFor = (d: number, avoid: HexCoord[]): HexCoord[] => {
+  const pickEntrance = (d: number, avoid: HexCoord[]): HexCoord | null => {
     const border = borderFor(d).filter((c) => !avoid.some((a) => hexEquals(a, c)));
+    if (border.length === 0) return null;
     const mid = (border.length - 1) / 2;
-    return [...border].sort((a, b) => {
-      const score = (c: HexCoord) =>
-        (touchesForeign(c, foreign, null) ? 10 : 0) + Math.abs(border.indexOf(c) - mid);
-      return score(a) - score(b);
-    });
+    const score = (c: HexCoord) => Math.abs(border.indexOf(c) - mid) + (hexDistance(c, exit) <= 1 ? 10 : 0);
+    return [...border].sort((a, b) => score(a) - score(b))[0];
   };
-
-  // Try every exit/entrance pair; keep the clean path closest to the target length.
-  const exits = exitOptions.length > 0 ? exitOptions : [exit];
-  let primaryPath: HexCoord[] | null = null;
-  let entrance0: HexCoord | null = null;
-  let bestScore = Infinity;
-  let fallback: { p: HexCoord[]; en: HexCoord; ex: HexCoord; score: number } | null = null;
-  exits.forEach((ex, xi) => {
-    entranceOptionsFor(dirs[0], [ex]).forEach((en, ni) => {
-      const p = generateWindingPathCore(cells, en, ex, targetLen, rng, foreign, link);
-      if (!isValidPath(p, en, ex) || !isInduced(p)) return;
-      const score = scorePath(p.length, targetLen) + 0.2 * (xi + ni);
-      const clean = !p.some((c) => touchesForeign(c, foreign, hexEquals(c, ex) ? link : null));
-      if (clean && score < bestScore) {
-        bestScore = score;
-        primaryPath = p;
-        entrance0 = en;
-        exit = ex;
-      } else if (!clean && (!fallback || score < fallback.score)) {
-        fallback = { p, en, ex, score };
-      }
-    });
-  });
-  if (!primaryPath) {
-    const fb = fallback as { p: HexCoord[]; en: HexCoord; ex: HexCoord } | null;
-    if (fb) {
-      primaryPath = fb.p;
-      entrance0 = fb.en;
-      exit = fb.ex;
-    } else {
-      const ex = exits[0];
-      const en = entranceOptionsFor(dirs[0], [ex])[0] ?? borderFor(dirs[0])[0];
-      entrance0 = en;
-      exit = ex;
-      primaryPath = generateWindingPath(cells, en, ex, targetLen, rng, NO_FOREIGN, null);
-    }
-  }
-  const primary: HexCoord[] = primaryPath!;
-
-  const entrances: HexCoord[] = [entrance0!];
-  const entranceDirs: number[] = [dirs[0]];
-  const paths: HexCoord[][] = [primary];
-
-  for (let i = 1; i < entranceCount; i++) {
-    const d = dirs[i];
-    const used = [...entrances, exit];
-    const onPath = new Set(primary.map(hexKey));
-    const options = entranceOptionsFor(d, used);
-    // Prefer a cell off the primary path so the branch is visible.
-    const en = options.find((c) => !onPath.has(hexKey(c))) ?? options[0];
+  const entrances: HexCoord[] = [];
+  const entranceDirs: number[] = [];
+  for (let i = 0; i < entranceCount; i++) {
+    const en = pickEntrance(dirs[i], [exit, ...entrances]);
     if (!en) break;
     entrances.push(en);
-    entranceDirs.push(d);
-    paths.push(generateSecondaryPath(cells, en, primary, rng, foreign));
+    entranceDirs.push(dirs[i]);
   }
+  const obstacleKeys = generateObstacles(cells, exit, entrances, rng);
+  const routed = withRoutes({
+    id: tileId, index, center, tri, parentTileId: parentTile.id, parentDirectionIdx: directionIdx,
+    isBase: false, entrances, entranceDirs, exit, paths: [], pathLength: 0, pathCellKeys: [],
+    obstacleKeys, rewardMultiplier: 1, modifier: null, waveNumber,
+  });
+  const paths = routed.paths;
+  const primary = paths[0];
 
   const pathCellSet = new Set<string>();
   for (const p of paths) for (const c of p) pathCellSet.add(hexKey(c));
@@ -744,6 +383,7 @@ export function generateTile(
     paths,
     pathLength,
     pathCellKeys: Array.from(pathCellSet),
+    obstacleKeys,
     rewardMultiplier,
     modifier,
     waveNumber,
@@ -840,7 +480,7 @@ export function findTileAt(cell: HexCoord, tiles: TileData[]): TileData | null {
     const k = triKey(t);
     for (const tile of tiles) if (tile.tri && triKey(tile.tri) === k) return tile;
   }
-  if (hexDistance(cell, { q: 0, r: 0 }) <= 4) return tiles.find((x) => x.isBase) ?? null;
+  if (hexDistance(cell, { q: 0, r: 0 }) <= TRI_SIDE) return tiles.find((x) => x.isBase) ?? null;
   return null;
 }
 
@@ -854,7 +494,9 @@ export function isCellBuildable(
   if (occupiedTowerKeys.has(key)) return false;
   const tile = findTileAt(cell, tiles);
   if (!tile || tile.isBase) return false;
-  return !tile.pathCellKeys.includes(key);
+  if (tile.obstacleKeys?.includes(key)) return false;
+  if (tile.exit && hexKey(tile.exit) === key) return false;
+  return !tile.entrances.some((e) => hexKey(e) === key);
 }
 
 /** Cell keys of a tile. */

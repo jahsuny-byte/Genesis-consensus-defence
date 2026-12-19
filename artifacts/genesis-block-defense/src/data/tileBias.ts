@@ -45,3 +45,14 @@ export function getDeadEndChance(wave: number): number {
  * tiles around the first corner. Set tileIndex to 6 to force it.
  */
 export const CURL_RULE = { tileIndex: 0, minSharedSides: 2 };
+
+/**
+ * Free mazing: rocks scattered on each tile at generation. Players build around them;
+ * creeps take the shortest open route, so the rocks set each tile's maximum maze length.
+ */
+export const MAZE_CONFIG = {
+  /** Share of a tile's free cells that start as rocks. */
+  obstacleShare: 0.3,
+  /** Chance each rock grows into a neighbouring cell (short walls instead of dots). */
+  clusterChance: 0.45,
+};
