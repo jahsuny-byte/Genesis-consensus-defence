@@ -6,8 +6,9 @@ import { HEX_SIZE, TILE_RADIUS, getTileCells, hexKey, hexNeighbors, hexToPixel, 
  *
  * Wedge-local coords: a = q - 1, b = r. The wedge is cut into parallelograms of side
  * TRI_SIDE, each split into an "up" triangle (x + y < TRI_SIDE, 21 cells) and a "down"
- * triangle (x + y >= TRI_SIDE, 15 cells). up(0,0) plus the origin is the mempool,
- * a 127-cell hexagon. The first player tile is always down(0,0).
+ * triangle (x + y >= TRI_SIDE, 15 cells). up(0,0) plus the origin is the mempool slice.
+ * The first player tile is always down(0,0) and also takes the slice's two outer corners
+ * (17 cells), so the mempool is a 127-cell hexagon minus 12 corner cells (115).
  */
 export const TRI_SIDE = TILE_RADIUS; // 6: up tiles 21 cells, down tiles 15, mempool 127
 
@@ -36,8 +37,23 @@ export function isTriInWedge(t: TriId): boolean {
 /** First player tile, adjacent to the mempool. */
 export const FIRST_TRI: TriId = { i: 0, j: 0, up: false };
 
+/**
+ * The mempool slice up(0,0) has sides of TRI_SIDE cells but the first tile down(0,0) only
+ * TRI_SIDE - 1, so two mempool corner cells would stick out onto the outer edge, where
+ * creeps can pass but nobody can build. They belong to the first tile instead.
+ */
+export const FIRST_TILE_CORNERS: HexCoord[] = [
+  { q: TRI_SIDE, r: 0 },
+  { q: 1, r: TRI_SIDE - 1 },
+];
+
+function isFirstTileCorner(h: HexCoord): boolean {
+  return FIRST_TILE_CORNERS.some((c) => c.q === h.q && c.r === h.r);
+}
+
 /** Triangle containing a wedge-0 cell, or null if the cell is outside wedge 0. */
 export function cellToTri(h: HexCoord): TriId | null {
+  if (isFirstTileCorner(h)) return FIRST_TRI;
   const a = h.q - 1;
   const b = h.r;
   if (a < 0 || b < 0) return null;
@@ -58,9 +74,12 @@ export function triCells(t: TriId): HexCoord[] {
     for (let y = 0; y < TRI_SIDE; y++) {
       for (let x = 0; x < TRI_SIDE; x++) {
         if ((x + y < TRI_SIDE) !== t.up) continue;
-        cells.push({ q: TRI_SIDE * t.i + x + 1, r: TRI_SIDE * t.j + y });
+        const c = { q: TRI_SIDE * t.i + x + 1, r: TRI_SIDE * t.j + y };
+        if (isMempoolTri(t) && isFirstTileCorner(c)) continue;
+        cells.push(c);
       }
     }
+    if (triEquals(t, FIRST_TRI)) cells.push(...FIRST_TILE_CORNERS);
     cellCache.set(k, cells);
   }
   return cells;
@@ -123,6 +142,23 @@ export function triBorderCells(t: TriId, n: TriId): HexCoord[] {
   return triCells(t).filter((c) => hexNeighbors(c).some((nb) => other.has(hexKey(nb))));
 }
 
-/** The mempool: the radius-4 hexagon around the origin. */
-export const MEMPOOL_CELLS: HexCoord[] = getTileCells({ q: 0, r: 0 });
+/** Rotates a cell 60 degrees about the origin (wedge k -> k + 1). */
+function rot60(h: HexCoord): HexCoord {
+  return { q: -h.r, r: h.q + h.r };
+}
+
+/** First-tile corner cells of all six wedges. */
+const ALL_CORNER_KEYS = (() => {
+  const out = new Set<string>();
+  for (let c of FIRST_TILE_CORNERS) {
+    for (let k = 0; k < 6; k++) {
+      out.add(hexKey(c));
+      c = rot60(c);
+    }
+  }
+  return out;
+})();
+
+/** The mempool: the radius-TILE_RADIUS hexagon around the origin, minus every wedge's first-tile corners. */
+export const MEMPOOL_CELLS: HexCoord[] = getTileCells({ q: 0, r: 0 }).filter((c) => !ALL_CORNER_KEYS.has(hexKey(c)));
 export const MEMPOOL_RADIUS = TILE_RADIUS;

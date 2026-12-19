@@ -21,15 +21,24 @@ describe('triangle lattice', () => {
       for (let j = 0; j < 4; j++) {
         for (const up of [true, false]) {
           const t = { i, j, up };
-          expect(triCells(t).length).toBe(up ? 21 : 15);
+          // The mempool slice gives its two outer corners to the first tile.
+          const expected = i === 0 && j === 0 ? (up ? 19 : 17) : up ? 21 : 15;
+          expect(triCells(t).length).toBe(expected);
           for (const c of triCells(t)) expect(triKey(cellToTri(c)!)).toBe(triKey(t));
         }
       }
     }
   });
 
-  it('the mempool is up(0,0) of every wedge plus the origin (the 127-cell hexagon)', () => {
-    expect(MEMPOOL_CELLS.length).toBe(127);
+  it('the mempool is the 127-cell hexagon minus each wedge\'s two first-tile corners', () => {
+    expect(MEMPOOL_CELLS.length).toBe(115);
+    // Wave 1 (seed 1337 case): no mempool cell sits on the outer edge next to an unrevealed slot.
+    for (const c of triCells({ i: 0, j: 0, up: true })) {
+      for (const n of hexNeighbors(c)) {
+        const t = cellToTri(n);
+        if (t) expect(t.up && !(t.i === 0 && t.j === 0)).toBe(false);
+      }
+    }
     for (const c of triCells({ i: 0, j: 0, up: true })) {
       expect(hexDistance(c, { q: 0, r: 0 })).toBeLessThanOrEqual(6);
     }
