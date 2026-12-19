@@ -6,6 +6,8 @@ import { getCirculatingCoin, getHeightAtWave, getMaxCirculatingCoin, getNextHalv
 import { planSend } from '@/systems/sends';
 import { fmt } from './ui';
 
+const fmtBig = (n: number) => (n >= 1e6 ? `${fmt(n / 1e6, 1)}M` : n >= 1e3 ? `${fmt(n / 1e3, 1)}k` : fmt(n, 0));
+
 function describeSend(types: string[]): string {
   if (types.length === 0) return 'nothing';
   const counts = new Map<string, number>();
@@ -67,11 +69,13 @@ export function MarketDepth({ engine, state }: { engine: GameEngine; state: Game
         <span style={{ color: PHASE_COLOR[phase] }} data-testid="text-cycle-phase">{phase}</span>
         <span>adoption {fmt(m.adoption * 100, 0)}%</span>
         <span className={m.fud > 0.5 ? 'text-[var(--danger)]' : ''}>FUD {fmt(m.fud * 100, 0)}%</span>
-        <span>depth {fmt(depth, 0)} C</span>
+      </div>
+      <div className="flex justify-between mono text-[10px] mt-0.5" data-testid="text-liquidity">
+        <span className="whitespace-nowrap">liquidity {fmt(depth, 1)} C / ${fmtBig(m.fiatReserve ?? 0)}</span>
+        <span className="whitespace-nowrap">supply {fmt(circ, 0)}/{fmt(maxCirc, 0)} C</span>
       </div>
       <div className="flex justify-between mono text-[10px] text-[hsl(var(--muted-foreground))] mt-0.5" data-testid="text-chain-supply">
-        <span className="whitespace-nowrap">#{Math.round(height).toLocaleString()}</span>
-        <span className="whitespace-nowrap">{fmt(circ, 0)}/{fmt(maxCirc, 0)} C</span>
+        <span className="whitespace-nowrap">block {Math.round(height).toLocaleString()}</span>
         <span className="whitespace-nowrap">+{fmt(issuance, 1)} C/wave</span>
         <span className="whitespace-nowrap">{halvingIn <= 0 ? 'halving now' : `halving ${halvingIn}w`}</span>
       </div>

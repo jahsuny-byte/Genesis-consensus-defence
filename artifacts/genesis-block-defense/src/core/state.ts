@@ -90,7 +90,7 @@ import {
 } from '@/systems/targeting';
 import type { TowerSlotEntry } from '@/systems/bannerSystem';
 import { planSend, type SendPlan } from '@/systems/sends';
-import { advanceMarketRound, createInitialMarket, getAdoptionCountMult, quoteSale } from '@/systems/market';
+import { advanceMarketRound, createInitialMarket, getAdoptionCountMult, quoteSale, refreshReserves } from '@/systems/market';
 import {
   MERGE_CONFIG,
   POOL_AURA_CONFIG,
@@ -622,7 +622,10 @@ export class GameEngine {
       this.stepFixedTick(dt);
       ticksRun += 1;
     }
-    if (ticksRun > 0) this.match?.onTicks?.(this, ticksRun);
+    if (ticksRun > 0) {
+      this.refreshMarket();
+      this.match?.onTicks?.(this, ticksRun);
+    }
     return ticksRun;
   }
 
@@ -925,6 +928,7 @@ export class GameEngine {
     {
       const econ = this.state.economy;
       econ.market.supply = getCirculatingCoin(getHeightAtWave(this.state.wave + 1));
+      econ.coinPrice = refreshReserves(econ.market, this.getOutsideFloat(), econ.coinPrice);
       const tx = this.state.waveSignatures + this.state.waveLeaks;
       econ.coinPrice = advanceMarketRound(econ.market, econ.coinPrice, this.state.wave + 1, {
         signaturesPerBoard: this.state.waveSignatures,
@@ -1859,8 +1863,15 @@ export class GameEngine {
   }
 
   /** What selling `amount` coin would do, without selling. */
+  /** Syncs this board's view of the pool to the real outside float (fees raise the price). */
+  public refreshMarket(): void {
+    const econ = this.state.economy;
+    econ.coinPrice = refreshReserves(econ.market, this.getOutsideFloat(), econ.coinPrice);
+  }
+
   public previewSale(amount: number): { sold: number; fiat: number; priceDrop: number; plan: SendPlan } {
     const econ = this.state.economy;
+    this.refreshMarket();
     const sold = Math.max(0, Math.min(econ.coin, amount));
     const q = quoteSale(econ.market, econ.coinPrice, sold);
     const priceDrop = q.drop;
@@ -1874,6 +1885,7 @@ export class GameEngine {
 
   public sellCoinAmount(amount: number): void {
     const econ = this.state.economy;
+    this.refreshMarket();
     const res = sellCoin(econ, amount);
     if (res.sold <= 0) {
       this.events.emit('toast', { message: 'No coin available to sell', tone: 'warn' });

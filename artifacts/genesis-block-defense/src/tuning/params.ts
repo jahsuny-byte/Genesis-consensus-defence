@@ -108,8 +108,6 @@ export const PARAMS: TuneParam[] = [
   { id: 'market.adoptionPerSignature', label: 'Adoption per signature (per board)', section: 'Market', min: 0, max: 0.05, step: 0.0005, ...field(MARKET_CONFIG, 'adoptionPerSignature') },
   { id: 'market.adoptionFudLoss', label: 'Adoption growth lost at full FUD', section: 'Market', min: 0, max: 1, step: 0.01, ...field(MARKET_CONFIG, 'adoptionFudLoss') },
   { id: 'market.adoptionWaveExponent', label: 'Wave size vs adoption (exponent)', section: 'Market', min: 0, max: 1.5, step: 0.05, ...field(MARKET_CONFIG, 'adoptionWaveExponent') },
-  { id: 'market.depthAdoptionExponent', label: 'Depth vs adoption (exponent)', section: 'Market', min: 0, max: 1.5, step: 0.05, ...field(MARKET_CONFIG, 'depthAdoptionExponent') },
-  { id: 'market.depthShareOfSupply', label: 'Depth: share of circulating coin', section: 'Market', min: 0.05, max: 3, step: 0.05, help: 'Bigger depth, smaller price drop per coin sold.', ...field(MARKET_CONFIG, 'depthShareOfSupply') },
   { id: 'market.basePrice', label: 'Fair price at start', section: 'Market', min: 0.5, max: 200, step: 0.5, ...field(MARKET_CONFIG, 'basePrice') },
   { id: 'market.adoptionPriceExponent', label: 'Fair price vs adoption (exponent)', section: 'Market', min: 0, max: 3, step: 0.05, ...field(MARKET_CONFIG, 'adoptionPriceExponent') },
   { id: 'chain.startBlock', label: 'Start block height', section: 'Coin supply', min: 0, max: 840000, step: 10, int: true, help: '97,230 = Satoshi\'s last forum post (12 Dec 2010).', ...field(CHAIN_CONFIG, 'startBlock') },
@@ -121,7 +119,7 @@ export const PARAMS: TuneParam[] = [
   { id: 'market.cyclePeriodWaves', label: 'Cycle length (waves)', section: 'Market', min: 2, max: 24, step: 1, int: true, ...field(MARKET_CONFIG, 'cyclePeriodWaves') },
   { id: 'market.cyclePeakDelayWaves', label: 'Peak waves after halving', section: 'Market', min: 0, max: 12, step: 1, int: true, ...field(MARKET_CONFIG, 'cyclePeakDelayWaves') },
   { id: 'market.noise', label: 'Random swing per round', section: 'Market', min: 0, max: 0.5, step: 0.01, ...field(MARKET_CONFIG, 'noise') },
-  { id: 'market.priceApproachRate', label: 'Price pull to fair value per round', section: 'Market', min: 0.05, max: 1, step: 0.01, ...field(MARKET_CONFIG, 'priceApproachRate') },
+  { id: 'market.priceApproachRate', label: 'Fiat flow toward demand per round', section: 'Market', min: 0.05, max: 1, step: 0.01, ...field(MARKET_CONFIG, 'priceApproachRate') },
   { id: 'market.fudDecay', label: 'FUD kept per round', section: 'Market', min: 0, max: 1, step: 0.01, ...field(MARKET_CONFIG, 'fudDecay') },
   { id: 'market.fudDropTolerance', label: 'Price drop with no FUD', section: 'Market', min: 0, max: 0.6, step: 0.01, ...field(MARKET_CONFIG, 'fudDropTolerance') },
   { id: 'market.fudPerPriceDrop', label: 'FUD per extra price drop', section: 'Market', min: 0, max: 5, step: 0.05, ...field(MARKET_CONFIG, 'fudPerPriceDrop') },
@@ -195,6 +193,8 @@ export const PARAMS: TuneParam[] = [
   // Bots
   { id: 'bot.towersMin', label: 'Bot towers per round (min)', section: S[6], min: 0, max: 12, step: 1, int: true, nextMatch: true, level: 1, ...field(BOT_CONFIG, 'towersPerRoundMin') },
   { id: 'bot.towersMax', label: 'Bot towers per round (max)', section: S[6], min: 0, max: 12, step: 1, int: true, nextMatch: true, level: 1, ...field(BOT_CONFIG, 'towersPerRoundMax') },
+  { id: 'bot.maxSaleDrop', label: 'Bot max price drop per sale', section: S[6], min: 0.01, max: 0.6, step: 0.01, help: 'Bots read market depth and size sales to stay under this drop.', ...field(BOT_CONFIG, 'maxSaleDrop') },
+  { id: 'bot.maxSaleDropShort', label: 'Bot max drop when short of fiat', section: S[6], min: 0.01, max: 0.8, step: 0.01, ...field(BOT_CONFIG, 'maxSaleDropShort') },
 
   // Economy
   { id: 'econ.startHash', label: 'Starting hash', section: S[7], min: 0, max: 1000, step: 1, int: true, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingHash') },

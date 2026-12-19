@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceMarketRound, createInitialMarket, getCycleFactor, getCyclePhase, getMarketDepth, quoteSale } from '@/systems/market';
+import { advanceMarketRound, applySaleToPool, createInitialMarket, refreshReserves, getCycleFactor, getCyclePhase, getMarketDepth, quoteSale } from '@/systems/market';
 import { MARKET_CONFIG } from '@/data/market';
 import { getWaveCreepTypes } from '@/systems/spawning';
 import { SeededRng } from '@/core/rng';
@@ -8,6 +8,7 @@ import { GameEngine } from '@/core/state';
 describe('market', () => {
   it('bigger sales get a worse average price and drop the price more', () => {
     const m = createInitialMarket(40);
+    refreshReserves(m, 50, 40);
     const small = quoteSale(m, 40, 1);
     const big = quoteSale(m, 40, 30);
     expect(big.avgPrice).toBeLessThan(small.avgPrice);
@@ -15,13 +16,19 @@ describe('market', () => {
     expect(big.priceAfter).toBeLessThan(40);
   });
 
-  it('more adoption and more coin held means a deeper market', () => {
-    const m = createInitialMarket(40);
-    const d0 = getMarketDepth(m);
-    m.adoption *= 2;
-    expect(getMarketDepth(m)).toBeGreaterThan(d0);
-    m.supply = 500;
-    expect(getMarketDepth(m)).toBeGreaterThan(d0 * 2);
+  it('liquidity is the outside float: hoarding raises the price, selling adds depth and lowers it', () => {
+    const m = createInitialMarket(10);
+    expect(refreshReserves(m, 50, 10)).toBe(10);
+    const fiat = m.fiatReserve;
+    // Players hoard (fees drain the float): same fiat, less coin, higher price.
+    expect(refreshReserves(m, 25, 10)).toBeCloseTo(20, 1);
+    expect(getMarketDepth(m)).toBe(25);
+    // A sale adds coin to the pool and takes fiat out.
+    const q = quoteSale(m, 20, 5);
+    applySaleToPool(m, 5, q.priceAfter);
+    expect(getMarketDepth(m)).toBe(30);
+    expect(m.fiatReserve).toBeLessThan(fiat);
+    expect(m.fiatReserve / getMarketDepth(m)).toBeCloseTo(q.priceAfter, 2);
   });
 
   it('cycles between bull, peak, bear and accumulation', () => {

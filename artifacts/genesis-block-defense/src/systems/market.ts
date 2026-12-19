@@ -13,18 +13,52 @@ export interface MarketState {
   history: number[];
   /** Random swing applied this round. */
   noise: number;
-  /** Coin held by all players (set by the match, or the solo board). */
+  /** Circulating coin (mined minus Satoshi's), for display. */
   supply: number;
+  /**
+   * Liquidity. The market is one constant-product pool:
+   * - coinReserve: circulating coin no player holds (the outside float). Sales add to it,
+   *   fees (kill bounties) take from it. Always recomputed from the real float.
+   * - fiatReserve: outside money in the market. Sales take fiat out; each round it moves
+   *   toward demand (adoption, cycle, conviction, FUD).
+   * price = fiatReserve / coinReserve.
+   */
+  coinReserve: number;
+  fiatReserve: number;
+  /** Float when the market opened; demand is measured against it. */
+  refFloat: number;
 }
 
 export function createInitialMarket(price: number = M.basePrice): MarketState {
-  return { adoption: M.startAdoption, fud: 0, roundOpenPrice: price, roundLowPrice: price, history: [price], noise: 0, supply: getCirculatingCoin(getHeightAtWave(1)) };
+  return { adoption: M.startAdoption, fud: 0, roundOpenPrice: price, roundLowPrice: price, history: [price], noise: 0, supply: getCirculatingCoin(getHeightAtWave(1)), coinReserve: 0, fiatReserve: 0, refFloat: 0 };
 }
 
-/** Coin the market holds: bigger depth means a sale moves the price less. */
+/** Coin side of the pool: bigger depth means a sale moves the price less. */
 export function getMarketDepth(m: MarketState): number {
-  const lift = Math.pow(Math.max(0.01, m.adoption) / M.startAdoption, M.depthAdoptionExponent);
-  return Math.max(1, M.depthShareOfSupply * Math.max(0, m.supply ?? 0) * lift);
+  return Math.max(MIN_RESERVE, m.coinReserve ?? 0);
+}
+
+const MIN_RESERVE = 1e-6;
+
+/**
+ * Sets the coin side to the real outside float and returns the pool price (fiat / coin).
+ * The first call opens the pool at `price`. Fees shrink the float, so the price rises;
+ * coin that comes back to the market (sales) lowers it.
+ */
+export function refreshReserves(m: MarketState, float: number, price: number): number {
+  const c = Math.max(MIN_RESERVE, float);
+  if (!(m.refFloat > 0) || !(m.fiatReserve > 0)) {
+    m.refFloat = c;
+    m.fiatReserve = Math.max(M.minPrice, price) * c;
+  }
+  m.coinReserve = c;
+  return Number(Math.max(M.minPrice, m.fiatReserve / c).toFixed(2));
+}
+
+/** Applies a sale to the pool: coin in, fiat out. Keeps fiat / coin equal to the price after. */
+export function applySaleToPool(m: MarketState, sold: number, priceAfter: number): void {
+  m.coinReserve = Math.max(MIN_RESERVE, (m.coinReserve ?? 0) + sold);
+  m.fiatReserve = priceAfter * m.coinReserve;
 }
 
 export interface SaleQuote {
@@ -102,8 +136,13 @@ export function advanceMarketRound(m: MarketState, price: number, nextWave: numb
   const growth = M.adoptionBaseGrowth + a.signaturesPerBoard * M.adoptionPerSignature - m.fud * M.adoptionFudLoss;
   m.adoption = Math.max(M.minAdoption, m.adoption * (1 + growth));
   m.noise = (rng.next() * 2 - 1) * M.noise;
-  const fair = getFairPrice(m, nextWave, a.avgConviction);
-  const next = Math.max(M.minPrice, price + (fair - price) * M.priceApproachRate);
+  // Fiat demand: what the fair price would be worth over the opening float. Fiat flows
+  // in or out toward it; the price is then demand over the coin actually on the market,
+  // so hoarding (and fees) push the price up and dumping pushes it down.
+  if (!(m.fiatReserve > 0) || !(m.refFloat > 0)) refreshReserves(m, m.coinReserve || 1, price);
+  const demand = getFairPrice(m, nextWave, a.avgConviction) * m.refFloat;
+  m.fiatReserve = Math.max(M.minPrice * getMarketDepth(m), m.fiatReserve + (demand - m.fiatReserve) * M.priceApproachRate);
+  const next = Math.max(M.minPrice, m.fiatReserve / getMarketDepth(m));
   const rounded = Number(next.toFixed(2));
   m.roundOpenPrice = rounded;
   m.roundLowPrice = rounded;

@@ -1,7 +1,7 @@
 import { getHeightAtWave, getPlayerIssuance, getSubsidyBtc } from './chain';
 import { CHAIN_CONFIG } from '@/data/chain';
 import { SEND_CONFIG } from '@/data/sends';
-import { createInitialMarket, noteSalePrice, quoteSale, type MarketState } from './market';
+import { applySaleToPool, createInitialMarket, noteSalePrice, quoteSale, type MarketState } from './market';
 import {
   ECONOMY_CONFIG,
   MINING_HARDWARE,
@@ -351,6 +351,7 @@ export function sellCoin(
 
   // The sale walks down the market's depth.
   econ.coinPrice = quote.priceAfter;
+  applySaleToPool(econ.market, sold, econ.coinPrice);
   noteSalePrice(econ.market, econ.coinPrice);
 
   return {

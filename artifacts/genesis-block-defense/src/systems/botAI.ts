@@ -1,4 +1,5 @@
 import { BOT_CONFIG } from '@/data/tuning';
+import { MARKET_CONFIG } from '@/data/market';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
 import { hexDistance, hexKey, type HexCoord } from '@/core/hex';
 import { getTileCellsOf } from './tileGen';
@@ -10,7 +11,7 @@ import {
   POWER_SOURCES,
   POWER_SOURCE_ORDER,
 } from '@/data/economy';
-import { getCyclePhase } from '@/systems/market';
+import { getMarketDepth, getCyclePhase } from '@/systems/market';
 import { IMPLEMENTED_ATTACK_MODIFIER_IDS, type AttackModifierId } from '@/data/modifiers';
 
 /** Simple bot personality. Tune freely. */
@@ -98,7 +99,19 @@ function manageEconomy(engine: GameEngine, p: BotPersonality): void {
   const phase = getCyclePhase(engine.getSendWave());
   const mood = phase === 'Peak' ? 1.8 : phase === 'Bull' ? 1.2 : phase === 'Bear' ? 0.6 : 0.3;
   const short = econ.fiat < p.fiatReserve ? 1.5 : 1;
-  if (econ.coin > 0.2) engine.sellCoinAmount(econ.coin * Math.min(0.9, p.sellRatio * mood * short));
+  // Liquidity: never sell more than the market can absorb within a set price drop.
+  // Constant-product pool: price after = p (C / (C + s))^2, so s <= C (1 / sqrt(1 - d) - 1).
+  engine.refreshMarket();
+  const d = short > 1 ? BOT_CONFIG.maxSaleDropShort : BOT_CONFIG.maxSaleDrop;
+  const depth = getMarketDepth(econ.market);
+  const perSale = depth * (1 / Math.sqrt(1 - d) - 1);
+  // And keep the round's total drop (everyone's sales) inside what the market shrugs off,
+  // so bots don't set off FUD unless they are short of fiat.
+  const floor = econ.market.roundOpenPrice * (1 - (short > 1 ? BOT_CONFIG.maxSaleDropShort : MARKET_CONFIG.fudDropTolerance));
+  const room = econ.coinPrice > floor && floor > 0 ? depth * (Math.sqrt(econ.coinPrice / floor) - 1) : 0;
+  const absorb = Math.min(perSale, room);
+  const want = econ.coin * Math.min(0.9, p.sellRatio * mood * short);
+  if (econ.coin > 0.2) engine.sellCoinAmount(Math.min(want, absorb));
   const nextPower = POWER_SOURCE_ORDER[POWER_SOURCE_ORDER.indexOf(econ.powerSource) + 1];
   if (nextPower && econ.fiat - POWER_SOURCES[nextPower].upgradeCostFiat >= p.fiatReserve) {
     engine.upgradePowerSource(nextPower);

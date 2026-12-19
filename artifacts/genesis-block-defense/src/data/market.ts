@@ -15,12 +15,8 @@ export const MARKET_CONFIG = {
   /** Wave size grows with (adoption / start) ^ this. */
   adoptionWaveExponent: 0.35,
 
-  /** Market depth: this share of circulating coin sits in the market... */
-  depthShareOfSupply: 0.8,
-  /** ...scaled by (adoption / start) ^ this (more users, more liquidity). */
-  depthAdoptionExponent: 0.25,
-
-  /** Fair price at start adoption, before cycle, conviction and FUD. Starts small. */
+  /** Fair price at start adoption with the opening float on the market, before cycle, conviction and FUD.
+   *  Fiat demand = this x opening float x lifts; the price is demand / coin on the market. */
   basePrice: 10,
   /** Fair price grows with (adoption / start) ^ this (2 = network effect). */
   adoptionPriceExponent: 2,
@@ -31,7 +27,7 @@ export const MARKET_CONFIG = {
   cyclePeakDelayWaves: 2,
   /** Random swing per round (+/-). */
   noise: 0.08,
-  /** Fraction of the gap to fair price closed each round. */
+  /** Fraction of the gap between fiat in the market and fiat demand closed each round. */
   priceApproachRate: 0.6,
 
   /** FUD keeps this share each round, then adds new FUD. */

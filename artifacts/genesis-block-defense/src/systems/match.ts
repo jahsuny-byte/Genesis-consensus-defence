@@ -7,7 +7,7 @@ import { botPickFrontier, botPrepareRound, createBotPersonality, type BotPersona
 import { createInitialConsensusState, settleRound, type RoundResult } from './consensus';
 import { getWaveBlockReward } from './economy';
 import { getCirculatingCoin, getHeightAtWave, getPlayerIssuance } from './chain';
-import { advanceMarketRound, cloneMarket, type MarketState } from './market';
+import { advanceMarketRound, cloneMarket, type MarketState, refreshReserves } from './market';
 import { SEND_CONFIG } from '@/data/sends';
 import type { PendingSpawn } from './spawning';
 import type { SendPlan } from './sends';
@@ -93,6 +93,11 @@ export class Match {
     this.sentThisRound = new Array(CONSENSUS_CONFIG.poolCount).fill(0);
     this.marketPrice = this.player.state.economy.coinPrice;
     this.market = cloneMarket(this.player.state.economy.market);
+    // A fresh match opens the pool on the match's float (six boards' starting coin held).
+    if (this.player.state.wave === 0) {
+      this.market.refFloat = 0;
+      this.market.fiatReserve = 0;
+    }
     this.syncPrice();
     this.version++;
   }
@@ -124,8 +129,9 @@ export class Match {
 
   /** Writes the shared market price to every board. */
   private syncPrice(): void {
-    // Float is all circulating coin at this height (mined minus Satoshi's coins).
-    this.market.supply = getCirculatingCoin(getHeightAtWave(this.player.state.wave));
+    // The pool's coin side is the real outside float; price = fiat / coin.
+    this.market.supply = getCirculatingCoin(getHeightAtWave(this.player.getSendWave()));
+    this.marketPrice = refreshReserves(this.market, this.getOutsideFloat(), this.marketPrice);
     for (const e of this.boards()) {
       e.state.economy.coinPrice = this.marketPrice;
       e.state.economy.market = cloneMarket(this.market);
@@ -269,6 +275,8 @@ export class Match {
     const conviction = boards.reduce((a, e) => a + e.state.economy.convictionBonus, 0) / boards.length;
     const leaks = boards.reduce((a, e) => a + e.state.waveLeaks, 0);
     const tx = round.totalSignatures + leaks;
+    // New coin went to the pools, not the market: resync the coin side before demand moves.
+    this.marketPrice = refreshReserves(this.market, this.getOutsideFloat(), this.marketPrice);
     this.marketPrice = advanceMarketRound(this.market, this.marketPrice, this.player.state.wave + 1, {
       signaturesPerBoard: round.totalSignatures / boards.length,
       leakShare: tx > 0 ? leaks / tx : 0,

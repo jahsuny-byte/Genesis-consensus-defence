@@ -23,4 +23,8 @@ export const TUNING = {
 export const BOT_CONFIG = {
   towersPerRoundMin: 2,
   towersPerRoundMax: 4,
+  /** Bots size each sale so it drops the price at most this much (they read market depth). */
+  maxSaleDrop: 0.1,
+  /** ...or this much when they are short of fiat. */
+  maxSaleDropShort: 0.2,
 };
