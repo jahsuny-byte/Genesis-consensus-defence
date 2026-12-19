@@ -1,5 +1,5 @@
-import { HEX_SIZE, hexDistance, hexKey, hexNeighbors, hexToPixel, pixelToHex, type HexCoord, type Point2D } from '@/core/hex';
-import { TRI_SIDE, triCells } from '@/core/tri';
+import { HEX_SIZE, hexKey, hexNeighbors, hexToPixel, pixelToHex, type HexCoord, type Point2D } from '@/core/hex';
+import { triCells } from '@/core/tri';
 import { ENEMY_DEFINITIONS, type EnemyTypeId } from '@/data/enemies';
 import { MAZE_CONFIG } from '@/data/tileBias';
 import type { CombatEnemy } from './combat';
@@ -19,21 +19,16 @@ export const ORIGIN: HexCoord = { q: 0, r: 0 };
 const MEMPOOL_KEYS = new Set([hexKey(ORIGIN), ...triCells({ i: 0, j: 0, up: true }).map(hexKey)]);
 
 export function inMempool(c: HexCoord): boolean {
-  return MEMPOOL_KEYS.has(hexKey(c)) || hexDistance(c, ORIGIN) <= TRI_SIDE;
+  return MEMPOOL_KEYS.has(hexKey(c));
 }
 
 /**
- * Where creeps leave the mempool: the first tile's exit. The mempool's other edges are
- * closed, so creeps always enter the board through the first tile.
+ * Walkable cells: this wedge's mempool cells (never buildable), plus revealed tile cells
+ * minus rocks and buildings. Tiles and the mempool are open to each other, so creeps can
+ * leave the mempool on any side.
  */
-export function boardStart(tiles: TileData[]): HexCoord | null {
-  const first = tiles.find((t) => !t.isBase && tiles.find((p) => p.id === t.parentTileId)?.isBase);
-  return first?.exit ?? null;
-}
-
-/** Walkable cells: revealed tile cells minus rocks and buildings. Tiles are open to each other. */
 export function boardOpenCells(tiles: TileData[], blocked: ReadonlySet<string>): Set<string> {
-  const open = new Set<string>();
+  const open = new Set<string>(MEMPOOL_KEYS);
   for (const t of tiles) {
     if (t.isBase) continue;
     const rocks = new Set(t.obstacleKeys ?? []);
@@ -43,6 +38,19 @@ export function boardOpenCells(tiles: TileData[], blocked: ReadonlySet<string>):
     }
   }
   return open;
+}
+
+/** Mempool exits: open tile cells next to the mempool. */
+export function mempoolExits(open: ReadonlySet<string>): string[] {
+  const out = new Set<string>();
+  for (const k of MEMPOOL_KEYS) {
+    const [q, r] = k.split(',').map(Number);
+    for (const n of hexNeighbors({ q, r })) {
+      const nk = hexKey(n);
+      if (open.has(nk) && !MEMPOOL_KEYS.has(nk)) out.add(nk);
+    }
+  }
+  return [...out];
 }
 
 /** The tile creeps leak out of: the active wave tile, or else the newest tile. */
@@ -173,25 +181,35 @@ export function routeFrom(open: ReadonlySet<string>, start: HexCoord, goal: HexC
   return seed === null ? bfsPath(open, start, goal) : detourPath(open, start, goal, seed);
 }
 
-/** Shortest route per goal entrance, mempool -> entrance. Falls back to ignoring buildings. */
+/** Shortest route per goal entrance, mempool centre -> entrance. Falls back to ignoring buildings. */
 export function computeRoutes(tiles: TileData[], goal: TileData | null, blocked: ReadonlySet<string>): HexCoord[][] {
-  const start = boardStart(tiles);
-  if (!goal || !start) return [];
+  if (!goal) return [];
   const open = boardOpenCells(tiles, blocked);
   const loose = boardOpenCells(tiles, new Set());
-  return goal.entrances.map((en) => [ORIGIN, ...(bfsPath(open, start, en) ?? bfsPath(loose, start, en) ?? [start, en])]);
+  return goal.entrances.map((en) => bfsPath(open, ORIGIN, en) ?? bfsPath(loose, ORIGIN, en) ?? [ORIGIN, en]);
 }
 
-/** No-blocking rule: building on `cell` must leave every goal entrance reachable from the mempool. */
+/**
+ * No-blocking rule, for every exit: building on `cell` may close an exit only by standing
+ * on it. Every other mempool exit that could reach a leak entrance must still reach it.
+ */
 export function keepsBoardOpen(cell: HexCoord, tiles: TileData[], goal: TileData | null, blocked: ReadonlySet<string>): boolean {
-  const start = boardStart(tiles);
-  if (!goal || !start) return true;
+  if (!goal) return true;
   const k = hexKey(cell);
-  if (k === hexKey(start) || goal.entrances.some((e) => hexKey(e) === k)) return false;
+  if (goal.entrances.some((e) => hexKey(e) === k)) return false;
+  const before = boardOpenCells(tiles, blocked);
   const next = new Set(blocked);
   next.add(k);
-  const open = boardOpenCells(tiles, next);
-  return goal.entrances.every((e) => bfsPath(open, start, e) !== null);
+  const after = boardOpenCells(tiles, next);
+  const exitsAfter = mempoolExits(after);
+  if (exitsAfter.length === 0) return false;
+  for (const en of goal.entrances) {
+    const reachBefore = bfsDist(before, en);
+    const reachAfter = bfsDist(after, en);
+    if (!reachAfter.has(hexKey(ORIGIN))) return false;
+    for (const ex of exitsAfter) if (reachBefore.has(ex) && !reachAfter.has(ex)) return false;
+  }
+  return true;
 }
 
 /** Splits the routes into per-tile runs so each tile knows which of its cells are on a route. */
@@ -272,11 +290,7 @@ export function creepHexRoute(
   if (mode === 'flying') return flyingRoute(goal, idx, tiles);
   const target = goal.entrances[idx];
   const open = boardOpenCells(tiles, blocked);
-  const entry = boardStart(tiles) ?? target;
-  // From the mempool, creeps first cross to the board entry.
-  const prefix = inMempool(start) ? [start] : [];
-  const from = inMempool(start) ? entry : start;
-  let route = [...prefix, ...(routeFrom(open, from, target, detourSeed) ?? bfsPath(boardOpenCells(tiles, new Set()), from, target) ?? [from, target])];
+  let route = routeFrom(open, start, target, detourSeed) ?? bfsPath(boardOpenCells(tiles, new Set()), start, target) ?? [start, target];
   if (mode === 'climbing') route = applyClimbingShortcuts(route);
   return route;
 }

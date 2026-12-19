@@ -693,7 +693,7 @@ export class GameEngine {
     this.match?.onWaveStarted?.(this);
     this.events.emit('focusTile', revealed.center);
     this.events.emit('toast', {
-      message: `Wave ${nextWave} started — ${revealed.entrances.length} entrance(s), route ${revealed.pathLength}`,
+      message: `Wave ${nextWave} started — ${revealed.entrances.length} entrance(s)`,
       tone: 'info',
     });
     this.notify();

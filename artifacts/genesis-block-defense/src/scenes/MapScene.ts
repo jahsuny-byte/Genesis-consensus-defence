@@ -1,3 +1,4 @@
+import { goalTile } from '@/systems/board';
 import { powerBuildCost, powerBuildingName, type PowerBuilding } from '@/systems/power';
 import { POWER_SOURCES } from '@/data/economy';
 import { getRollingShare } from '@/systems/consensus';
@@ -279,17 +280,16 @@ export class MapScene extends Phaser.Scene {
     const { state } = this.engine;
 
     // 1. Draw revealed tiles
+    const goalId = goalTile(state.tiles, state.activeWaveTileId)?.id;
     for (const tile of state.tiles) {
       const cells = getTileCellsOf(tile);
-      const pathSet = new Set(tile.pathCellKeys);
       const rockSet = new Set(tile.obstacleKeys ?? []);
 
       for (const cell of cells) {
         const pt = hexToPixel(cell, HEX_SIZE);
         const key = hexKey(cell);
-        const isPath = pathSet.has(key);
-        const isEntrance = tile.entrances.some((e) => hexEquals(e, cell));
-        const isExit = tile.exit ? hexEquals(tile.exit, cell) : false;
+        // Routes aren't shown; only the leak entrances of the newest tile are marked.
+        const isEntrance = tile.id === goalId && tile.entrances.some((e) => hexEquals(e, cell));
 
         let fillColor = 0x111a2e;
         let fillAlpha = 0.94;
@@ -303,36 +303,13 @@ export class MapScene extends Phaser.Scene {
         } else if (isEntrance) {
           fillColor = 0x7f1d1d;
           strokeColor = 0xf87171;
-        } else if (isExit) {
-          fillColor = 0x1e3a5f;
-          strokeColor = 0x38bdf8;
         } else if (rockSet.has(key)) {
           fillColor = 0x2a2f3a;
           strokeColor = 0x52525b;
           strokeAlpha = 0.9;
-        } else if (isPath) {
-          fillColor = 0x1d2d44;
-          strokeColor = 0x3b82f6;
-          strokeAlpha = 0.55;
         }
 
         this.drawHexPoly(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 0.8, fillColor, fillAlpha, strokeColor, strokeAlpha, 1);
-      }
-
-      // Draw continuous glowing path lines on non-base tiles
-      if (!tile.isBase) {
-        for (const p of tile.paths) {
-          if (p.length < 2) continue;
-          this.tileGraphics.lineStyle(3, 0x38bdf8, 0.35);
-          this.tileGraphics.beginPath();
-          const first = hexToPixel(p[0], HEX_SIZE);
-          this.tileGraphics.moveTo(first.x, first.y);
-          for (let i = 1; i < p.length; i++) {
-            const pt = hexToPixel(p[i], HEX_SIZE);
-            this.tileGraphics.lineTo(pt.x, pt.y);
-          }
-          this.tileGraphics.strokePath();
-        }
       }
 
       // Base centerpiece label
@@ -401,7 +378,6 @@ export class MapScene extends Phaser.Scene {
         const lines = [
           `REVEAL SECTOR`,
           `Entrances: ${preview.entrances.length}`,
-          `Path Len: ${preview.pathLength}`,
           `Reward: ${preview.rewardMultiplier}x`,
           preview.modifier ? preview.modifier.label : '',
         ].filter(Boolean);
@@ -495,7 +471,6 @@ export class MapScene extends Phaser.Scene {
       const color = hexColor(pool?.color ?? '#888888');
       for (const tile of tiles) {
         if (tile.isBase) continue;
-        const pathSet = new Set(tile.pathCellKeys);
         const rockSet = new Set(tile.obstacleKeys ?? []);
         for (const cell of getTileCellsOf(tile)) {
           const pt = rotateToWedge(hexToPixel(cell, HEX_SIZE), bot.poolId);
@@ -504,20 +479,7 @@ export class MapScene extends Phaser.Scene {
             this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 0.8, 0x2a2f3a, 0.9, 0x52525b, 0.6, 1);
             continue;
           }
-          const isPath = pathSet.has(k);
-          this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 0.8, isPath ? 0x1a2232 : 0x0d1320, 0.9, color, isPath ? 0.45 : 0.18, 1);
-        }
-        for (const p of tile.paths) {
-          if (p.length < 2) continue;
-          g.lineStyle(3, color, 0.3);
-          g.beginPath();
-          const first = rotateToWedge(hexToPixel(p[0], HEX_SIZE), bot.poolId);
-          g.moveTo(first.x, first.y);
-          for (let j = 1; j < p.length; j++) {
-            const pt = rotateToWedge(hexToPixel(p[j], HEX_SIZE), bot.poolId);
-            g.lineTo(pt.x, pt.y);
-          }
-          g.strokePath();
+          this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 0.8, 0x0d1320, 0.9, color, 0.18, 1);
         }
       }
       for (const b of bot.engine.state.economy.powerBuildings ?? []) {

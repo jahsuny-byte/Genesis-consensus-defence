@@ -122,7 +122,7 @@ export function WavePanel({ engine, state }: { engine: GameEngine; state: GameSt
                     {e.frontierIntelUnlocked ? <span className="text-[11px] font-normal">{t.modifier?.label ?? 'Standard'}</span> : <span className="text-[11px] font-normal text-[hsl(var(--muted-foreground))]">Unknown sector</span>}
                   </span>
                   {e.frontierIntelUnlocked
-                    ? <span className="mono text-[10px] text-[var(--amber)]">{t.entrances.length}E · L{t.pathLength} · x{fmt(t.rewardMultiplier, 2)}</span>
+                    ? <span className="mono text-[10px] text-[var(--amber)]">{t.entrances.length}E · x{fmt(t.rewardMultiplier, 2)}</span>
                     : <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">? ? ?</span>}
                 </button>
               );

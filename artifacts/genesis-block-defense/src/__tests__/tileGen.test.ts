@@ -5,7 +5,7 @@ import { FIRST_TRI, MEMPOOL_CELLS, cellToTri, triCells, triKey, triNeighbors } f
 import { GameEngine } from '@/core/state';
 import { createBaseTile, generateTile, getTileCellsOf } from '@/systems/tileGen';
 import { bfsPath } from '@/systems/maze';
-import { boardOpenCells, boardStart, detourPath } from '@/systems/board';
+import { boardOpenCells, detourPath, mempoolExits } from '@/systems/board';
 
 function assertInduced(path: { q: number; r: number }[]): void {
   const pathSet = new Set(path.map(hexKey));
@@ -65,10 +65,10 @@ describe('tile & path generation', () => {
       const goal = e.state.tiles[e.state.tiles.length - 1];
       expect(e.state.routes.length).toBe(goal.entrances.length);
       e.state.routes.forEach((route, i) => {
-        assertInduced(route.slice(1));
+        assertInduced(route);
         expect(hexEquals(route[0], { q: 0, r: 0 })).toBe(true);
         expect(hexEquals(route[route.length - 1], goal.entrances[i])).toBe(true);
-        for (let s = 2; s < route.length; s++) {
+        for (let s = 1; s < route.length; s++) {
           expect(hexDistance(route[s - 1], route[s])).toBe(1);
           expect(rocks.has(hexKey(route[s]))).toBe(false);
         }
@@ -92,9 +92,15 @@ describe('tile & path generation', () => {
       }
       const goal = e.state.tiles[e.state.tiles.length - 1];
       const open = boardOpenCells(e.state.tiles, e.blockedKeys());
-      for (const en of goal.entrances) expect(bfsPath(open, boardStart(e.state.tiles)!, en)).not.toBeNull();
+      for (const en of goal.entrances) expect(bfsPath(open, { q: 0, r: 0 }, en)).not.toBeNull();
+      // Every open mempool exit still reaches the leak entrances (unless it was sealed by rocks).
+      const rocksOnly = boardOpenCells(e.state.tiles, new Set());
+      for (const ex of mempoolExits(open)) {
+        const [q, r] = ex.split(',').map(Number);
+        if (bfsPath(rocksOnly, { q, r }, goal.entrances[0])) expect(bfsPath(open, { q, r }, goal.entrances[0])).not.toBeNull();
+      }
       const before = boardOpenCells(e.state.tiles, new Set());
-      expect(e.state.routes[0].length).toBeGreaterThanOrEqual(bfsPath(before, boardStart(e.state.tiles)!, goal.entrances[0])!.length + 1);
+      expect(e.state.routes[0].length).toBeGreaterThanOrEqual(bfsPath(before, { q: 0, r: 0 }, goal.entrances[0])!.length);
       expect(e.state.routes[0].length).toBeLessThanOrEqual(open.size + 1); // + the mempool centre
     }
   });
@@ -109,7 +115,7 @@ describe('tile & path generation', () => {
     expect(e.state.waveShortestShare).toBeLessThanOrEqual(0.8);
     const goal = e.state.tiles[e.state.tiles.length - 1];
     const open = boardOpenCells(e.state.tiles, new Set());
-    const start = boardStart(e.state.tiles)!;
+    const start = { q: 0, r: 0 };
     const shortest = bfsPath(open, start, goal.entrances[0])!;
     let differ = 0;
     for (let seed = 1; seed <= 40; seed++) {

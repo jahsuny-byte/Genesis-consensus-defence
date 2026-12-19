@@ -55,7 +55,7 @@ export function scoreCells(engine: GameEngine, type: AttackModifierId): { cell: 
     next.add(hexKey(cell));
     return computeRoutes(engine.state.tiles, goal, next).flat().filter((c) => !isMempool(c));
   };
-  // Every route passes through the first tile, so cover there counts double.
+  // Most routes leave the mempool through the first tile, so cover there counts double.
   const first = engine.state.tiles.find((t) => !t.isBase && engine.state.tiles.find((p) => p.id === t.parentTileId)?.isBase);
   const firstKeys = new Set(first ? getTileCellsOf(first).map(hexKey) : []);
   const out: { cell: HexCoord; cover: number }[] = [];
