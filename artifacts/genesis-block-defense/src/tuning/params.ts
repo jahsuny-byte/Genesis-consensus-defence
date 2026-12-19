@@ -210,7 +210,6 @@ export const PARAMS: TuneParam[] = [
   { id: 'econ.startPrice', label: 'Starting coin price', section: S[7], min: 0.5, max: 1000, step: 0.5, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingCoinPrice') },
   { id: 'econ.priceRecovery', label: 'Price recovery per wave', section: S[7], min: 0, max: 1, step: 0.01, ...field(ECONOMY_CONFIG, 'priceRecoveryRate') },
   { id: 'econ.conviction', label: 'Holding price gain per wave', section: S[7], min: 0, max: 0.5, step: 0.005, ...field(ECONOMY_CONFIG, 'convictionGainPerWave') },
-  { id: 'econ.computeRate', label: 'Idle hash to fiat rate', section: S[7], min: 0, max: 5, step: 0.01, ...field(ECONOMY_CONFIG, 'idleHashFiatRate') },
   { id: 'econ.sellImpact', label: 'Sell price impact per coin', section: S[7], min: 0, max: 0.5, step: 0.005, ...field(ECONOMY_CONFIG, 'sellPriceImpactPerCoin') },
   { id: 'upkeep.base', label: 'Tower hash upkeep, level 1 (per wave)', section: S[7], min: 0, max: 20, step: 0.1, level: 1, help: 'Hash each tower costs per wave. Hash Efficiency reduces it.', ...field(TOWER_UPKEEP_CONFIG, 'baseHashPerWave') },
   { id: 'upkeep.growth', label: 'Upkeep growth per tower level (x)', section: S[7], min: 1, max: 2, step: 0.01, kind: 'growth', slope: 1, ...field(TOWER_UPKEEP_CONFIG, 'growthPerLevel') },

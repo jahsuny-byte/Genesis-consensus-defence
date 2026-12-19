@@ -172,8 +172,6 @@ export const ECONOMY_CONFIG = {
   priceRecoveryRate: 0.18,
   /** Holding coin raises price each wave by convictionGainPerWave */
   convictionGainPerWave: 0.06,
-  /** Idle hash sold as compute yields this much fiat per hash */
-  idleHashFiatRate: 0.85,
   /** Mining pool & difficulty tuning */
   baseBlocksPerWave: 8,
   blocksGrowthPerWave: 1,

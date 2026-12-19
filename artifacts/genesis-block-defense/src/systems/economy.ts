@@ -33,8 +33,6 @@ export interface EconomyState {
   storageLevel: number; // 1..4
   energyUseCapPerWave: number; // player-controlled discharge cap
   miningHardware: MiningHardwareId;
-  /** Fraction of produced hash sold as compute for fiat (0..0.8) */
-  idleHashSellRatio: number;
   /** Hash upkeep charged for towers at the end of the last wave. */
   lastUpkeepDue: number;
   lastUpkeepPaid: number;
@@ -71,7 +69,6 @@ export function createInitialEconomyState(): EconomyState {
     storageLevel: 1,
     energyUseCapPerWave: SPAWN_AND_ECON_CONFIG.initialEnergyUseCapPerWave,
     miningHardware: 'cpu',
-    idleHashSellRatio: 0,
     lastUpkeepDue: 0,
     lastUpkeepPaid: 0,
     coinPrice: ECONOMY_CONFIG.startingCoinPrice,
@@ -163,8 +160,6 @@ export function computeWaveProductionPreview(econ: EconomyState): {
   energyAllocated: number;
   storageCapacity: number;
   hashProduced: number;
-  hashSoldAsCompute: number;
-  computeFiatEarned: number;
   energyBillFiat: number;
 } {
   const plant = POWER_SOURCES[econ.powerSource];
@@ -179,15 +174,8 @@ export function computeWaveProductionPreview(econ: EconomyState): {
     Math.max(0, econ.energyUseCapPerWave),
   );
 
-  const grossHash = Math.round(
+  const hashProduced = Math.round(
     rig.baseHashBonus + energyAllocated * rig.hashPerEnergy * plant.efficiency,
-  );
-  const hashSoldAsCompute = Math.round(
-    grossHash * Math.max(0, Math.min(SPAWN_AND_ECON_CONFIG.maxIdleHashSellRatio, econ.idleHashSellRatio)),
-  );
-  const hashProduced = grossHash - hashSoldAsCompute;
-  const computeFiatEarned = Number(
-    (hashSoldAsCompute * ECONOMY_CONFIG.idleHashFiatRate).toFixed(2),
   );
 
   return {
@@ -195,8 +183,6 @@ export function computeWaveProductionPreview(econ: EconomyState): {
     energyAllocated,
     storageCapacity: storage.capacity,
     hashProduced,
-    hashSoldAsCompute,
-    computeFiatEarned,
     energyBillFiat: plant.fiatCostPerWave,
   };
 }
@@ -205,7 +191,6 @@ export interface WaveEconomySettlement {
   energyGenerated: number;
   energyAllocated: number;
   hashProduced: number;
-  computeFiatEarned: number;
   energyBillFiat: number;
   billPaid: boolean;
   blocks: BlockShareResult;
@@ -241,8 +226,7 @@ export function settleWaveEconomy(
   // Pollution stub tracking
   econ.pollutionTotal += plant.pollutionPerWave;
 
-  // Fiat bill & compute income
-  econ.fiat = Number((econ.fiat + preview.computeFiatEarned).toFixed(2));
+  // Fiat bill
   const billPaid = econ.fiat >= preview.energyBillFiat;
   econ.fiat = Math.max(0, Number((econ.fiat - preview.energyBillFiat).toFixed(2)));
 
@@ -303,7 +287,6 @@ export function settleWaveEconomy(
     energyGenerated: preview.energyGenerated,
     energyAllocated: preview.energyAllocated,
     hashProduced: effectiveHashProduced,
-    computeFiatEarned: preview.computeFiatEarned,
     energyBillFiat: preview.energyBillFiat,
     billPaid,
     blocks: { ...blocks, coinEarned: adjustedCoinEarned },

@@ -60,12 +60,9 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
           <div className="label !text-[9px] mb-1">Next wave preview</div>
           <Stat k="Energy alloc" v={`${prev.energyAllocated} / ${prev.energyGenerated} gen`} />
           <Stat k="Hash produced" v={prev.hashProduced} color="var(--amber)" />
-          <Stat k="Sold as compute" v={`${prev.hashSoldAsCompute} H -> $${fmt(prev.computeFiatEarned, 2)}`} />
           <Stat k="Energy bill" v={`-$${prev.energyBillFiat}`} color="var(--danger)" />
           <Stat k="Tower upkeep (last wave)" v={`-${fmt(e.lastUpkeepPaid, 1)} / ${fmt(e.lastUpkeepDue, 1)} H`} color={e.lastUpkeepPaid + 1e-6 < e.lastUpkeepDue ? 'var(--danger)' : 'var(--amber)'} />
         </div>
-        <div className="flex justify-between mt-2"><span className="label !text-[9px]">Idle Hash to Fiat Compute</span><span className="mono text-[12px] text-[var(--amber)]">{Math.round(e.idleHashSellRatio * 100)}%</span></div>
-        <input type="range" className="range" min={0} max={80} value={Math.round(e.idleHashSellRatio * 100)} onChange={(ev) => engine.setIdleHashSellRatio(Number(ev.target.value) / 100)} data-testid="input-idle-ratio" />
       </Section>
 
       <Section title="Coin Market" icon={<Coins size={12} />}>

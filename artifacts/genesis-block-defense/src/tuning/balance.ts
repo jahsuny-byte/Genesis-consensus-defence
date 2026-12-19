@@ -183,7 +183,6 @@ function upgradeOptions(econ: EconomyState) {
 function maxCap(e: EconomyState): void {
   const storage = STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, e.storageLevel - 1))];
   e.energyUseCapPerWave = storage.maxDischargePerWave;
-  e.idleHashSellRatio = 0;
 }
 
 /**

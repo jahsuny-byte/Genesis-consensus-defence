@@ -14,7 +14,6 @@ import {
   BANNER_EVENT_CONFIG,
   COMBAT_CONFIG,
   SIMULATION_CONFIG,
-  SPAWN_AND_ECON_CONFIG,
 } from '@/data/simulation';
 import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import {
@@ -892,9 +891,6 @@ export class GameEngine {
         true,
       );
       this.chargeTowerUpkeep();
-      this.state.summary.totalFiatEarned = Number(
-        (this.state.summary.totalFiatEarned + this.state.lastSettlement.computeFiatEarned).toFixed(2),
-      );
       this.match.onWaveComplete(this);
       if ((this.state.phase as GameState["phase"]) === "game_over") {
         this.notify();
@@ -959,9 +955,6 @@ export class GameEngine {
     this.state.summary.blocksFoundTotal += settlement.blocks.blocksFound;
     this.state.summary.totalCoinEarned = Number(
       (this.state.summary.totalCoinEarned + settlement.blocks.coinEarned).toFixed(3),
-    );
-    this.state.summary.totalFiatEarned = Number(
-      (this.state.summary.totalFiatEarned + settlement.computeFiatEarned).toFixed(2),
     );
 
     this.events.emit('waveCompleted', {
@@ -1841,14 +1834,6 @@ export class GameEngine {
     this.events.emit('toast', { message: `Upgraded to ${def.name}`, tone: 'success' });
     this.notify();
     return true;
-  }
-
-  public setIdleHashSellRatio(ratio: number): void {
-    this.state.economy.idleHashSellRatio = Math.max(
-      0,
-      Math.min(SPAWN_AND_ECON_CONFIG.maxIdleHashSellRatio, Number(ratio.toFixed(2))),
-    );
-    this.notify();
   }
 
   /** Circulating coin held outside the players. Solo: everything except this board's coin. */

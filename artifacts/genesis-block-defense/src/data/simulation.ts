@@ -60,7 +60,6 @@ export const BANNER_EVENT_CONFIG = {
 
 export const SPAWN_AND_ECON_CONFIG = {
   initialEnergyUseCapPerWave: 45,
-  maxIdleHashSellRatio: 0.8,
   cloneBountyRatio: 0.4,
   cloneExpRatio: 0.4,
   cloneLeakDamageRatio: 0.5,
