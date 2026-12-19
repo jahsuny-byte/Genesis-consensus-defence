@@ -7,6 +7,7 @@ import { BOT_CONFIG, TUNING } from '@/data/tuning';
 import { WAVE_CONFIG } from '@/data/waves';
 import { BALANCE_CONFIG } from '@/data/balance';
 import { MERGE_CONFIG, POOL_AURA_CONFIG } from '@/data/pools';
+import { SEND_CONFIG } from '@/data/sends';
 
 /**
  * How a link (or the Level / Slope masters) scales a value.
@@ -63,6 +64,7 @@ export const SECTIONS = [
   'Buildings (advanced)',
   'Wave balance',
   'Pools',
+  'Sends',
 ] as const;
 
 const S = SECTIONS;
@@ -89,6 +91,13 @@ export const PARAMS: TuneParam[] = [
   { id: 'pool.acidArmor', label: 'Acid: armor per pulse', section: 'Pools', min: 0, max: 5, step: 0.05, ...field(POOL_AURA_CONFIG, 'acidArmorPerPulse') },
   { id: 'pool.staticVuln', label: 'Static: vulnerability', section: 'Pools', min: 0, max: 1, step: 0.01, ...field(POOL_AURA_CONFIG, 'staticVulnerability') },
   { id: 'pool.beaconRange', label: 'Beacon: range bonus (hex)', section: 'Pools', min: 0, max: 3, step: 0.25, ...field(POOL_AURA_CONFIG, 'beaconRangeBonus') },
+  // Creep sends (selling coin)
+  { id: 'send.perCoin', label: 'Creeps sent per coin sold', section: 'Sends', min: 0, max: 10, step: 0.1, ...field(SEND_CONFIG, 'creepsPerCoin') },
+  { id: 'send.max', label: 'Max creeps per sale', section: 'Sends', min: 1, max: 100, step: 1, int: true, ...field(SEND_CONFIG, 'maxCreepsPerSale') },
+  { id: 'send.toughest', label: 'Volatility for toughest creeps', section: 'Sends', min: 0.01, max: 1, step: 0.01, help: 'Summed price drop from your sales this round that sends the toughest creep type of the wave.', ...field(SEND_CONFIG, 'volatilityForToughest') },
+  { id: 'send.carry', label: 'Volatility kept next round', section: 'Sends', min: 0, max: 1, step: 0.05, ...field(SEND_CONFIG, 'volatilityCarry') },
+  { id: 'send.spread', label: 'Type spread (ranks)', section: 'Sends', min: 0, max: 4, step: 1, int: true, ...field(SEND_CONFIG, 'rankSpread') },
+  { id: 'send.interval', label: 'Seconds between sent creeps', section: 'Sends', min: 0.1, max: 3, step: 0.05, ...field(SEND_CONFIG, 'intervalSec') },
   // Wave length & pacing
   { id: 'tower.range', label: 'Tower range (hexes)', section: S[0], min: 0.5, max: 5, step: 0.05, level: -1, help: 'Base range before banners. 1 = adjacent cells only.', ...field(BASE_TOWER_CONFIG, 'baseRangeHex') },
   { id: 'creep.speed', label: 'Creep move speed (cells/s)', section: S[0], min: 0.2, max: 6, step: 0.05, level: 1, ...field(WAVE_CONFIG, 'baseMoveSpeedCellsPerSec') },

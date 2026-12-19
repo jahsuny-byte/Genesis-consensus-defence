@@ -87,6 +87,7 @@ import {
   type TowerSupport,
 } from '@/systems/targeting';
 import type { TowerSlotEntry } from '@/systems/bannerSystem';
+import { planSend, type SendPlan } from '@/systems/sends';
 import {
   MERGE_CONFIG,
   POOL_AURA_CONFIG,
@@ -97,6 +98,7 @@ import {
 import {
   createInitialEconomyState,
   sellCoin,
+  getSalePriceDrop,
   settleWaveEconomy,
   type EconomyState,
   type WaveEconomySettlement,
@@ -286,6 +288,7 @@ export function deserializeGameState(json: string): GameState {
   parsed.waveSignatures ??= 0;
   parsed.waveLeaks ??= 0;
   parsed.respawnQueue ??= [];
+  if (parsed.economy) parsed.economy.sendVolatility ??= 0;
   parsed.waveOriginals ??= 0;
   return parsed;
 }
@@ -301,6 +304,8 @@ export interface MatchHooks {
   onLeak?: (engine: GameEngine, enemy: CombatEnemy) => void;
   /** Whether this board may end its wave (false while other boards can still leak onto it). */
   canCompleteWave?: (engine: GameEngine) => boolean;
+  /** Coin was sold on this board: share the new price and send creeps to the other boards. */
+  onSell?: (engine: GameEngine, plan: SendPlan) => void;
 }
 
 export class GameEngine {
@@ -1819,8 +1824,27 @@ export class GameEngine {
     this.notify();
   }
 
+  /** Wave whose creeps a sale right now would send (the next wave while building). */
+  public getSendWave(): number {
+    return this.state.phase === 'wave_active' ? this.state.wave : this.state.wave + 1;
+  }
+
+  /** What selling `amount` coin would do, without selling. */
+  public previewSale(amount: number): { sold: number; fiat: number; priceDrop: number; plan: SendPlan } {
+    const econ = this.state.economy;
+    const sold = Math.max(0, Math.min(econ.coin, amount));
+    const priceDrop = getSalePriceDrop(econ.coinPrice, sold);
+    return {
+      sold,
+      fiat: Number((sold * econ.coinPrice).toFixed(2)),
+      priceDrop,
+      plan: planSend(this.getSendWave(), sold, priceDrop, econ.sendVolatility ?? 0),
+    };
+  }
+
   public sellCoinAmount(amount: number): void {
-    const res = sellCoin(this.state.economy, amount);
+    const econ = this.state.economy;
+    const res = sellCoin(econ, amount);
     if (res.sold <= 0) {
       this.events.emit('toast', { message: 'No coin available to sell', tone: 'warn' });
       return;
@@ -1828,8 +1852,16 @@ export class GameEngine {
     this.state.summary.totalFiatEarned = Number(
       (this.state.summary.totalFiatEarned + res.fiatReceived).toFixed(2),
     );
+    const drop = res.priceBefore > 0 ? Math.max(0, 1 - res.priceAfter / res.priceBefore) : 0;
+    let sendText = '';
+    if (this.match?.onSell) {
+      const plan = planSend(this.getSendWave(), res.sold, drop, econ.sendVolatility ?? 0, this.rng);
+      econ.sendVolatility = Number(plan.volatility.toFixed(4));
+      this.match.onSell(this, plan);
+      sendText = ` · sent ${plan.types.length} creeps to rivals`;
+    }
     this.events.emit('toast', {
-      message: `Sold ${res.sold.toFixed(2)} Coin for $${res.fiatReceived.toFixed(2)} (Price $${res.priceBefore.toFixed(2)} -> $${res.priceAfter.toFixed(2)})`,
+      message: `Sold ${res.sold.toFixed(2)} Coin for $${res.fiatReceived.toFixed(2)} (Price $${res.priceBefore.toFixed(2)} -> $${res.priceAfter.toFixed(2)})${sendText}`,
       tone: 'info',
     });
     this.notify();

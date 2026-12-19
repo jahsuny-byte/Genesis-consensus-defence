@@ -1,3 +1,4 @@
+import { SEND_CONFIG } from '@/data/sends';
 import {
   ECONOMY_CONFIG,
   MINING_HARDWARE,
@@ -38,6 +39,8 @@ export interface EconomyState {
   coinPrice: number;
   equilibriumPrice: number;
   convictionBonus: number; // accumulated holding price multiplier
+  /** Price drops from this player's sales this round; sets how tough their sends are. */
+  sendVolatility: number;
   pollutionTotal: number;
 
   // Mining wave metrics
@@ -69,6 +72,7 @@ export function createInitialEconomyState(): EconomyState {
     coinPrice: ECONOMY_CONFIG.startingCoinPrice,
     equilibriumPrice: ECONOMY_CONFIG.startingCoinPrice,
     convictionBonus: 0,
+    sendVolatility: 0,
     pollutionTotal: 0,
     lastWaveBlocksFound: 0,
     lastWaveBlocksPool: ECONOMY_CONFIG.baseBlocksPerWave,
@@ -283,6 +287,9 @@ export function settleWaveEconomy(
     econ.frontierIntelUnlocked = blocks.exceededMajority;
   }
 
+  // Sale volatility fades each round.
+  econ.sendVolatility = Number(((econ.sendVolatility ?? 0) * SEND_CONFIG.volatilityCarry).toFixed(4));
+
   // Coin price conviction (holding raises price) + gradual recovery toward equilibrium
   const priceBefore = econ.coinPrice;
   if (econ.coin > 0.05) {
@@ -320,6 +327,21 @@ export function settleWaveEconomy(
  * Sells `amount` coin for fiat at current coinPrice.
  * Drops price proportional to sale size and cuts conviction bonus proportionally.
  */
+/** Price drop (fraction) a sale of `sold` coin would cause. */
+export function getSalePriceDrop(price: number, sold: number): number {
+  if (sold <= 0 || price <= 0) return 0;
+  const dropRatio = Math.min(ECONOMY_CONFIG.maxSingleSaleImpact, sold * ECONOMY_CONFIG.sellPriceImpactPerCoin);
+  const after = Math.max(ECONOMY_CONFIG.minCoinPrice, price * (1 - dropRatio));
+  return Math.max(0, 1 - after / price);
+}
+
+/** Moves a shared price toward its target between rounds (same rule as a solo board). */
+export function recoverPrice(price: number, equilibrium: number, conviction: number): number {
+  const target = equilibrium * (1 + conviction);
+  if (price < target) return Number((price + (target - price) * ECONOMY_CONFIG.priceRecoveryRate).toFixed(2));
+  return Number(target.toFixed(2));
+}
+
 export function sellCoin(
   econ: EconomyState,
   amount: number,

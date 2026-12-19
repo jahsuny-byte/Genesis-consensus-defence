@@ -5,7 +5,10 @@ import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { SIMULATION_CONFIG } from '@/data/simulation';
 import { botPickFrontier, botPrepareRound, createBotPersonality, type BotPersonality } from './botAI';
 import { createInitialConsensusState, settleRound, type RoundResult } from './consensus';
-import { getWaveBlockReward } from './economy';
+import { getWaveBlockReward, recoverPrice } from './economy';
+import { SEND_CONFIG } from '@/data/sends';
+import type { PendingSpawn } from './spawning';
+import type { SendPlan } from './sends';
 
 export interface BotBoard {
   poolId: number; // 1..5, also its wedge index
@@ -35,6 +38,12 @@ export class Match {
   private respawnsReceived: number[] = [];
   /** Leaked transactions that crossed every board this round without being signed. */
   public respawnsDropped = 0;
+  /** One coin price for the whole match. */
+  public marketPrice = 0;
+  /** Sends made between waves, waiting for the next wave, per board index. */
+  private queuedSends: PendingSpawn[][] = [];
+  /** Creeps each board sent this round (for the HUD). */
+  public sentThisRound: number[] = [];
 
   constructor(public readonly player: GameEngine) {
     const hooks: MatchHooks = {
@@ -44,6 +53,7 @@ export class Match {
       onReset: () => this.setup(),
       onLeak: (e, enemy) => this.routeLeak(e, enemy),
       canCompleteWave: () => this.allBoardsIdle(),
+      onSell: (e, plan) => this.handleSell(e, plan),
     };
     player.match = hooks;
     this.setup();
@@ -65,6 +75,7 @@ export class Match {
         onWaveComplete: () => {},
         onLeak: (e, enemy) => this.routeLeak(e, enemy),
         canCompleteWave: () => this.allBoardsIdle(),
+        onSell: (e, plan) => this.handleSell(e, plan),
       };
       this.bots.push({ poolId: id, engine, personality: createBotPersonality(this.rng) });
     }
@@ -73,6 +84,10 @@ export class Match {
     this.respawnsReceived = new Array(CONSENSUS_CONFIG.poolCount).fill(0);
     this.respawnsDropped = 0;
     this.roundTicks = 0;
+    this.queuedSends = new Array(CONSENSUS_CONFIG.poolCount).fill(0).map(() => []);
+    this.sentThisRound = new Array(CONSENSUS_CONFIG.poolCount).fill(0);
+    this.marketPrice = this.player.state.economy.coinPrice;
+    this.syncPrice();
     this.version++;
   }
 
@@ -85,6 +100,49 @@ export class Match {
     this.roundTicks = 0;
     this.respawnsReceived = new Array(CONSENSUS_CONFIG.poolCount).fill(0);
     this.respawnsDropped = 0;
+    this.sentThisRound = new Array(CONSENSUS_CONFIG.poolCount).fill(0);
+    // Deliver sends made while building. Bots haven't started yet; their queue is kept.
+    const boards = this.boards();
+    this.queuedSends.forEach((items, i) => {
+      for (const it of items) boards[i]?.queueRespawn(it);
+    });
+    this.queuedSends = new Array(CONSENSUS_CONFIG.poolCount).fill(0).map(() => []);
+  }
+
+  /** Writes the shared market price to every board. */
+  private syncPrice(): void {
+    for (const e of this.boards()) e.state.economy.coinPrice = this.marketPrice;
+  }
+
+  /**
+   * A sale on one board: the shared price moves, and the sold coin becomes
+   * transactions on every other board. The seller is marked as visited, so
+   * they can't sign them and leaks never route back to them.
+   */
+  private handleSell(from: GameEngine, plan: SendPlan): void {
+    this.marketPrice = from.state.economy.coinPrice;
+    this.syncPrice();
+    const boards = this.boards();
+    const fromIdx = boards.indexOf(from);
+    if (fromIdx < 0 || plan.types.length === 0) return;
+    this.sentThisRound[fromIdx] = (this.sentThisRound[fromIdx] ?? 0) + plan.types.length;
+    // Bots sell during their prep, before their own wave starts, so use the player's phase.
+    const roundLive = this.player.state.phase === 'wave_active';
+    boards.forEach((e, i) => {
+      if (i === fromIdx) return;
+      plan.types.forEach((type, k) => {
+        const item: PendingSpawn = {
+          type,
+          entranceIndex: k % 2,
+          delayRemainingSec: k === 0 ? SEND_CONFIG.firstDelaySec : SEND_CONFIG.intervalSec,
+          hpMultiplier: 1,
+          visitedPools: [fromIdx],
+          fromPool: fromIdx,
+        };
+        if (roundLive) e.queueRespawn(item);
+        else this.queuedSends[i].push(item);
+      });
+    });
   }
 
   private boards(): GameEngine[] {
@@ -186,6 +244,11 @@ export class Match {
     );
     this.lastRound = round;
     boards.forEach((e, i) => e.applyRoundResult(round.pools[i], round.shares[i], round.totalSignatures));
+
+    // Shared price recovers toward equilibrium, lifted by the average conviction.
+    const conviction = boards.reduce((a, e) => a + e.state.economy.convictionBonus, 0) / boards.length;
+    this.marketPrice = recoverPrice(this.marketPrice, this.player.state.economy.equilibriumPrice, conviction);
+    this.syncPrice();
 
     if (round.majorityPoolId !== null) {
       const pool = consensus.pools[round.majorityPoolId];

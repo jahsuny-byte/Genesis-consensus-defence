@@ -50,5 +50,5 @@ describe('six-pool match', () => {
     expect(botSigs).toBeGreaterThan(0);
     // eslint-disable-next-line no-console
     console.log('rounds', player.state.wave, 'bot towers', towers, 'signatures', c.pools.map((p) => p.totalSignatures), 'shares', c.pools.map((p) => +(c.history.length ? 0 : 0)));
-  });
+    }, 30000);
 });

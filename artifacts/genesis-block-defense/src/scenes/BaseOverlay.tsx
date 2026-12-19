@@ -3,6 +3,14 @@ import type { GameEngine, GameState } from '@/core/state';
 import { MINING_HARDWARE, MINING_HARDWARE_ORDER, POWER_SOURCES, POWER_SOURCE_ORDER, STORAGE_TIERS } from '@/data/economy';
 import { computeWaveProductionPreview } from '@/systems/economy';
 import { Section, Stat, fmt } from './ui';
+import { ENEMY_DEFINITIONS } from '@/data/enemies';
+
+function describeSend(types: string[]): string {
+  if (types.length === 0) return 'nothing';
+  const counts = new Map<string, number>();
+  for (const t of types) counts.set(t, (counts.get(t) ?? 0) + 1);
+  return [...counts.entries()].map(([t, n]) => `${n} ${ENEMY_DEFINITIONS[t as keyof typeof ENEMY_DEFINITIONS]?.name ?? t}`).join(', ');
+}
 
 export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; state: GameState; onClose: () => void }) {
   const e = state.economy;
@@ -78,6 +86,21 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
             <button key={f} className="btn btn-sm" disabled={e.coin <= 0.0001} onClick={() => engine.sellCoinAmount(e.coin * f)} data-testid={`button-sell-${f * 100}`}>{f === 1 ? 'Sell All' : `Sell ${f * 100}%`}</button>
           ))}
         </div>
+        {engine.match && (
+          <div className="mt-2 grid gap-0.5" data-testid="panel-send-preview">
+            <div className="label !text-[9px]">Selling sends creeps to all rivals (you can't sign them)</div>
+            <div className="mono text-[10px] text-[hsl(var(--muted-foreground))]">your volatility this round {fmt((e.sendVolatility ?? 0) * 100, 1)}%</div>
+            {[0.25, 0.5, 1].map((f) => {
+              const pv = engine.previewSale(e.coin * f);
+              return (
+                <div key={f} className="mono text-[10px]">
+                  <span className="text-[var(--amber)]">{f === 1 ? 'All' : `${f * 100}%`}</span>
+                  {` · -${fmt(pv.priceDrop * 100, 1)}% price · ${describeSend(pv.plan.types)}`}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </Section>
     </div>
   );

@@ -11,7 +11,6 @@ import {
   POWER_SOURCE_ORDER,
 } from '@/data/economy';
 import { IMPLEMENTED_ATTACK_MODIFIER_IDS, type AttackModifierId } from '@/data/modifiers';
-import { sellCoin } from '@/systems/economy';
 
 /** Simple bot personality. Tune freely. */
 export interface BotPersonality {
@@ -31,7 +30,7 @@ export function createBotPersonality(rng: SeededRng): BotPersonality {
     favorite: rng.pick(IMPLEMENTED_ATTACK_MODIFIER_IDS),
     favoriteChance: 0.55 + rng.next() * 0.35,
     towersPerRound: rng.int(BOT_CONFIG.towersPerRoundMin, Math.max(BOT_CONFIG.towersPerRoundMin, BOT_CONFIG.towersPerRoundMax)),
-    sellRatio: 0.25 + rng.next() * 0.4,
+    sellRatio: 0.1 + rng.next() * 0.25,
     fiatReserve: 30 + rng.int(0, 60),
   };
 }
@@ -94,7 +93,7 @@ function resolveEventBanners(engine: GameEngine, rng: SeededRng): void {
 
 function manageEconomy(engine: GameEngine, p: BotPersonality): void {
   const econ = engine.state.economy;
-  if (econ.coin > 0.2) sellCoin(econ, econ.coin * p.sellRatio);
+  if (econ.coin > 0.2) engine.sellCoinAmount(econ.coin * p.sellRatio);
   const nextPower = POWER_SOURCE_ORDER[POWER_SOURCE_ORDER.indexOf(econ.powerSource) + 1];
   if (nextPower && econ.fiat - POWER_SOURCES[nextPower].upgradeCostFiat >= p.fiatReserve) {
     engine.upgradePowerSource(nextPower);
