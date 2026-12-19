@@ -13,7 +13,6 @@ import {
   X,
 } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
-import { computeTowerStats } from '@/systems/targeting';
 import { TARGETING_PRIORITIES, getTowerUpkeep, type TargetingPriority } from '@/data/towers';
 import {
   GENERIC_STATS,
@@ -23,12 +22,13 @@ import {
   getEntryName,
   getEntryShortLabel,
   getNextBannerLevel,
-  getSkillsForTowerType,
+  getSkillsForTowerTypes,
   type SkillEffectKey,
 } from '@/data/bannerRules';
 import { BANNER_RARITIES, type AutoPickFallback } from '@/data/banners';
 import { COMBAT_CONFIG } from '@/data/simulation';
 import { evaluateTowerSkill } from '@/systems/bannerSystem';
+import { MERGE_CONFIG, POOL_AURA_TEXT, getPoolAura, getSlotsForTier } from '@/data/pools';
 import { Section, Stat, fmt } from './ui';
 
 export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; state: GameState; onClose: () => void }) {
@@ -42,14 +42,17 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
   const group =
     state.towerGroups.find((g) => g.id === groupId) ??
     (tower ? engine.getEffectiveRuleForTower(tower) : state.towerGroups[0]);
-  const stats = tower ? computeTowerStats(tower, false, state.difficultyConfig) : null;
+  const stats = tower ? engine.getTowerStats(tower) : null;
+  const maxSlots = tower ? getSlotsForTier(tower.tier) : 3;
+  const poolAura = tower ? getPoolAura(tower.poolTypes) : null;
+  const mergeCandidates = tower ? engine.getMergeCandidates(tower.id) : [];
 
   const towerDisplayName = tower ? engine.getTowerDisplayName(tower) : '';
   const nextBannerLvl = tower ? getNextBannerLevel(tower.level, state.difficultyConfig) : 3;
 
   const availablePriorityEntries = tower
     ? [
-        ...getSkillsForTowerType(tower.towerType).map((s) => ({
+        ...getSkillsForTowerTypes(tower.poolTypes ?? [tower.towerType]).map((s) => ({
           id: s.id,
           label: `[Skill] ${s.name}`,
         })),
@@ -134,9 +137,15 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
               <Stat k="KILLS" v={tower.kills} color="var(--cyan)" />
             </div>
 
-            {/* 3 SLOTS */}
+            {poolAura && (
+              <div className="mt-2 mono text-[10px] text-[var(--emerald)]" data-testid="text-pool-aura">
+                Aura: {POOL_AURA_TEXT[poolAura]}
+              </div>
+            )}
+
+            {/* SLOTS */}
             <div className="mt-3">
-              <div className="label !text-[9px] mb-1">Tower Slots ({tower.slots.length}/3)</div>
+              <div className="label !text-[9px] mb-1">Banner Slots ({tower.slots.length}/{maxSlots})</div>
               <div className="grid gap-1.5">
                 {[0, 1, 2].map((idx) => {
                   const slot = tower.slots[idx];
@@ -325,6 +334,45 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                 <option value="highest_total">Boost Highest-Total Slot</option>
               </select>
             </div>
+
+            {/* MERGE */}
+            {(tower.tier ?? 1) === 1 && (
+              <div className="mt-3" data-testid="section-merge">
+                <div className="label !text-[9px] mb-1">
+                  Merge into Pool (both Lv {MERGE_CONFIG.minLevel}+, in range, {engine.getMergeCost()} H)
+                </div>
+                {mergeCandidates.length === 0 ? (
+                  <div className="mono text-[10px] text-[var(--text-dim)]">No rigs nearby.</div>
+                ) : (
+                  <div className="grid gap-1">
+                    {mergeCandidates.map(({ tower: other, poolName, blocker }) => {
+                      const kept = engine.previewMergeSlots(tower, other);
+                      return (
+                        <button
+                          key={other.id}
+                          className="btn btn-sm !h-auto !py-1 !justify-start text-left"
+                          disabled={!!blocker}
+                          onClick={() => engine.mergeTowers(tower.id, other.id)}
+                          title={blocker ?? ''}
+                          data-testid={`button-merge-${other.id}`}
+                        >
+                          <span className="flex flex-col">
+                            <span>
+                              {poolName} with {engine.getTowerDisplayName(other)} (Lv {other.level})
+                            </span>
+                            <span className="mono text-[9px] opacity-80">
+                              {blocker
+                                ? blocker
+                                : `Keeps (Lv 1): ${kept.map((k) => getEntryName(k.entryId, k.kind)).join(', ') || 'none'}`}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* SELL TOWER */}
             <button

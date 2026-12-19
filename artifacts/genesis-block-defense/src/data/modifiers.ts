@@ -54,6 +54,8 @@ export interface AttackModifierDef {
     armorUltimateVulnBonus?: number;
     stackingBonusPerHit?: number;
     longRangeBonusHex?: number;
+    relayDamageMult?: number;
+    relaySpeedMult?: number;
   };
 }
 
@@ -76,8 +78,8 @@ export const GLOBAL_MAX_SLOW = 0.8;
 export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
   chain: {
     id: 'chain',
-    name: 'Chain Lightning',
-    shortLabel: 'CHAIN',
+    name: 'Arc Rig',
+    shortLabel: 'ARC',
     description:
       'Bounces to the furthest enemy within tower range from the hit target for 75% damage per bounce.',
     ultimateName: 'Forked Lightning',
@@ -94,8 +96,8 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
   },
   penetration: {
     id: 'penetration',
-    name: 'Rail Penetration',
-    shortLabel: 'PIERCE',
+    name: 'Rail Rig',
+    shortLabel: 'RAIL',
     description:
       '50% damage pierces in a straight line to the next target within 50% range, decaying 50% range per hit.',
     ultimateName: 'Cryo Lance',
@@ -115,8 +117,8 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
   },
   splash: {
     id: 'splash',
-    name: 'Thermal Splash',
-    shortLabel: 'SPLASH',
+    name: 'Thermal Rig',
+    shortLabel: 'THERMAL',
     description:
       '1-hex blast deals 50% damage to nearby enemies. Upgrades expand radius and flatten damage falloff (density).',
     ultimateName: 'Chain Detonation',
@@ -135,15 +137,15 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
   },
   aura: {
     id: 'aura',
-    name: 'Consensus Aura',
+    name: 'Consensus Aura (retired)',
     shortLabel: 'AURA',
     description:
-      'Pulses instead of firing, slowing all enemies in range by 20% and dealing tick damage. Strongest slow wins (80% cap).',
+      'Retired as a rig: auras now come only from pools. Kept for old saves.',
     ultimateName: 'Block Freeze',
     ultimateDescription: 'Periodically triggers a near-freeze pulse (80% slow).',
     maxLevel: 5,
     baseCostHash: 35,
-    implemented: true,
+    implemented: false,
     color: 0x818cf8,
     accentHex: '#818cf8',
     params: {
@@ -155,8 +157,8 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
   },
   dot: {
     id: 'dot',
-    name: 'Hash Burn (DoT)',
-    shortLabel: 'DOT',
+    name: 'Burn Rig',
+    shortLabel: 'BURN',
     description:
       'Applies 20% hit damage/sec for 3s (refreshes, no stack). DoT ignores half of enemy armor.',
     ultimateName: 'Mempool Contagion',
@@ -175,7 +177,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
   },
   armor_reduction: {
     id: 'armor_reduction',
-    name: 'Armor Shred',
+    name: 'Shred Rig',
     shortLabel: 'SHRED',
     description:
       'Each hit strips flat armor for 4s, stacking up to a cap.',
@@ -195,10 +197,10 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
   },
   stacking_damage: {
     id: 'stacking_damage',
-    name: 'Nonce Lock (Stub)',
-    shortLabel: 'STACK',
+    name: 'Nonce Lock',
+    shortLabel: 'NONCE',
     description:
-      '[Stub] +5% damage per consecutive hit on the same target; resets on switch.',
+      'Pool-only: +8% damage per consecutive hit on the same target (max 10 stacks); resets on switch.',
     ultimateName: 'Hash Overdrive',
     ultimateDescription: '[Stub] Triggers a burst at max stacks.',
     maxLevel: 5,
@@ -207,24 +209,26 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     color: 0xe879f9,
     accentHex: '#e879f9',
     params: {
-      stackingBonusPerHit: 0.05,
+      stackingBonusPerHit: 0.08,
     },
   },
   long_range: {
     id: 'long_range',
-    name: 'Deep Relay (Stub)',
-    shortLabel: 'SNIPE',
+    name: 'Relay Rig',
+    shortLabel: 'RELAY',
     description:
-      '[Stub] Extends range with bonus damage scaling by distance.',
+      'Long range, single target. +1.5 range, heavy slow shots: x1.8 damage, x0.55 fire rate.',
     ultimateName: 'Tile-Wide Watchtower',
-    ultimateDescription: '[Stub] Tile-wide range prioritizing highest HP.',
+    ultimateDescription: 'Tile-wide range prioritizing highest HP.',
     maxLevel: 5,
-    baseCostHash: 30,
-    implemented: false,
+    baseCostHash: 34,
+    implemented: true,
     color: 0x94a3b8,
     accentHex: '#94a3b8',
     params: {
       longRangeBonusHex: 1.5,
+      relayDamageMult: 1.8,
+      relaySpeedMult: 0.55,
     },
   },
 };

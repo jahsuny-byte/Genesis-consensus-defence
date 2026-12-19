@@ -6,6 +6,7 @@ import { BASE_TOWER_CONFIG, TOWER_UPKEEP_CONFIG } from '@/data/towers';
 import { BOT_CONFIG, TUNING } from '@/data/tuning';
 import { WAVE_CONFIG } from '@/data/waves';
 import { BALANCE_CONFIG } from '@/data/balance';
+import { MERGE_CONFIG, POOL_AURA_CONFIG } from '@/data/pools';
 
 /**
  * How a link (or the Level / Slope masters) scales a value.
@@ -61,6 +62,7 @@ export const SECTIONS = [
   'Map generation',
   'Buildings (advanced)',
   'Wave balance',
+  'Pools',
 ] as const;
 
 const S = SECTIONS;
@@ -74,6 +76,19 @@ export const PARAMS: TuneParam[] = [
   { id: 'balance.slots', label: 'Useful tower cells per path cell', section: 'Wave balance', min: 0.5, max: 6, step: 0.1, help: 'Caps the towers the budget can use: only cells within range of the path count.', ...field(BALANCE_CONFIG, 'towerSlotsPerPathCell') },
   { id: 'balance.fitFrom', label: 'Fit HP curve from wave', section: 'Wave balance', min: 1, max: 30, step: 1, int: true, ...field(BALANCE_CONFIG, 'fitFromWave') },
   { id: 'balance.fitTo', label: 'Fit HP curve to wave', section: 'Wave balance', min: 2, max: 30, step: 1, int: true, ...field(BALANCE_CONFIG, 'fitToWave') },
+  // Pools (merged rigs)
+  { id: 'merge.minLevel', label: 'Merge: min rig level', section: 'Pools', min: 1, max: 20, step: 1, int: true, ...field(MERGE_CONFIG, 'minLevel') },
+  { id: 'merge.hashCost', label: 'Merge: hash cost', section: 'Pools', min: 0, max: 2000, step: 5, ...field(MERGE_CONFIG, 'poolHashCost') },
+  { id: 'pool.damageMult', label: 'Pool base damage (x)', section: 'Pools', min: 1, max: 4, step: 0.05, ...field(MERGE_CONFIG, 'poolDamageMult') },
+  { id: 'pool.speedMult', label: 'Pool attack speed (x)', section: 'Pools', min: 0.5, max: 3, step: 0.05, ...field(MERGE_CONFIG, 'poolSpeedMult') },
+  { id: 'pool.auraPulse', label: 'Aura pulse (sec)', section: 'Pools', min: 0.25, max: 5, step: 0.05, ...field(POOL_AURA_CONFIG, 'pulseSec') },
+  { id: 'pool.pureDmg', label: 'Pure: same-rig damage bonus', section: 'Pools', min: 0, max: 1, step: 0.01, ...field(POOL_AURA_CONFIG, 'pureDamageBonus') },
+  { id: 'pool.pureSpd', label: 'Pure: same-rig speed bonus', section: 'Pools', min: 0, max: 1, step: 0.01, ...field(POOL_AURA_CONFIG, 'pureSpeedBonus') },
+  { id: 'pool.latencySlow', label: 'Latency: slow', section: 'Pools', min: 0, max: 0.9, step: 0.01, ...field(POOL_AURA_CONFIG, 'latencySlow') },
+  { id: 'pool.infernoRatio', label: 'Inferno: pulse damage ratio', section: 'Pools', min: 0, max: 2, step: 0.01, ...field(POOL_AURA_CONFIG, 'infernoDamageRatio') },
+  { id: 'pool.acidArmor', label: 'Acid: armor per pulse', section: 'Pools', min: 0, max: 5, step: 0.05, ...field(POOL_AURA_CONFIG, 'acidArmorPerPulse') },
+  { id: 'pool.staticVuln', label: 'Static: vulnerability', section: 'Pools', min: 0, max: 1, step: 0.01, ...field(POOL_AURA_CONFIG, 'staticVulnerability') },
+  { id: 'pool.beaconRange', label: 'Beacon: range bonus (hex)', section: 'Pools', min: 0, max: 3, step: 0.25, ...field(POOL_AURA_CONFIG, 'beaconRangeBonus') },
   // Wave length & pacing
   { id: 'tower.range', label: 'Tower range (hexes)', section: S[0], min: 0.5, max: 5, step: 0.05, level: -1, help: 'Base range before banners. 1 = adjacent cells only.', ...field(BASE_TOWER_CONFIG, 'baseRangeHex') },
   { id: 'creep.speed', label: 'Creep move speed (cells/s)', section: S[0], min: 0.2, max: 6, step: 0.05, level: 1, ...field(WAVE_CONFIG, 'baseMoveSpeedCellsPerSec') },

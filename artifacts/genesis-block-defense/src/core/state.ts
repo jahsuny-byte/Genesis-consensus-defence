@@ -23,6 +23,7 @@ import {
 import {
   DIFFICULTY_PRESETS,
   getEntryName,
+  getEntryRarityBoost,
   isBannerLevel,
   resolveCombinationInfo,
   type CodexEntry,
@@ -72,6 +73,7 @@ import {
 } from '@/systems/tileGen';
 import {
   distancePx,
+  resolvePoolAura,
   resolveTowerAttack,
   type CombatEnemy,
   type CombatTower,
@@ -82,7 +84,16 @@ import {
   getPrimaryModifierKey,
   selectTarget,
   type TowerGroupRule,
+  type TowerSupport,
 } from '@/systems/targeting';
+import type { TowerSlotEntry } from '@/systems/bannerSystem';
+import {
+  MERGE_CONFIG,
+  POOL_AURA_CONFIG,
+  getPoolAura,
+  getPoolName,
+  getSlotsForTier,
+} from '@/data/pools';
 import {
   createInitialEconomyState,
   sellCoin,
@@ -639,15 +650,31 @@ export class GameEngine {
       (e) => e.alive && ENEMY_DEFINITIONS[e.type].flags.slowsTowers,
     );
 
+    const supports = this.computeTowerSupports();
+    const combatCallbacks = {
+      onVfx: (fx: VisualEffect) => this.events.emit('vfx', fx),
+      onEnemyDamaged: () => {},
+      onEnemyKilled: (enemy: CombatEnemy, killer: CombatTower | null, bountyMult: number) =>
+        this.handleEnemyDeath(enemy, killer, bountyMult),
+    };
     for (const tower of this.state.towers) {
       const regulatorSlowed = regulators.some((reg) => {
         const radHex = ENEMY_DEFINITIONS[reg.type].auraRadiusHex ?? 2;
         return distancePx(tower, reg) <= radHex * HEX_SIZE * Math.sqrt(3);
       });
 
-      const stats = computeTowerStats(tower, regulatorSlowed, this.state.difficultyConfig);
+      const stats = computeTowerStats(tower, regulatorSlowed, this.state.difficultyConfig, supports.get(tower.id));
       if (tower.auraFreezeTimer > 0) {
         tower.auraFreezeTimer = Math.max(0, tower.auraFreezeTimer - dt);
+      }
+
+      // Pool creep auras pulse on their own timer, alongside normal attacks.
+      if (tower.poolTypes) {
+        tower.poolAuraTimer = (tower.poolAuraTimer ?? 0) - dt;
+        if (tower.poolAuraTimer <= 0) {
+          const hit = resolvePoolAura(tower, stats, this.state.enemies, this.rng, combatCallbacks, this.state.difficultyConfig);
+          tower.poolAuraTimer = hit ? POOL_AURA_CONFIG.pulseSec : 0.1;
+        }
       }
 
       tower.cooldown -= dt;
@@ -990,9 +1017,139 @@ export class GameEngine {
     if (tower.displayName && tower.displayName.trim()) {
       return tower.displayName.trim();
     }
+    if ((tower.tier ?? 1) >= 2 && tower.poolTypes) return getPoolName(tower.poolTypes);
     const combo = resolveCombinationInfo(tower.towerType, tower.slots);
     if (combo) return combo.name;
     return ATTACK_MODIFIERS[tower.towerType]?.name ?? 'Hash Turret';
+  }
+
+  // ---------- Merging rigs into pools ----------
+
+  public getMergeCost(): number {
+    return Math.round(MERGE_CONFIG.poolHashCost);
+  }
+
+  /** Why two towers can't merge right now, or null if they can. */
+  public getMergeBlocker(a: CombatTower, b: CombatTower, ignoreHash = false): string | null {
+    if (a.id === b.id) return 'Same tower';
+    if ((a.tier ?? 1) !== 1 || (b.tier ?? 1) !== 1) return 'Only rigs can merge (pools are the top tier for now)';
+    if (a.level < MERGE_CONFIG.minLevel || b.level < MERGE_CONFIG.minLevel) {
+      return `Both rigs need level ${MERGE_CONFIG.minLevel}`;
+    }
+    const d = hexDistance({ q: a.q, r: a.r }, { q: b.q, r: b.r });
+    const diff = this.state.difficultyConfig;
+    const reach = Math.min(computeTowerStats(a, false, diff).rangeHex, computeTowerStats(b, false, diff).rangeHex);
+    if (d > reach + 1e-6) return 'Rigs must be in range of each other';
+    if (!ignoreHash && this.state.economy.hash < this.getMergeCost()) return `Need ${this.getMergeCost()} hash`;
+    return null;
+  }
+
+  /** Rigs near this tower that could merge with it, with the reason if blocked. */
+  public getMergeCandidates(towerId: string): { tower: CombatTower; poolName: string; blocker: string | null }[] {
+    const a = this.state.towers.find((t) => t.id === towerId);
+    if (!a || (a.tier ?? 1) !== 1) return [];
+    return this.state.towers
+      .filter((b) => b.id !== a.id && (b.tier ?? 1) === 1 && hexDistance({ q: a.q, r: a.r }, { q: b.q, r: b.r }) <= 3)
+      .map((b) => ({ tower: b, poolName: getPoolName([a.towerType, b.towerType]), blocker: this.getMergeBlocker(a, b) }))
+      .sort((x, y) => Number(!!x.blocker) - Number(!!y.blocker));
+  }
+
+  /**
+   * Banners that survive a merge: the most picked across both towers
+   * (ties: most recently picked), reset to level 1.
+   */
+  public previewMergeSlots(a: CombatTower, b: CombatTower, tier = 2): TowerSlotEntry[] {
+    const byId = new Map<string, TowerSlotEntry>();
+    for (const s of [...a.slots, ...b.slots]) {
+      const prev = byId.get(s.entryId);
+      if (prev) {
+        prev.picks = (prev.picks ?? 1) + (s.picks ?? 1);
+        prev.lastPick = Math.max(prev.lastPick ?? 0, s.lastPick ?? 0);
+      } else {
+        byId.set(s.entryId, { ...s, picks: s.picks ?? 1, lastPick: s.lastPick ?? 0 });
+      }
+    }
+    return [...byId.values()]
+      .sort((x, y) => (y.picks ?? 1) - (x.picks ?? 1) || (y.lastPick ?? 0) - (x.lastPick ?? 0))
+      .slice(0, getSlotsForTier(tier))
+      .map((s) => ({
+        entryId: s.entryId,
+        kind: s.kind,
+        boostTotal: getEntryRarityBoost(s.entryId, s.kind, 'common'),
+        picks: 1,
+        lastPick: s.lastPick,
+      }));
+  }
+
+  /** Merges `otherId` into `targetId`. The pool stays on the target's cell. */
+  public mergeTowers(targetId: string, otherId: string): CombatTower | null {
+    const a = this.state.towers.find((t) => t.id === targetId);
+    const b = this.state.towers.find((t) => t.id === otherId);
+    if (!a || !b) return null;
+    const blocker = this.getMergeBlocker(a, b);
+    if (blocker) {
+      this.events.emit('toast', { message: blocker, tone: 'warn' });
+      return null;
+    }
+    const cost = this.getMergeCost();
+    this.state.economy.hash -= cost;
+    const kept = this.previewMergeSlots(a, b, 2);
+    for (const t of [a, b]) {
+      for (const tok of t.assignedBanners) delete this.state.pendingBannerOffersByTokenId[tok.id];
+      if (this.state.activeBanner?.targetTowerId === t.id) this.state.activeBanner = null;
+    }
+    a.tier = 2;
+    a.poolTypes = [a.towerType, b.towerType];
+    a.attackModifiers = { [a.towerType]: 1, [b.towerType]: 1 };
+    a.slots = kept;
+    a.assignedBanners = [...a.assignedBanners, ...b.assignedBanners];
+    a.pendingLevelUps = a.assignedBanners.length;
+    a.totalHashInvested += b.totalHashInvested + cost;
+    a.kills += b.kills;
+    a.totalDamage += b.totalDamage;
+    a.level = 1;
+    a.exp = 0;
+    a.expToNextLevel = getExpForNextLevel(1);
+    a.displayName = null;
+    a.poolAuraTimer = 0;
+    a.nonceTargetId = null;
+    a.nonceStacks = 0;
+    a.priorityList = a.priorityList.filter((id) => kept.some((k) => k.entryId === id));
+    this.state.towers = this.state.towers.filter((t) => t.id !== b.id);
+    this.state.selectedTowerId = a.id;
+    this.events.emit('toast', { message: `Merged into ${getPoolName(a.poolTypes)} (-${cost} hash)`, tone: 'success' });
+    this.notify();
+    return a;
+  }
+
+  /** Support aura bonuses (Pure and Beacon pools) for every tower this tick. */
+  private computeTowerSupports(): Map<string, TowerSupport> {
+    const out = new Map<string, TowerSupport>();
+    const diff = this.state.difficultyConfig;
+    for (const pool of this.state.towers) {
+      const aura = getPoolAura(pool.poolTypes);
+      if (aura !== 'pure' && aura !== 'beacon') continue;
+      const range = computeTowerStats(pool, false, diff).rangePx;
+      const type = pool.poolTypes![0];
+      for (const t of this.state.towers) {
+        if (t.id === pool.id || distancePx(pool, t) > range) continue;
+        if (aura === 'pure' && !(t.towerType === type || t.poolTypes?.includes(type))) continue;
+        const cur = out.get(t.id) ?? { damageBonus: 0, speedBonus: 0, rangeBonus: 0 };
+        if (aura === 'pure') {
+          cur.damageBonus = Math.max(cur.damageBonus, POOL_AURA_CONFIG.pureDamageBonus);
+          cur.speedBonus = Math.max(cur.speedBonus, POOL_AURA_CONFIG.pureSpeedBonus);
+        } else {
+          cur.rangeBonus = Math.max(cur.rangeBonus, POOL_AURA_CONFIG.beaconRangeBonus);
+        }
+        out.set(t.id, cur);
+      }
+    }
+    return out;
+  }
+
+  /** Effective stats including support auras (for the UI). */
+  public getTowerStats(tower: CombatTower) {
+    return computeTowerStats(tower, false, this.state.difficultyConfig, this.computeTowerSupports().get(tower.id));
   }
 
   public renameTower(towerId: string, name: string): void {
@@ -1189,7 +1346,7 @@ export class GameEngine {
     }
     const offer = generateTowerBannerOffer(
       tower.id,
-      tower.towerType,
+      tower.poolTypes ?? tower.towerType,
       tower.level,
       tower.slots,
       token,
@@ -1198,6 +1355,7 @@ export class GameEngine {
       this.state.difficultyConfig,
       () => this.state.nextEntitySeq++,
       false,
+      getSlotsForTier(tower.tier),
     );
     this.state.pendingBannerOffersByTokenId[token.id] = offer;
     return offer;
@@ -1303,7 +1461,7 @@ export class GameEngine {
     this.state.rerollsRemaining -= 1;
     const redrawn = generateTowerBannerOffer(
       tower.id,
-      tower.towerType,
+      tower.poolTypes ?? tower.towerType,
       tower.level,
       tower.slots,
       banner.token,
@@ -1312,6 +1470,7 @@ export class GameEngine {
       this.state.difficultyConfig,
       () => this.state.nextEntitySeq++,
       banner.isFullSlots, // Full-slot boost offers roll random rarities based on luck!
+      getSlotsForTier(tower.tier),
     );
     this.state.pendingBannerOffersByTokenId[banner.token.id] = redrawn;
     this.state.activeBanner = redrawn;
@@ -1321,17 +1480,21 @@ export class GameEngine {
 
   private applyOfferCard(tower: CombatTower, token: BannerToken, card: BannerOfferCard): void {
     if (card.action === 'new_slot') {
-      if (tower.slots.length < BANNER_CONFIG.maxSlots) {
+      if (tower.slots.length < getSlotsForTier(tower.tier)) {
         tower.slots.push({
           entryId: card.entryId,
           kind: card.entryKind,
           boostTotal: card.boostDelta,
+          picks: 1,
+          lastPick: this.state.nextEntitySeq++,
         });
       }
     } else {
       const slot = tower.slots[card.slotIndex];
       if (slot && slot.entryId === card.entryId) {
         slot.boostTotal = Number((slot.boostTotal + card.boostDelta).toFixed(4));
+        slot.picks = (slot.picks ?? 1) + 1;
+        slot.lastPick = this.state.nextEntitySeq++;
       }
     }
 
@@ -1346,7 +1509,7 @@ export class GameEngine {
     }
 
     // Record combination in Codex the first time a 3-slot combination appears
-    if (tower.slots.length === BANNER_CONFIG.maxSlots) {
+    if ((tower.tier ?? 1) === 1 && tower.slots.length === BANNER_CONFIG.maxSlots) {
       const combo = resolveCombinationInfo(tower.towerType, tower.slots);
       if (combo && !this.state.codex.some((c) => c.key === combo.key)) {
         this.state.codex.push({
@@ -1481,7 +1644,7 @@ export class GameEngine {
   public setTowerPriorityList(towerId: string, entryIds: string[]): void {
     const tower = this.state.towers.find((t) => t.id === towerId);
     if (!tower) return;
-    const deduped = Array.from(new Set(entryIds)).slice(0, BANNER_CONFIG.maxSlots);
+    const deduped = Array.from(new Set(entryIds)).slice(0, Math.max(BANNER_CONFIG.maxSlots, ...this.state.towers.filter((t) => t.id === towerId).map((t) => getSlotsForTier(t.tier))));
     tower.priorityList = deduped;
     this.notify();
   }

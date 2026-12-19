@@ -61,6 +61,13 @@ export function getTowerTypeDpsFactor(type: AttackModifierId, others: number): n
     case 'aura':
       // Pulses hit everything in range at the tick ratio.
       return (p.auraTickDamageRatio ?? 0.35) * (1 + n);
+    case 'long_range': {
+      // Slow heavy shots; extra reach keeps creeps in range longer
+      // (half credit, since range past the path is wasted).
+      const base = (p.relayDamageMult ?? 1.8) * (p.relaySpeedMult ?? 0.55);
+      const reach = (BASE_TOWER_CONFIG.baseRangeHex + (p.longRangeBonusHex ?? 1.5)) / Math.max(0.5, BASE_TOWER_CONFIG.baseRangeHex);
+      return base * (1 + (reach - 1) * 0.5);
+    }
     case 'dot':
       // Burn ticks a % of hit damage per second while it refreshes.
       return 1 + (p.dotPercentPerSec ?? 0.2) / Math.max(0.1, BASE_TOWER_CONFIG.baseAttackSpeed);

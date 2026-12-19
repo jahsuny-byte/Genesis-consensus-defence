@@ -37,7 +37,8 @@ describe('Banner Rules — Sections 1 to 5', () => {
       legendary: 5,
     });
     for (const type of IMPLEMENTED_ATTACK_MODIFIER_IDS) {
-      expect(getSkillsForTowerType(type).length).toBeGreaterThanOrEqual(10);
+      // Relay is new (4 skills); the older rigs have 10+.
+      expect(getSkillsForTowerType(type).length).toBeGreaterThanOrEqual(type === 'long_range' ? 4 : 10);
     }
   });
 
@@ -234,7 +235,7 @@ describe('Banner Rules — Sections 1 to 5', () => {
       { entryId: 'chain_decay_reduction', kind: 'skill' },
       { entryId: 'corruption', kind: 'stat' },
     ]);
-    expect(placeholder?.name).toBe('Lightning: Bounces, Decay, Corruption');
+    expect(placeholder?.name).toBe('Arc: Bounces, Decay, Corruption');
     expect(placeholder?.authored).toBe(false);
 
     // Merged Crit stat raises both chance and damage; it never flags waste (damage keeps scaling)

@@ -170,6 +170,11 @@ export function tickEnemies(
     }
     enemy.slows = enemy.slows.filter((s) => s.remainingSec > 0);
 
+    if (enemy.vuln) {
+      enemy.vuln.remainingSec -= dt;
+      if (enemy.vuln.remainingSec <= 0) enemy.vuln = null;
+    }
+
     // 2. Update armor shred
     if (enemy.armorShred) {
       enemy.armorShred.remainingSec -= dt;

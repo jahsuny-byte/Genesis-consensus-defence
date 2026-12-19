@@ -1,6 +1,7 @@
 import { HEX_SIZE } from '@/core/hex';
 import { BASE_TOWER_CONFIG, type TargetingPriority } from '@/data/towers';
-import { type AttackModifierId } from '@/data/modifiers';
+import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
+import { MERGE_CONFIG } from '@/data/pools';
 import {
   DIFFICULTY_PRESETS,
   type DifficultyConfig,
@@ -57,21 +58,38 @@ function getSkillEffect(
   return evaluateTowerSkill(skillId, slot.boostTotal, difficulty).effectiveValue;
 }
 
+/** Bonuses a tower receives from nearby support auras (Pure and Beacon pools). */
+export interface TowerSupport {
+  damageBonus: number;
+  speedBonus: number;
+  rangeBonus: number;
+}
+
 export function computeTowerStats(
   tower: CombatTower,
   regulatorSlowed: boolean = false,
   difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
+  support?: TowerSupport | null,
 ): TowerEffectiveStats {
+  const isPool = (tower.tier ?? 1) >= 2;
+  const relay = (tower.attackModifiers.long_range ?? 0) > 0;
+  const relayParams = ATTACK_MODIFIERS.long_range.params;
   let damage = evaluateGenericStat('damage', getStatBoost(tower, 'damage'), difficulty).effectiveValue;
   const lineDmg = getSkillEffect(tower, 'pierce_line_damage', difficulty);
   const searingDmg = getSkillEffect(tower, 'dot_searing_amp', difficulty);
   const sunderDmg = getSkillEffect(tower, 'shred_sunder_dmg', difficulty);
   damage *= 1 + lineDmg + searingDmg + sunderDmg;
+  if (isPool) damage *= MERGE_CONFIG.poolDamageMult;
+  if (relay) damage *= relayParams.relayDamageMult ?? 1;
+  if (support) damage *= 1 + support.damageBonus;
 
   let attackSpeed = evaluateGenericStat('attack_speed', getStatBoost(tower, 'attack_speed'), difficulty).effectiveValue;
   const surgeSpd = getSkillEffect(tower, 'chain_surge_speed', difficulty);
   const tempoSpd = getSkillEffect(tower, 'aura_harmonic_haste', difficulty);
-  attackSpeed *= 1 + surgeSpd + tempoSpd;
+  attackSpeed *= 1 + surgeSpd + tempoSpd + getSkillEffect(tower, 'relay_cadence', difficulty);
+  if (isPool) attackSpeed *= MERGE_CONFIG.poolSpeedMult;
+  if (relay) attackSpeed *= relayParams.relaySpeedMult ?? 1;
+  if (support) attackSpeed *= 1 + support.speedBonus;
   const spdCap = difficulty.statCapOverrides.attack_speed ?? 5.0;
   attackSpeed = Math.min(spdCap, attackSpeed);
   if (regulatorSlowed) {
@@ -83,6 +101,9 @@ export function computeTowerStats(
   let rangeHex = evaluateGenericStat('range', getStatBoost(tower, 'range'), difficulty).effectiveValue;
   rangeHex += getSkillEffect(tower, 'pierce_velocity', difficulty);
   rangeHex += getSkillEffect(tower, 'aura_wide_field', difficulty);
+  rangeHex += getSkillEffect(tower, 'relay_reach', difficulty);
+  if (relay) rangeHex += relayParams.longRangeBonusHex ?? 0;
+  if (support) rangeHex += support.rangeBonus;
   const rngCap = difficulty.statCapOverrides.range ?? 8.0;
   rangeHex = Math.min(rngCap, rangeHex);
 
@@ -175,7 +196,7 @@ export function createDefaultGroups(): TowerGroupRule[] {
     },
     {
       id: 'smart-chain',
-      name: 'All Chain Towers',
+      name: 'All Arc Rigs',
       isSmartGroup: true,
       smartModifierKey: 'chain',
       targetingPriority: 'first',
@@ -184,7 +205,7 @@ export function createDefaultGroups(): TowerGroupRule[] {
     },
     {
       id: 'smart-penetration',
-      name: 'All Pierce Towers',
+      name: 'All Rail Rigs',
       isSmartGroup: true,
       smartModifierKey: 'penetration',
       targetingPriority: 'first',
@@ -193,7 +214,7 @@ export function createDefaultGroups(): TowerGroupRule[] {
     },
     {
       id: 'smart-splash',
-      name: 'All Splash Towers',
+      name: 'All Thermal Rigs',
       isSmartGroup: true,
       smartModifierKey: 'splash',
       targetingPriority: 'strongest',
@@ -201,17 +222,17 @@ export function createDefaultGroups(): TowerGroupRule[] {
       autoPickFallback: 'ask',
     },
     {
-      id: 'smart-aura',
-      name: 'All Aura Towers',
+      id: 'smart-long_range',
+      name: 'All Relay Rigs',
       isSmartGroup: true,
-      smartModifierKey: 'aura',
-      targetingPriority: 'first',
+      smartModifierKey: 'long_range',
+      targetingPriority: 'strongest',
       priorityList: [],
       autoPickFallback: 'ask',
     },
     {
       id: 'smart-dot',
-      name: 'All DoT Towers',
+      name: 'All Burn Rigs',
       isSmartGroup: true,
       smartModifierKey: 'dot',
       targetingPriority: 'strongest',
@@ -220,7 +241,7 @@ export function createDefaultGroups(): TowerGroupRule[] {
     },
     {
       id: 'smart-armor_reduction',
-      name: 'All Shred Towers',
+      name: 'All Shred Rigs',
       isSmartGroup: true,
       smartModifierKey: 'armor_reduction',
       targetingPriority: 'most_armored',

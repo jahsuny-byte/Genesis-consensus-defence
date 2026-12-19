@@ -7,6 +7,7 @@ import {
   TOWER_SKILLS,
   getEntryRarityBoost,
   getSkillsForTowerType,
+  getSkillsForTowerTypes,
   type BannerRarity,
   type DifficultyConfig,
   type GenericStatId,
@@ -24,7 +25,10 @@ export interface TowerSlotEntry {
   entryId: string;
   kind: 'skill' | 'stat';
   /** Accumulated boost total (starts at 0, increases by banner rarity value each pick; no max level). */
-  boostTotal: number;
+  boostTotal: number;  /** Times this entry was picked (used to decide what survives a merge). */
+  picks?: number;
+  /** Sequence number of the latest pick (merge tie-break: most recent wins). */
+  lastPick?: number;
 }
 
 export interface StatEvalResult {
@@ -368,7 +372,7 @@ export function buildOfferCard(
  */
 export function generateTowerBannerOffer(
   towerId: string,
-  towerType: AttackModifierId,
+  towerType: AttackModifierId | AttackModifierId[],
   towerLevel: number,
   slots: TowerSlotEntry[],
   token: BannerToken,
@@ -377,14 +381,16 @@ export function generateTowerBannerOffer(
   difficulty: DifficultyConfig,
   nextSeq: () => number,
   isFullSlotLuckReroll: boolean = false,
+  maxSlots: number = BANNER_CONFIG.maxSlots,
 ): ActiveBanner {
-  const isFullSlots = slots.length >= BANNER_CONFIG.maxSlots;
+  const skillTypes = Array.isArray(towerType) ? towerType : [towerType];
+  const isFullSlots = slots.length >= maxSlots;
 
   // Full slots: offer is simply the 3 boosts, one per slot.
   // On reroll of a boost-only offer, each card gets a luck-rolled rarity.
   if (isFullSlots) {
     const levelTier = Math.max(1, Math.floor(towerLevel / 3));
-    const cards = slots.slice(0, BANNER_CONFIG.maxSlots).map((slot, idx) => {
+    const cards = slots.slice(0, maxSlots).map((slot, idx) => {
       const cardRarity = isFullSlotLuckReroll
         ? rollBannerRarity(levelTier, wave, rng, difficulty)
         : token.rarity;
@@ -425,7 +431,7 @@ export function generateTowerBannerOffer(
   }
 
   // Available new skills (not held, not conflicting with held skills)
-  const allTowerSkills = getSkillsForTowerType(towerType).filter(
+  const allTowerSkills = getSkillsForTowerTypes(skillTypes).filter(
     (s) =>
       !heldEntryIds.has(s.id) &&
       !excludedSkills.has(s.id) &&

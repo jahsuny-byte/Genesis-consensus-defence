@@ -15,6 +15,7 @@ import {
 import type { AutoPickFallback, BannerToken } from '@/data/banners';
 import { COMBAT_CONFIG } from '@/data/simulation';
 import { evaluateTowerSkill, type TowerSlotEntry } from './bannerSystem';
+import { POOL_AURA_CONFIG, getPoolAura, poolHasNonce } from '@/data/pools';
 
 export interface ActiveDot {
   damagePerSec: number;
@@ -67,6 +68,8 @@ export interface CombatEnemy {
   dot: ActiveDot | null;
   slows: ActiveSlow[];
   armorShred: ActiveArmorShred | null;
+  /** Takes extra damage from all towers (Static pool aura, Relay mark). */
+  vuln?: { amount: number; remainingSec: number } | null;
 }
 
 export interface TowerEffectiveStats {
@@ -117,6 +120,15 @@ export interface CombatTower {
   expToNextLevel: number;
   /** 1 = upkeep paid; lower = fire-rate penalty for unpaid hash upkeep. */
   upkeepThrottle?: number;
+  /** 1 = rig, 2 = pool. */
+  tier?: number;
+  /** The two rig types merged into this pool (same type twice = Pure pool). */
+  poolTypes?: AttackModifierId[];
+  /** Seconds until the next pool aura pulse. */
+  poolAuraTimer?: number;
+  /** Nonce stacking: current target and stacks. */
+  nonceTargetId?: string | null;
+  nonceStacks?: number;
   pendingLevelUps: number;
 }
 
@@ -704,12 +716,38 @@ function applyDirectDamage(
     }
   }
 
+  // Relay mark: the hit target takes extra damage from all towers for a short time.
+  const markSkill = getSlotSkillEval(tower, 'relay_mark', difficulty);
+  if (applyOnHitEffects && markSkill && markSkill.effectiveValue > 0) {
+    applyVulnerability(enemy, markSkill.effectiveValue, 2);
+  }
+
   const sabotSkill = getSlotSkillEval(tower, 'pierce_armor_ignore', difficulty);
   // Corruption and Sabot Tip stack: both ignore a share of armor (max 100%).
   const armorIgnored = Math.min(1, (stats.corruption ?? 0) + (sabotSkill?.effectiveValue ?? 0));
   const effectiveEnemyArmor = enemy.armor * Math.max(0, 1 - armorIgnored);
 
   let finalDamage = calculateMitigatedDamage(rawDamage, effectiveEnemyArmor, false, enemy.armorShred);
+
+  // Vulnerability (Static aura, Relay mark)
+  if (enemy.vuln && enemy.vuln.remainingSec > 0) finalDamage *= 1 + enemy.vuln.amount;
+
+  // Nonce stacking (Nonce pool): consecutive hits on one target ramp up.
+  if (applyOnHitEffects && poolHasNonce(tower.poolTypes)) {
+    if (tower.nonceTargetId === enemy.id) tower.nonceStacks = Math.min(10, (tower.nonceStacks ?? 0) + 1);
+    else {
+      tower.nonceTargetId = enemy.id;
+      tower.nonceStacks = 0;
+    }
+    finalDamage *= 1 + (tower.nonceStacks ?? 0) * (ATTACK_MODIFIERS.stacking_damage.params.stackingBonusPerHit ?? 0.08);
+  }
+
+  // Relay far shot: bonus damage per hex between tower and target.
+  const farSkill = getSlotSkillEval(tower, 'relay_far_shot', difficulty);
+  if (farSkill && farSkill.effectiveValue > 0) {
+    const hexes = distancePx(tower, enemy) / (HEX_SIZE * Math.sqrt(3));
+    finalDamage *= 1 + farSkill.effectiveValue * hexes;
+  }
 
   // Flashpoint burst if re-hitting burning target
   const flashSkill = getSlotSkillEval(tower, 'dot_volatile_pop', difficulty);
@@ -786,4 +824,46 @@ function applyDirectDamage(
   }
 
   return false;
+}
+
+export function applyVulnerability(enemy: CombatEnemy, amount: number, durationSec: number): void {
+  if (!enemy.vuln || enemy.vuln.remainingSec <= 0) enemy.vuln = { amount, remainingSec: durationSec };
+  else {
+    enemy.vuln.amount = Math.max(enemy.vuln.amount, amount);
+    enemy.vuln.remainingSec = Math.max(enemy.vuln.remainingSec, durationSec);
+  }
+}
+
+/**
+ * Pulses a pool's creep aura (Latency, Inferno, Acid, Static) on creeps in range.
+ * Support auras (Pure, Beacon) are applied through tower stats instead.
+ * Returns true if any creep was in range.
+ */
+export function resolvePoolAura(
+  tower: CombatTower,
+  stats: TowerEffectiveStats,
+  allEnemies: CombatEnemy[],
+  rng: SeededRng,
+  callbacks: CombatCallbacks,
+  difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
+): boolean {
+  const aura = getPoolAura(tower.poolTypes);
+  if (!aura || aura === 'pure' || aura === 'beacon') return false;
+  const cfg = POOL_AURA_CONFIG;
+  let hit = false;
+  for (const enemy of allEnemies) {
+    if (!enemy.alive || distancePx(tower, enemy) > stats.rangePx) continue;
+    hit = true;
+    if (aura === 'latency') applySlow(enemy, cfg.latencySlow, cfg.pulseSec + 0.2);
+    else if (aura === 'acid') enemy.armor = Math.max(0, enemy.armor - cfg.acidArmorPerPulse);
+    else if (aura === 'static') applyVulnerability(enemy, cfg.staticVulnerability, cfg.pulseSec + 0.2);
+    else if (aura === 'inferno') {
+      applyDirectDamage(enemy, stats.damage * cfg.infernoDamageRatio, tower, stats, false, rng, callbacks, false, difficulty);
+    }
+  }
+  if (hit) {
+    const color = aura === 'latency' ? 0x7dd3fc : aura === 'inferno' ? 0xf97316 : aura === 'acid' ? 0x84cc16 : 0xfacc15;
+    callbacks.onVfx({ kind: 'aura', center: { x: tower.x, y: tower.y }, radiusPx: stats.rangePx, color, ttl: 0.3, maxTtl: 0.3 });
+  }
+  return hit;
 }

@@ -40,7 +40,25 @@ export function createBotPersonality(rng: SeededRng): BotPersonality {
 export function botPrepareRound(engine: GameEngine, p: BotPersonality, rng: SeededRng): void {
   resolveEventBanners(engine, rng);
   manageEconomy(engine, p);
+  mergeTowers(engine);
   buildTowers(engine, p, rng);
+}
+
+/** Merges the first eligible pair of rigs, keeping a hash reserve for building. */
+function mergeTowers(engine: GameEngine): void {
+  const reserve = engine.getNextTowerCost();
+  if (engine.state.economy.hash < engine.getMergeCost() + reserve) return;
+  const rigs = engine.state.towers.filter((t) => (t.tier ?? 1) === 1);
+  for (const a of rigs) {
+    for (const b of rigs) {
+      if (a.id >= b.id) continue;
+      if (!engine.getMergeBlocker(a, b)) {
+        const [target, other] = a.level >= b.level ? [a, b] : [b, a];
+        engine.mergeTowers(target.id, other.id);
+        return;
+      }
+    }
+  }
 }
 
 /** Picks which frontier tile the bot reveals. */

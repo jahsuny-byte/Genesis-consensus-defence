@@ -192,7 +192,11 @@ export type SkillEffectKey =
   | 'shred_brittle_crit'
   | 'shred_sunder_dmg'
   | 'shred_corrosion_dot'
-  | 'shred_breach_bounty';
+  | 'shred_breach_bounty'
+  | 'relay_far_shot'
+  | 'relay_reach'
+  | 'relay_mark'
+  | 'relay_cadence';
 
 export interface TowerSkillDef {
   id: SkillEffectKey;
@@ -954,7 +958,61 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     perBoostUnit: 0.18,
     unitLabel: '%',
   },
+
+  // ==================== RELAY (4 skills) ====================
+  relay_far_shot: {
+    id: 'relay_far_shot',
+    towerType: 'long_range',
+    name: 'Far Shot',
+    shortLabel: 'FAR',
+    description: '+4% damage per hex between the tower and its target, per boost.',
+    accentHex: '#94a3b8',
+    tags: ['relay', 'amp'],
+    perBoostUnit: 0.04,
+    unitLabel: '% per hex',
+  },
+  relay_reach: {
+    id: 'relay_reach',
+    towerType: 'long_range',
+    name: 'Reach',
+    shortLabel: 'REACH',
+    description: '+0.3 range per boost.',
+    accentHex: '#cbd5e1',
+    tags: ['relay', 'range'],
+    perBoostUnit: 0.3,
+    cap: 3,
+    unitLabel: 'hex',
+  },
+  relay_mark: {
+    id: 'relay_mark',
+    towerType: 'long_range',
+    name: 'Target Mark',
+    shortLabel: 'MARK',
+    description: 'Hit target takes +6% damage from all towers for 2s, per boost (max 30%).',
+    accentHex: '#e2e8f0',
+    tags: ['relay', 'support'],
+    perBoostUnit: 0.06,
+    cap: 0.3,
+    unitLabel: '%',
+  },
+  relay_cadence: {
+    id: 'relay_cadence',
+    towerType: 'long_range',
+    name: 'Cadence',
+    shortLabel: 'CAD',
+    description: '+12% fire rate per boost.',
+    accentHex: '#64748b',
+    tags: ['relay', 'speed'],
+    perBoostUnit: 0.12,
+    unitLabel: '%',
+  },
 };
+
+/** Skills offered to a tower: a pool draws from both parents' skill sets. */
+export function getSkillsForTowerTypes(types: AttackModifierId[]): TowerSkillDef[] {
+  const set = new Set(types);
+  return Object.values(TOWER_SKILLS).filter((s) => set.has(s.towerType));
+}
 
 export function getSkillsForTowerType(towerType: AttackModifierId): TowerSkillDef[] {
   return Object.values(TOWER_SKILLS).filter((s) => s.towerType === towerType);
@@ -1129,14 +1187,14 @@ export function makeCombinationKey(towerType: AttackModifierId, entryIds: string
 }
 
 export const TOWER_TYPE_DISPLAY_PREFIX: Record<AttackModifierId, string> = {
-  chain: 'Lightning',
-  penetration: 'Railgun',
+  chain: 'Arc',
+  penetration: 'Rail',
   splash: 'Thermal',
   aura: 'Aura',
   dot: 'Burn',
   armor_reduction: 'Shred',
-  stacking_damage: 'Stack',
-  long_range: 'Sniper',
+  stacking_damage: 'Nonce',
+  long_range: 'Relay',
 };
 
 const AUTHORED_COMBINATIONS: Record<string, AuthoredCombination> = {

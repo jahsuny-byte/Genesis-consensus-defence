@@ -513,6 +513,10 @@ export class MapScene extends Phaser.Scene {
         this.drawHexPoly(g, pt.x, pt.y, 10, 0x0f172a, 1, poolColor, 1, 2);
         g.fillStyle(color, 0.95);
         g.fillCircle(pt.x, pt.y, 4.5);
+        if (tower.poolTypes && tower.poolTypes.length >= 2) {
+          g.lineStyle(1.5, ATTACK_MODIFIERS[tower.poolTypes[1]].color, 1);
+          g.strokeCircle(pt.x, pt.y, 13);
+        }
       }
       for (const enemy of bot.engine.state.enemies) {
         if (!enemy.alive) continue;
@@ -613,6 +617,15 @@ export class MapScene extends Phaser.Scene {
       // Inner core dot
       this.dynamicGraphics.fillStyle(color, 0.95);
       this.dynamicGraphics.fillCircle(tower.x, tower.y, 5);
+
+      // Pools: second rig colour as an outer double ring
+      if (tower.poolTypes && tower.poolTypes.length >= 2) {
+        const c2 = ATTACK_MODIFIERS[tower.poolTypes[1]].color;
+        this.dynamicGraphics.lineStyle(2, c2, 1);
+        this.dynamicGraphics.strokeCircle(tower.x, tower.y, 15);
+        this.dynamicGraphics.lineStyle(1.5, color, 0.9);
+        this.dynamicGraphics.strokeCircle(tower.x, tower.y, 18);
+      }
 
       // Modifier indicator ring if upgraded
       const totalModLevels = Object.values(tower.attackModifiers).reduce(
