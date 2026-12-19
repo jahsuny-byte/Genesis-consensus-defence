@@ -2,15 +2,13 @@ import { BatteryCharging, Coins, Cpu, Factory, X } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
 import { MINING_HARDWARE, MINING_HARDWARE_ORDER, POWER_SOURCES, POWER_SOURCE_ORDER, STORAGE_TIERS } from '@/data/economy';
 import { computeWaveProductionPreview } from '@/systems/economy';
+import { POWER_BUILD_CONFIG, getPowerTotals, powerBuildCost, powerBuildingName } from '@/systems/power';
 import { Section, Stat, fmt } from './ui';
 import { MarketDepth } from './MarketDepth';
 
 export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; state: GameState; onClose: () => void }) {
   const e = state.economy;
-  const plant = POWER_SOURCES[e.powerSource];
-  const pIdx = POWER_SOURCE_ORDER.indexOf(e.powerSource);
-  const storage = STORAGE_TIERS[Math.min(STORAGE_TIERS.length - 1, e.storageLevel - 1)];
-  const nextStorage = STORAGE_TIERS[e.storageLevel];
+  const power = getPowerTotals(e);
   const rIdx = MINING_HARDWARE_ORDER.indexOf(e.miningHardware);
   const prev = computeWaveProductionPreview(e);
 
@@ -21,31 +19,48 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
         <button onClick={onClose} className="text-[hsl(var(--muted-foreground))] hover:text-white" data-testid="button-close-base"><X size={16} /></button>
       </div>
 
-      <Section title="Power Plant" icon={<Factory size={12} />}>
-        <div className="text-[14px] font-semibold text-[var(--cyan)]">{plant.name}</div>
-        <div className="grid grid-cols-2 gap-x-4 mt-1">
-          <Stat k="Production" v={`${plant.production} E/w`} /><Stat k="Efficiency" v={`x${plant.efficiency}`} />
-          <Stat k="Upkeep" v={`$${plant.fiatCostPerWave}/w`} color="var(--danger)" /><Stat k="Pollution" v={e.pollutionTotal} />
+      <Section title="Power Plants" icon={<Factory size={12} />}>
+        <div className="grid grid-cols-2 gap-x-4">
+          <Stat k="Production" v={`${power.production} E/w`} /><Stat k="Efficiency" v={`x${power.efficiency}`} />
+          <Stat k="Upkeep" v={`$${power.billFiat}/w`} color="var(--danger)" /><Stat k="Pollution" v={e.pollutionTotal} />
         </div>
+        <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">Mempool grid: {POWER_SOURCES[e.powerSource].name}. Build more on your tiles; demolish refunds 80%.</div>
         <div className="grid gap-1 mt-2">
-          {POWER_SOURCE_ORDER.slice(pIdx + 1).map((id) => {
+          {POWER_SOURCE_ORDER.map((id) => {
             const d = POWER_SOURCES[id];
-            return <button key={id} className="btn btn-sm !justify-between" disabled={e.fiat < d.upgradeCostFiat} onClick={() => engine.upgradePowerSource(id)} data-testid={`button-power-${id}`}>
-              <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production}E x{d.efficiency}</span></span><span className="mono">${d.upgradeCostFiat}</span></button>;
+            const cost = powerBuildCost({ kind: 'plant', plant: id });
+            return <button key={id} className={`btn btn-sm !justify-between ${state.powerPlacement?.plant === id ? 'btn-on' : ''}`} disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'plant', plant: id }); onClose(); }} data-testid={`button-power-${id}`}>
+              <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production}E x{d.efficiency} ${d.fiatCostPerWave}/w</span></span><span className="mono">${cost}</span></button>;
           })}
-          {pIdx === POWER_SOURCE_ORDER.length - 1 && <div className="text-[11px] text-[var(--emerald)]">Top-tier reactor online.</div>}
         </div>
       </Section>
 
-      <Section title="Energy Storage" icon={<BatteryCharging size={12} />}>
-        <div className="flex justify-between"><span className="text-[13px] font-semibold">{storage.name}</span><span className="mono text-[12px]">{fmt(e.energy)}/{storage.capacity}</span></div>
-        <div className="bar !h-2 mt-1"><i style={{ width: `${(e.energy / storage.capacity) * 100}%`, background: 'var(--cyan)' }} /></div>
+      <Section title="Batteries" icon={<BatteryCharging size={12} />}>
+        <div className="flex justify-between"><span className="label !text-[9px]">Stored</span><span className="mono text-[12px]">{fmt(e.energy)}/{power.capacity}</span></div>
+        <div className="bar !h-2 mt-1"><i style={{ width: `${(e.energy / Math.max(1, power.capacity)) * 100}%`, background: 'var(--cyan)' }} /></div>
         <div className="flex justify-between mt-2"><span className="label !text-[9px]">Energy Use Cap / Wave</span><span className="mono text-[12px] text-[var(--cyan)]">{e.energyUseCapPerWave}</span></div>
-        <input type="range" className="range" min={0} max={storage.maxDischargePerWave} value={e.energyUseCapPerWave} onChange={(ev) => engine.setEnergyUseCap(Number(ev.target.value))} data-testid="input-energy-cap" />
-        <button className="btn btn-sm w-full mt-1" disabled={!nextStorage || e.fiat < (nextStorage?.upgradeCostFiat ?? 0)} onClick={() => engine.upgradeStorage()} data-testid="button-upgrade-storage">
-          {nextStorage ? <>Upgrade to {nextStorage.name} · <span className="mono">${nextStorage.upgradeCostFiat}</span></> : 'Max storage tier'}
-        </button>
+        <input type="range" className="range" min={0} max={power.maxDischarge} value={e.energyUseCapPerWave} onChange={(ev) => engine.setEnergyUseCap(Number(ev.target.value))} data-testid="input-energy-cap" />
+        <div className="grid grid-cols-2 gap-1 mt-1">
+          {STORAGE_TIERS.map((t) => {
+            const cost = powerBuildCost({ kind: 'battery', batteryLevel: t.level });
+            return <button key={t.level} className="btn btn-sm !h-auto py-1 flex-col !gap-0" disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'battery', batteryLevel: t.level }); onClose(); }} data-testid={`button-battery-${t.level}`}>
+              <span className="text-[11px]">{t.name}</span><span className="mono text-[9px] font-normal">{t.capacity} cap · ${cost}</span></button>;
+          })}
+        </div>
       </Section>
+
+      {(e.powerBuildings ?? []).length > 0 && (
+        <Section title="Placed Power" icon={<Factory size={12} />}>
+          <div className="grid gap-1">
+            {e.powerBuildings.map((b) => (
+              <div key={b.id} className="flex items-center justify-between text-[12px]">
+                <span>{powerBuildingName(b)} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{b.tileId}</span></span>
+                <button className="btn btn-sm !h-6" onClick={() => engine.demolishPowerBuilding(b.id)} data-testid={`button-demolish-${b.id}`}>Demolish +${fmt(b.costFiat * POWER_BUILD_CONFIG.demolishRefund, 0)}</button>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
 
       <Section title="Mining Rig" icon={<Cpu size={12} />}>
         <div className="grid grid-cols-4 gap-1">

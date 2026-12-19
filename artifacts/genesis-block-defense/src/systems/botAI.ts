@@ -1,3 +1,4 @@
+import { highestPlantIdx, powerBuildCost } from './power';
 import { BOT_CONFIG } from '@/data/tuning';
 import { MARKET_CONFIG } from '@/data/market';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
@@ -112,14 +113,33 @@ function manageEconomy(engine: GameEngine, p: BotPersonality): void {
   const absorb = Math.min(perSale, room);
   const want = econ.coin * Math.min(0.9, p.sellRatio * mood * short);
   if (econ.coin > 0.2) engine.sellCoinAmount(Math.min(want, absorb));
-  const nextPower = POWER_SOURCE_ORDER[POWER_SOURCE_ORDER.indexOf(econ.powerSource) + 1];
-  if (nextPower && econ.fiat - POWER_SOURCES[nextPower].upgradeCostFiat >= p.fiatReserve) {
-    engine.upgradePowerSource(nextPower);
+  const nextPower = POWER_SOURCE_ORDER[highestPlantIdx(econ.powerBuildings, econ.powerSource) + 1];
+  if (nextPower && econ.fiat - powerBuildCost({ kind: 'plant', plant: nextPower }) >= p.fiatReserve) {
+    const cell = pickPowerCell(engine);
+    if (cell) engine.placePowerBuilding(cell, { kind: 'plant', plant: nextPower });
   }
   const nextRig = MINING_HARDWARE_ORDER[MINING_HARDWARE_ORDER.indexOf(econ.miningHardware) + 1];
   if (nextRig && econ.fiat - MINING_HARDWARE[nextRig].upgradeCostFiat >= p.fiatReserve) {
     engine.upgradeMiningHardware(nextRig);
   }
+}
+
+/** Power goes on the open cell farthest from the creep routes (worst tower cell). */
+function pickPowerCell(engine: GameEngine): HexCoord | null {
+  const pathCells: HexCoord[] = [];
+  for (const t of engine.state.tiles) if (!t.isBase) for (const path of t.paths) pathCells.push(...path);
+  let best: HexCoord | null = null;
+  let bestD = -1;
+  for (const t of engine.state.tiles) {
+    if (t.isBase) continue;
+    for (const cell of getTileCellsOf(t)) {
+      if (!engine.canPlacePowerAt(cell)) continue;
+      let d = Infinity;
+      for (const pc of pathCells) d = Math.min(d, hexDistance(pc, cell));
+      if (d > bestD) { bestD = d; best = cell; }
+    }
+  }
+  return best;
 }
 
 function buildTowers(engine: GameEngine, p: BotPersonality, rng: SeededRng): void {

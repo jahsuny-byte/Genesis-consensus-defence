@@ -68,6 +68,7 @@ import {
   generateFrontierCandidates,
   generateTile,
   isCellBuildable,
+  findTileAt,
   trimUnusedExits,
   type FrontierCandidate,
   type TileData,
@@ -90,6 +91,7 @@ import {
 import type { TowerSlotEntry } from '@/systems/bannerSystem';
 import { planSend, type SendPlan } from '@/systems/sends';
 import { keepsTileOpen, repathEnemy, rerouteTiles } from '@/systems/reroute';
+import { POWER_BUILD_CONFIG, getPowerTotals, powerBuildCost, powerBuildingName, type PowerBuilding, type PowerSelection } from '@/systems/power';
 import { advanceMarketRound, createInitialMarket, getAdoptionCountMult, quoteSale, refreshReserves } from '@/systems/market';
 import {
   MERGE_CONFIG,
@@ -154,6 +156,8 @@ export interface GameState {
   selectedGroupId: string | null;
   selectedBuildType: AttackModifierId;
   placementMode: boolean;
+  /** Plant or battery waiting to be placed on the map (next tap places it). */
+  powerPlacement: PowerSelection | null;
 
   enemies: CombatEnemy[];
   spawnQueue: PendingSpawn[];
@@ -228,6 +232,7 @@ export function createInitialGameState(seed: number = SIMULATION_CONFIG.defaultS
     selectedGroupId: null,
     selectedBuildType: 'chain',
     placementMode: true,
+    powerPlacement: null,
 
     enemies: [],
     spawnQueue: [],
@@ -341,7 +346,70 @@ export class GameEngine {
 
   /** Cells creeps can't walk through: towers (and later, power buildings). */
   public blockedKeys(): Set<string> {
-    return new Set(this.state.towers.map((t) => hexKey({ q: t.q, r: t.r })));
+    const keys = new Set(this.state.towers.map((t) => hexKey({ q: t.q, r: t.r })));
+    for (const b of this.state.economy.powerBuildings ?? []) keys.add(hexKey({ q: b.q, r: b.r }));
+    return keys;
+  }
+
+  /** Picks a plant or battery to place; the next map tap places it. Null cancels. */
+  public setPowerPlacement(sel: PowerSelection | null): void {
+    this.state.powerPlacement = sel;
+    if (sel) {
+      this.events.emit('toast', { message: `Tap a cell to place ${powerBuildingName(sel)} ($${powerBuildCost(sel)})`, tone: 'info' });
+    }
+    this.notify();
+  }
+
+  /** Same rules as towers: an open cell on a revealed tile that keeps every route open. */
+  public canPlacePowerAt(cell: HexCoord): boolean {
+    return this.canPlaceTowerAt(cell);
+  }
+
+  public placePowerBuilding(cell: HexCoord, sel?: PowerSelection): PowerBuilding | null {
+    const pick = sel ?? this.state.powerPlacement;
+    if (!pick || this.state.phase === 'game_over') return null;
+    if (!this.canPlacePowerAt(cell)) return null;
+    const cost = powerBuildCost(pick);
+    const econ = this.state.economy;
+    if (econ.fiat < cost) {
+      this.events.emit('toast', { message: `Need $${cost} Fiat for ${powerBuildingName(pick)}`, tone: 'warn' });
+      return null;
+    }
+    const tile = findTileAt(cell, this.state.tiles);
+    if (!tile) return null;
+    econ.fiat = Number((econ.fiat - cost).toFixed(2));
+    const b: PowerBuilding = {
+      id: `power-${this.state.nextEntitySeq++}`,
+      kind: pick.kind,
+      ...(pick.kind === 'plant' ? { plant: pick.plant ?? 'solar' } : { batteryLevel: pick.batteryLevel ?? 1 }),
+      q: cell.q,
+      r: cell.r,
+      tileId: tile.id,
+      costFiat: cost,
+    };
+    econ.powerBuildings = [...(econ.powerBuildings ?? []), b];
+    if (!sel) this.state.powerPlacement = null;
+    this.rerouteAll();
+    this.events.emit('toast', { message: `Built ${powerBuildingName(b)} (-$${cost})`, tone: 'success' });
+    this.notify();
+    return b;
+  }
+
+  /** Removes a plant or battery and refunds 80% of its fiat cost. */
+  public demolishPowerBuilding(id: string): number {
+    const econ = this.state.economy;
+    const b = (econ.powerBuildings ?? []).find((x) => x.id === id);
+    if (!b) return 0;
+    const refund = Number((b.costFiat * POWER_BUILD_CONFIG.demolishRefund).toFixed(2));
+    econ.powerBuildings = econ.powerBuildings.filter((x) => x.id !== id);
+    econ.fiat = Number((econ.fiat + refund).toFixed(2));
+    // Stored energy can't exceed the smaller capacity.
+    econ.energy = Math.min(econ.energy, getPowerTotals(econ).capacity);
+    econ.energyUseCapPerWave = Math.min(econ.energyUseCapPerWave, getPowerTotals(econ).maxDischarge);
+    this.rerouteAll();
+    this.events.emit('toast', { message: `Demolished ${powerBuildingName(b)} (+$${refund})`, tone: 'info' });
+    this.notify();
+    return refund;
   }
 
   /** Recomputes all creep routes around buildings and moves live creeps onto them. */
@@ -423,6 +491,8 @@ export class GameEngine {
     if (!loaded.eventBannerRouting) loaded.eventBannerRouting = 'ask';
     if (typeof loaded.nextBannerEventWave !== 'number') loaded.nextBannerEventWave = 3;
     if (!Array.isArray(loaded.codex)) loaded.codex = [];
+    if (!Array.isArray(loaded.economy.powerBuildings)) loaded.economy.powerBuildings = [];
+    loaded.powerPlacement = null;
     if (typeof loaded.tick !== 'number') loaded.tick = 0;
     if (typeof loaded.tickAccumulatorSec !== 'number') loaded.tickAccumulatorSec = 0;
     for (const g of loaded.towerGroups) {
@@ -1829,14 +1899,8 @@ export class GameEngine {
   }
 
   public setEnergyUseCap(cap: number): void {
-    const tier =
-      STORAGE_TIERS[
-        Math.max(0, Math.min(STORAGE_TIERS.length - 1, this.state.economy.storageLevel - 1))
-      ];
-    this.state.economy.energyUseCapPerWave = Math.max(
-      0,
-      Math.min(tier.maxDischargePerWave, Math.round(cap)),
-    );
+    const max = getPowerTotals(this.state.economy).maxDischarge;
+    this.state.economy.energyUseCapPerWave = Math.max(0, Math.min(max, Math.round(cap)));
     this.notify();
   }
 

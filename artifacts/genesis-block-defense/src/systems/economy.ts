@@ -1,3 +1,4 @@
+import { getPowerTotals, type PowerBuilding } from './power';
 import { getHeightAtWave, getPlayerIssuance, getSubsidyBtc } from './chain';
 import { CHAIN_CONFIG } from '@/data/chain';
 import { SEND_CONFIG } from '@/data/sends';
@@ -29,8 +30,11 @@ export interface EconomyState {
   coin: number;
   fiat: number;
 
+  /** Starter grid at the mempool. */
   powerSource: PowerSourceId;
   storageLevel: number; // 1..4
+  /** Plants and batteries placed on map cells. */
+  powerBuildings: PowerBuilding[];
   energyUseCapPerWave: number; // player-controlled discharge cap
   miningHardware: MiningHardwareId;
   /** Hash upkeep charged for towers at the end of the last wave. */
@@ -67,6 +71,7 @@ export function createInitialEconomyState(): EconomyState {
     fiat: ECONOMY_CONFIG.startingFiat,
     powerSource: 'solar',
     storageLevel: 1,
+    powerBuildings: [],
     energyUseCapPerWave: SPAWN_AND_ECON_CONFIG.initialEnergyUseCapPerWave,
     miningHardware: 'cpu',
     lastUpkeepDue: 0,
@@ -162,28 +167,27 @@ export function computeWaveProductionPreview(econ: EconomyState): {
   hashProduced: number;
   energyBillFiat: number;
 } {
-  const plant = POWER_SOURCES[econ.powerSource];
-  const storage = STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, econ.storageLevel - 1))];
+  const power = getPowerTotals(econ);
   const rig = MINING_HARDWARE[econ.miningHardware];
 
-  const energyGenerated = plant.production;
-  const availableEnergy = Math.min(storage.capacity, econ.energy + energyGenerated);
+  const energyGenerated = power.production;
+  const availableEnergy = Math.min(power.capacity, econ.energy + energyGenerated);
   const energyAllocated = Math.min(
     availableEnergy,
-    storage.maxDischargePerWave,
+    power.maxDischarge,
     Math.max(0, econ.energyUseCapPerWave),
   );
 
   const hashProduced = Math.round(
-    rig.baseHashBonus + energyAllocated * rig.hashPerEnergy * plant.efficiency,
+    rig.baseHashBonus + energyAllocated * rig.hashPerEnergy * power.efficiency,
   );
 
   return {
     energyGenerated,
     energyAllocated,
-    storageCapacity: storage.capacity,
+    storageCapacity: power.capacity,
     hashProduced,
-    energyBillFiat: plant.fiatCostPerWave,
+    energyBillFiat: power.billFiat,
   };
 }
 
@@ -216,7 +220,6 @@ export function settleWaveEconomy(
   /** Match mode: blocks are settled for all six boards at round end instead. */
   skipBlocks: boolean = false,
 ): WaveEconomySettlement {
-  const plant = POWER_SOURCES[econ.powerSource];
   const preview = computeWaveProductionPreview(econ);
 
   // Energy storage update
@@ -224,7 +227,7 @@ export function settleWaveEconomy(
   econ.energy = Math.max(0, afterGen - preview.energyAllocated);
 
   // Pollution stub tracking
-  econ.pollutionTotal += plant.pollutionPerWave;
+  econ.pollutionTotal += getPowerTotals(econ).pollution;
 
   // Fiat bill
   const billPaid = econ.fiat >= preview.energyBillFiat;

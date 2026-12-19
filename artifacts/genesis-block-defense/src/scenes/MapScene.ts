@@ -1,3 +1,5 @@
+import { powerBuildCost, powerBuildingName, type PowerBuilding } from '@/systems/power';
+import { POWER_SOURCES } from '@/data/economy';
 import { getRollingShare } from '@/systems/consensus';
 import Phaser from 'phaser';
 import {
@@ -212,6 +214,24 @@ export class MapScene extends Phaser.Scene {
     cam.zoomTo(zoom, 350);
   }
 
+  private drawPowerBuilding(
+    g: Phaser.GameObjects.Graphics,
+    b: PowerBuilding,
+    xf: (p: { x: number; y: number }) => { x: number; y: number },
+    label: boolean,
+  ): void {
+    const pt = xf(hexToPixel({ q: b.q, r: b.r }, HEX_SIZE));
+    const plant = b.kind === 'plant';
+    this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 1.5, plant ? 0x78350f : 0x064e3b, 0.95, plant ? 0xf59e0b : 0x34d399, 0.95, 2);
+    if (!label) return;
+    const text = plant ? (POWER_SOURCES[b.plant ?? 'solar'].name[0] ?? 'P') : `B${b.batteryLevel ?? 1}`;
+    this.labelContainer.add(
+      this.add
+        .text(pt.x, pt.y, text, { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: plant ? '#fde68a' : '#a7f3d0' })
+        .setOrigin(0.5),
+    );
+  }
+
   private handleHexClick(hex: HexCoord): void {
     const { state } = this.engine;
 
@@ -232,7 +252,14 @@ export class MapScene extends Phaser.Scene {
       }
     }
 
-    // 3. Otherwise, try placing a tower on a buildable cell
+    // 3. A plant or battery is waiting: place it, or cancel on an invalid cell.
+    if (state.powerPlacement) {
+      if (this.engine.canPlacePowerAt(hex)) this.engine.placePowerBuilding(hex);
+      else this.engine.setPowerPlacement(null);
+      return;
+    }
+
+    // 4. Otherwise, try placing a tower on a buildable cell
     if (this.engine.canPlaceTowerAt(hex)) {
       this.engine.placeTower(hex);
       return;
@@ -331,6 +358,9 @@ export class MapScene extends Phaser.Scene {
         this.labelContainer.add([title, hpLabel]);
       }
     }
+
+    // 1b. Plants and batteries
+    for (const b of state.economy.powerBuildings ?? []) this.drawPowerBuilding(this.tileGraphics, b, (p) => p, true);
 
     // 2. Draw 3 frontier candidates outward of the furthest tile
     const intelUnlocked = state.economy.frontierIntelUnlocked;
@@ -451,7 +481,7 @@ export class MapScene extends Phaser.Scene {
       const tiles = bot.engine.state.tiles;
       let cells = 0;
       for (const t of tiles) cells += t.pathCellKeys.length;
-      const key = `${bot.engine.state.seed}:${tiles.length}:${cells}:${bot.engine.state.routeVersion ?? 0}`;
+      const key = `${bot.engine.state.seed}:${tiles.length}:${cells}:${bot.engine.state.routeVersion ?? 0}`; // routeVersion bumps on every build
       if (!matchChanged && this.botStaticKeys[i] === key) return;
       this.botStaticKeys[i] = key;
       let g = this.botStaticLayers[i];
@@ -489,6 +519,9 @@ export class MapScene extends Phaser.Scene {
           }
           g.strokePath();
         }
+      }
+      for (const b of bot.engine.state.economy.powerBuildings ?? []) {
+        this.drawPowerBuilding(g, b, (p) => rotateToWedge(p, bot.poolId), false);
       }
     });
     for (let i = this.match.bots.length; i < this.botStaticLayers.length; i++) this.botStaticLayers[i].clear();
@@ -564,7 +597,20 @@ export class MapScene extends Phaser.Scene {
     let showHoverCost = false;
     if (this.hoveredHex && state.phase !== 'game_over') {
       const canBuild = this.engine.canPlaceTowerAt(this.hoveredHex);
-      if (canBuild) {
+      const power = state.powerPlacement;
+      if (canBuild && power) {
+        const pt = hexToPixel(this.hoveredHex, HEX_SIZE);
+        const cost = powerBuildCost(power);
+        const ok = state.economy.fiat >= cost;
+        const tint = ok ? (power.kind === 'plant' ? 0xf59e0b : 0x34d399) : 0xef4444;
+        this.drawHexPoly(this.dynamicGraphics, pt.x, pt.y, HEX_SIZE - 1, tint, 0.32, tint, 0.95, 2);
+        this.hoverCostLabel
+          .setText(`${powerBuildingName(power)} · $${cost}`)
+          .setColor(ok ? '#fbbf24' : '#f87171')
+          .setPosition(pt.x, pt.y - HEX_SIZE - 6)
+          .setVisible(true);
+        showHoverCost = true;
+      } else if (canBuild) {
         const pt = hexToPixel(this.hoveredHex, HEX_SIZE);
         const buildType = state.selectedBuildType;
         const modDef = ATTACK_MODIFIERS[buildType];
