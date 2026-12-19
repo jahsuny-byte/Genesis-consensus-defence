@@ -66,6 +66,7 @@ import {
 import {
   createBaseTile,
   generateFrontierCandidates,
+  slotHasOpenSide,
   generateTile,
   isCellBuildable,
   findTileAt,
@@ -332,6 +333,20 @@ export interface MatchHooks {
 export class GameEngine {
   /** Set when this board is part of a six-pool match. */
   public match: MatchHooks | null = null;
+  /**
+   * Cells past this board's wedge edge held by other players' tiles, in this board's frame.
+   * Set by the match. Sides touching them are a hard boundary: creeps never leak there.
+   */
+  public foreignKeys: ReadonlySet<string> = new Set();
+
+  /** Updates the other players' border cells; re-routes and drops enclosed frontier slots. */
+  public setForeignCells(keys: ReadonlySet<string>): void {
+    if (keys.size === this.foreignKeys.size && [...keys].every((k) => this.foreignKeys.has(k))) return;
+    this.foreignKeys = keys;
+    this.state.frontier = this.state.frontier.filter((f) => !f.previewTile.tri || slotHasOpenSide(this.state.tiles, f.previewTile.tri, keys));
+    this.rerouteAll();
+    this.notify();
+  }
   public state: GameState;
   public rng: SeededRng;
   public readonly events = new EventBus();
@@ -422,13 +437,13 @@ export class GameEngine {
   public rerouteAll(): void {
     const blocked = this.blockedKeys();
     const goal = goalTile(this.state.tiles, this.state.activeWaveTileId);
-    this.state.routes = computeRoutes(this.state.tiles, goal, blocked);
+    this.state.routes = computeRoutes(this.state.tiles, goal, blocked, this.foreignKeys);
     this.state.tiles = applyRoutesToTiles(this.state.tiles, this.state.routes);
     this.rebuildTileMap();
     this.state.routeVersion = (this.state.routeVersion ?? 0) + 1;
     const live = goal ? this.tileMap.get(goal.id) : undefined;
     if (!live) return;
-    for (const e of this.state.enemies) repathEnemy(e, this.state.tiles, live, blocked);
+    for (const e of this.state.enemies) repathEnemy(e, this.state.tiles, live, blocked, this.foreignKeys);
   }
 
   private syncRng(): void {
@@ -475,6 +490,7 @@ export class GameEngine {
       if (!t.autoPickFallback) t.autoPickFallback = 'ask';
       if (t.displayName === undefined) t.displayName = null;
       if (typeof t.totalHashInvested !== 'number') t.totalHashInvested = 30;
+      if (typeof t.totalFiatInvested !== 'number') t.totalFiatInvested = t.totalHashInvested;
     }
     if (!loaded.debugTileOverrides) {
       loaded.debugTileOverrides = { entranceCount: null, pathLength: null };
@@ -565,7 +581,7 @@ export class GameEngine {
     const occupied = this.blockedKeys();
     if (!isCellBuildable(cell, this.state.tiles, occupied)) return false;
     // No blocking: every leak entrance must stay reachable from the mempool.
-    return keepsBoardOpen(cell, this.state.tiles, goalTile(this.state.tiles, this.state.activeWaveTileId), occupied);
+    return keepsBoardOpen(cell, this.state.tiles, goalTile(this.state.tiles, this.state.activeWaveTileId), occupied, this.foreignKeys);
   }
 
   public placeTower(cell: HexCoord, buildType?: AttackModifierId): CombatTower | null {
@@ -574,15 +590,16 @@ export class GameEngine {
 
     const towerType = buildType ?? this.state.selectedBuildType;
     const cost = this.getNextTowerCost(towerType);
-    if (this.state.economy.hash < cost) {
+    // Towers are rigs: they cost fiat to build.
+    if (this.state.economy.fiat < cost) {
       this.events.emit('toast', {
-        message: `Need ${cost} Hash to build ${ATTACK_MODIFIERS[towerType].name}`,
+        message: `Need $${cost} fiat to build ${ATTACK_MODIFIERS[towerType].name}`,
         tone: 'warn',
       });
       return null;
     }
 
-    this.state.economy.hash -= cost;
+    this.state.economy.fiat = Math.round((this.state.economy.fiat - cost) * 100) / 100;
     this.state.towersPurchased += 1;
     this.state.towersPurchasedByType[towerType] =
       (this.state.towersPurchasedByType[towerType] ?? 0) + 1;
@@ -608,7 +625,8 @@ export class GameEngine {
       priorityList: matchingSmart ? [...matchingSmart.priorityList] : [],
       autoPickFallback: matchingSmart ? matchingSmart.autoPickFallback : 'ask',
       displayName: null,
-      totalHashInvested: cost,
+      totalHashInvested: 0,
+      totalFiatInvested: cost,
       splashDensityLevel: 0,
       groupId: matchingSmart ? matchingSmart.id : 'smart-base',
       kills: 0,
@@ -623,7 +641,7 @@ export class GameEngine {
     this.rerouteAll();
     this.state.selectedTowerId = tower.id;
     this.events.emit('toast', {
-      message: `Placed ${ATTACK_MODIFIERS[towerType].name} (-${cost} Hash)`,
+      message: `Placed ${ATTACK_MODIFIERS[towerType].name} (-$${cost})`,
       tone: 'success',
     });
     this.notify();
@@ -668,6 +686,7 @@ export class GameEngine {
       this.rng,
       this.state.economy.relics.frontierQualityBonus,
       this.state.debugTileOverrides,
+      this.foreignKeys,
     );
 
     // Most creeps take the shortest route; the share is rolled each wave.
@@ -844,7 +863,7 @@ export class GameEngine {
       const entrance = Math.min(item.entranceIndex, Math.max(0, activeTile.entrances.length - 1));
       const detourSeed = rollDetourSeed(this.state.waveShortestShare ?? 0.7, this.rng.next(), this.rng.int(1, 2 ** 30));
       const blocked = this.blockedKeys();
-      const path = hexRouteToPixels(creepHexRoute(item.type, this.state.tiles, activeTile, entrance, blocked, detourSeed));
+      const path = hexRouteToPixels(creepHexRoute(item.type, this.state.tiles, activeTile, entrance, blocked, detourSeed, undefined, this.foreignKeys));
       const enemy = createEnemyInstance(
         `enemy-${this.state.nextEntitySeq++}`,
         item.type,
@@ -1232,6 +1251,7 @@ export class GameEngine {
     a.assignedBanners = [...a.assignedBanners, ...b.assignedBanners];
     a.pendingLevelUps = a.assignedBanners.length;
     a.totalHashInvested += b.totalHashInvested + cost;
+    a.totalFiatInvested = (a.totalFiatInvested ?? 0) + (b.totalFiatInvested ?? 0);
     a.kills += b.kills;
     a.totalDamage += b.totalDamage;
     a.level = 1;
@@ -1291,8 +1311,9 @@ export class GameEngine {
     const idx = this.state.towers.findIndex((t) => t.id === towerId);
     if (idx < 0) return 0;
     const tower = this.state.towers[idx];
-    const refund = Math.round(tower.totalHashInvested * COMBAT_CONFIG.towerSellRefundRatio);
-    this.state.economy.hash += refund;
+    // Selling a rig refunds its build fiat (merge hash is not refunded).
+    const refund = Math.round((tower.totalFiatInvested ?? 0) * COMBAT_CONFIG.towerSellRefundRatio * 100) / 100;
+    this.state.economy.fiat = Math.round((this.state.economy.fiat + refund) * 100) / 100;
 
     // Remove any cached offers for banners assigned to this tower
     for (const b of tower.assignedBanners) {
@@ -1309,7 +1330,7 @@ export class GameEngine {
     this.state.towers.splice(idx, 1);
     this.rerouteAll();
     this.events.emit('toast', {
-      message: `Sold ${this.getTowerDisplayName(tower)} (+${refund} Hash). Banked banners preserved.`,
+      message: `Sold ${this.getTowerDisplayName(tower)} (+$${refund}). Banked banners preserved.`,
       tone: 'info',
     });
     this.notify();
@@ -2049,6 +2070,7 @@ export class GameEngine {
       this.rng,
       this.state.economy.relics.frontierQualityBonus,
       this.state.debugTileOverrides,
+      this.foreignKeys,
     );
     this.notify();
   }

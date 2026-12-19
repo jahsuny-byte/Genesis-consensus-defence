@@ -58,9 +58,9 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
 
       <div className="panel pointer-events-auto flex items-center justify-between py-2 flex-1 min-w-0 overflow-x-auto">
         <Res id="energy" icon={<Zap size={15} />} label="Energy" value={fmt(e.energy)} color="var(--cyan)" />
-        <Res id="hash" icon={<Cpu size={15} />} label="Hash" value={fmt(e.hash)} color="var(--amber)" sub={`build ${engine.getNextTowerCost()}`} />
+        <Res id="hash" icon={<Cpu size={15} />} label="Hash" value={fmt(e.hash)} color="var(--amber)" />
         <Res id="coin" icon={<Coins size={15} />} label="Coin" value={fmt(e.coin, 2)} color="var(--emerald)" sub={`$${fmt(e.coinPrice, 2)}`} />
-        <Res id="fiat" icon={<DollarSign size={15} />} label="Fiat" value={`$${fmt(e.fiat, 2)}`} color="var(--fiat)" />
+        <Res id="fiat" icon={<DollarSign size={15} />} label="Fiat" value={`$${fmt(e.fiat, 2)}`} color="var(--fiat)" sub={`build $${engine.getNextTowerCost()}`} />
       </div>
 
       <div className="panel pointer-events-auto flex items-center gap-1 px-1.5 py-2">
@@ -142,12 +142,12 @@ export function TowerBuildBar({ engine, state }: { engine: GameEngine; state: Ga
         const def = ATTACK_MODIFIERS[id];
         const cost = engine.getNextTowerCost(id);
         const active = state.selectedBuildType === id;
-        const afford = state.economy.hash >= cost;
+        const afford = state.economy.fiat >= cost;
         return (
           <button
             key={id}
             onClick={() => engine.setSelectedBuildType(id)}
-            title={`${def.name} (${cost} H) — ${def.description}`}
+            title={`${def.name} ($${cost}) — ${def.description}`}
             data-testid={`button-build-${id}`}
             className={`btn !h-auto py-1 px-2 flex-col !gap-0.5 ${active ? 'btn-on' : ''}`}
             style={{
@@ -160,8 +160,8 @@ export function TowerBuildBar({ engine, state }: { engine: GameEngine; state: Ga
               {def.shortLabel}
               <span className="mono text-[9px] opacity-50">{idx + 1}</span>
             </span>
-            <span className="mono text-[10px]" style={{ color: afford ? 'var(--amber)' : 'var(--danger)' }}>
-              {cost} H
+            <span className="mono text-[10px]" style={{ color: afford ? 'var(--fiat)' : 'var(--danger)' }}>
+              ${cost}
             </span>
           </button>
         );

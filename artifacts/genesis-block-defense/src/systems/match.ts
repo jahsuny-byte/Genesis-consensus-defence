@@ -1,4 +1,7 @@
 import { SeededRng } from '@/core/rng';
+import { hexKey } from '@/core/hex';
+import { rotateHexToWedge } from '@/core/wedge';
+import { getTileCellsOf } from './tileGen';
 import { GameEngine, type MatchHooks } from '@/core/state';
 import type { CombatEnemy } from './combat';
 import { CONSENSUS_CONFIG } from '@/data/consensus';
@@ -99,6 +102,7 @@ export class Match {
       this.market.fiatReserve = 0;
     }
     this.syncPrice();
+    this.syncBorders();
     this.version++;
   }
 
@@ -118,6 +122,7 @@ export class Match {
       for (const it of items) boards[i]?.queueRespawn(it);
     });
     this.queuedSends = new Array(CONSENSUS_CONFIG.poolCount).fill(0).map(() => []);
+    this.syncBorders();
   }
 
   /** Circulating coin not held by any player: what transaction fees (kill bounties) are paid from. */
@@ -167,6 +172,23 @@ export class Match {
         if (roundLive) e.queueRespawn(item);
         else this.queuedSends[i].push(item);
       });
+    });
+  }
+
+  /**
+   * Hard boundaries: gives each board the cells of every other board's tiles, rotated
+   * into its own frame. Board i sits in wedge i (player 0, bots by poolId).
+   */
+  public syncBorders(): void {
+    const boards = this.boards();
+    const cells = boards.map((e) => e.state.tiles.filter((t) => !t.isBase).flatMap((t) => getTileCellsOf(t)));
+    boards.forEach((e, i) => {
+      const keys = new Set<string>();
+      boards.forEach((_o, j) => {
+        if (j === i) return;
+        for (const c of cells[j]) keys.add(hexKey(rotateHexToWedge(c, j - i)));
+      });
+      e.setForeignCells(keys);
     });
   }
 
@@ -229,6 +251,7 @@ export class Match {
     botPrepareRound(e, bot.personality, this.rng);
     const pick = botPickFrontier(e, this.rng);
     if (pick) e.revealFrontierTile(pick);
+    this.syncBorders();
     if (early.length) e.state.respawnQueue = [...e.state.respawnQueue, ...early];
     if (catchUpTicks > 0 && e.state.phase === 'wave_active') e.stepTick(catchUpTicks);
   }

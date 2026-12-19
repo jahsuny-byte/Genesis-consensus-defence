@@ -32,7 +32,7 @@ export const COMBAT_CONFIG = {
   /** Edge falloff multiplier for splash explosions */
   splashFalloffScale: 0.6,
   /** Refund fraction of total invested Hash when selling a tower */
-  towerSellRefundRatio: 0.7,
+  towerSellRefundRatio: 0.8,
 } as const;
 
 export const BANNER_EVENT_CONFIG = {

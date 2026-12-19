@@ -114,6 +114,8 @@ export interface CombatTower {
   displayName: string | null;
   /** Total Hash spent building this tower (for sell refund) */
   totalHashInvested: number;
+  /** Fiat paid to build this rig (and the rigs merged into it). Selling refunds a share. */
+  totalFiatInvested?: number;
   /** Secondary upgrade axis for splash density (0..5) */
   splashDensityLevel: number;
   groupId: string;

@@ -43,3 +43,14 @@ export function rotateToWedge(p: Point2D, k: number): Point2D {
 export function rotateFromWedge(p: Point2D, k: number): Point2D {
   return rotateToWedge(p, -k);
 }
+
+/**
+ * Rotates a hex cell about the mempool into wedge `k` (same turn as rotateToWedge).
+ * One step maps (q, r) to (-r, q + r), which takes TILE_NEIGHBOR_OFFSETS[0] to [1].
+ */
+export function rotateHexToWedge(h: HexCoord, k: number): HexCoord {
+  let { q, r } = h;
+  const steps = ((k % 6) + 6) % 6;
+  for (let i = 0; i < steps; i++) [q, r] = [-r, q + r];
+  return { q, r };
+}

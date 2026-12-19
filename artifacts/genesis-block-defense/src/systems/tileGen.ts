@@ -392,11 +392,30 @@ export function generateTile(
   };
 }
 
+const MEMPOOL_KEY_SET = new Set(MEMPOOL_CELLS.map(hexKey));
+
+/**
+ * True if a slot would have a side to leak from once revealed: a free in-wedge neighbour
+ * slot, or open space past the wedge edge that no other player's tile holds (`closed`).
+ */
+export function slotHasOpenSide(tiles: TileData[], slot: TriId, closed: ReadonlySet<string> = new Set()): boolean {
+  const occupied = new Set(tiles.map((t) => triKey(tileTri(t))));
+  occupied.add(triKey(MEMPOOL_TRI));
+  if (triNeighbors(slot).some((n) => isTriInWedge(n) && !occupied.has(triKey(n)))) return true;
+  return triCells(slot).some((c) =>
+    hexNeighbors(c).some((n) => {
+      const k = hexKey(n);
+      return !cellToTri(n) && !MEMPOOL_KEY_SET.has(k) && !closed.has(k);
+    }),
+  );
+}
+
 /**
  * Frontier: every free in-wedge slot that shares a side with one of the player's tiles,
  * newest tiles first. A slot is skipped if it would be an enclosed hole (all three sides
  * closed by the player's tiles or the mempool), because creeps couldn't leak from it.
- * A side on the wedge edge counts as open for leaking. `_furthestTile` is unused.
+ * A side on the wedge edge counts as open for leaking, except where another player's tile
+ * touches it. `_furthestTile` is unused.
  */
 export function generateFrontierCandidates(
   existingTiles: TileData[],
@@ -405,11 +424,12 @@ export function generateFrontierCandidates(
   rng: SeededRng,
   frontierQualityBonus: number = 0,
   overrides?: TileGenerationOverrides,
+  closed: ReadonlySet<string> = new Set(),
 ): FrontierCandidate[] {
   const occupied = new Set(existingTiles.map((t) => triKey(tileTri(t))));
   occupied.add(triKey(MEMPOOL_TRI));
   const isFree = (n: TriId) => isTriInWedge(n) && !occupied.has(triKey(n));
-  const hasOpenSide = (slot: TriId) => triNeighbors(slot).some((n) => !isTriInWedge(n) || !occupied.has(triKey(n)));
+  const hasOpenSide = (slot: TriId) => slotHasOpenSide(existingTiles, slot, closed);
   const ordered = [...existingTiles].filter((t) => !t.isBase).sort((x, y) => y.index - x.index);
   const seen = new Set<string>();
   const candidates: FrontierCandidate[] = [];

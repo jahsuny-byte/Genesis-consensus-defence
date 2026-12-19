@@ -24,7 +24,7 @@ export interface AttackModifierDef {
   ultimateName: string;
   ultimateDescription: string;
   maxLevel: number;
-  baseCostHash: number;
+  baseCostFiat: number;
   implemented: boolean;
   color: number;
   accentHex: string;
@@ -67,7 +67,7 @@ export interface StatModifierDef {
   ultimateName: string;
   ultimateDescription: string;
   maxLevel: number;
-  baseCostHash: number;
+  baseCostFiat: number;
   perLevelValue: number;
   secondaryPerLevel?: number;
   accentHex: string;
@@ -85,7 +85,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     ultimateName: 'Forked Lightning',
     ultimateDescription: 'Each bounce splits into 2 simultaneous lightning forks.',
     maxLevel: 5,
-    baseCostHash: 30,
+    baseCostFiat: 30,
     implemented: true,
     color: 0x38bdf8,
     accentHex: '#38bdf8',
@@ -104,7 +104,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     ultimateDescription:
       'First enemy hit is slowed by 50%, decaying by half on each subsequent pierced target.',
     maxLevel: 5,
-    baseCostHash: 32,
+    baseCostFiat: 32,
     implemented: true,
     color: 0x22d3ee,
     accentHex: '#22d3ee',
@@ -124,7 +124,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     ultimateName: 'Chain Detonation',
     ultimateDescription: 'Enemies killed by splash explode for a secondary blast.',
     maxLevel: 5,
-    baseCostHash: 34,
+    baseCostFiat: 34,
     implemented: true,
     color: 0xf97316,
     accentHex: '#f97316',
@@ -144,7 +144,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     ultimateName: 'Block Freeze',
     ultimateDescription: 'Periodically triggers a near-freeze pulse (80% slow).',
     maxLevel: 5,
-    baseCostHash: 35,
+    baseCostFiat: 35,
     implemented: false,
     color: 0x818cf8,
     accentHex: '#818cf8',
@@ -164,7 +164,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     ultimateName: 'Mempool Contagion',
     ultimateDescription: 'Burning enemies spread their burn to nearby targets on death.',
     maxLevel: 5,
-    baseCostHash: 28,
+    baseCostFiat: 28,
     implemented: true,
     color: 0x10b981,
     accentHex: '#10b981',
@@ -184,7 +184,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     ultimateName: 'Zero-Knowledge Breach',
     ultimateDescription: 'At max stacks, target armor becomes 0 and it takes +25% damage.',
     maxLevel: 5,
-    baseCostHash: 28,
+    baseCostFiat: 28,
     implemented: true,
     color: 0xfacc15,
     accentHex: '#facc15',
@@ -204,7 +204,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     ultimateName: 'Hash Overdrive',
     ultimateDescription: '[Stub] Triggers a burst at max stacks.',
     maxLevel: 5,
-    baseCostHash: 30,
+    baseCostFiat: 30,
     implemented: false,
     color: 0xe879f9,
     accentHex: '#e879f9',
@@ -221,7 +221,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     ultimateName: 'Tile-Wide Watchtower',
     ultimateDescription: 'Tile-wide range prioritizing highest HP.',
     maxLevel: 5,
-    baseCostHash: 34,
+    baseCostFiat: 34,
     implemented: true,
     color: 0x94a3b8,
     accentHex: '#94a3b8',
@@ -246,7 +246,7 @@ export const STAT_MODIFIERS: Record<StatModifierId, StatModifierDef> = {
     ultimateName: 'ASIC Overdrive',
     ultimateDescription: 'Additional +35% flat damage multiplier.',
     maxLevel: 5,
-    baseCostHash: 22,
+    baseCostFiat: 22,
     perLevelValue: 0.15,
     accentHex: '#f87171',
   },
@@ -258,7 +258,7 @@ export const STAT_MODIFIERS: Record<StatModifierId, StatModifierDef> = {
     ultimateName: 'Hyperclock',
     ultimateDescription: 'Additional +25% fire rate.',
     maxLevel: 5,
-    baseCostHash: 22,
+    baseCostFiat: 22,
     perLevelValue: 0.1,
     accentHex: '#38bdf8',
   },
@@ -270,7 +270,7 @@ export const STAT_MODIFIERS: Record<StatModifierId, StatModifierDef> = {
     ultimateName: 'Mesh Relay',
     ultimateDescription: 'Additional +1.0 hex flat range.',
     maxLevel: 5,
-    baseCostHash: 20,
+    baseCostFiat: 20,
     perLevelValue: 0.08,
     accentHex: '#34d399',
   },
@@ -282,7 +282,7 @@ export const STAT_MODIFIERS: Record<StatModifierId, StatModifierDef> = {
     ultimateName: 'True Sight',
     ultimateDescription: 'Attacks can never miss.',
     maxLevel: 5,
-    baseCostHash: 18,
+    baseCostFiat: 18,
     perLevelValue: 0.12,
     accentHex: '#a78bfa',
   },
@@ -294,7 +294,7 @@ export const STAT_MODIFIERS: Record<StatModifierId, StatModifierDef> = {
     ultimateName: 'Golden Nonce',
     ultimateDescription: 'Critical hits deal 2.5x damage.',
     maxLevel: 5,
-    baseCostHash: 24,
+    baseCostFiat: 24,
     perLevelValue: 0.08,
     secondaryPerLevel: 0.2,
     accentHex: '#fbbf24',
@@ -307,7 +307,7 @@ export const STAT_MODIFIERS: Record<StatModifierId, StatModifierDef> = {
     ultimateName: 'Block Fee Monopoly',
     ultimateDescription: 'Double coin bounty on kills.',
     maxLevel: 5,
-    baseCostHash: 20,
+    baseCostFiat: 20,
     perLevelValue: 0.2,
     accentHex: '#f59e0b',
   },

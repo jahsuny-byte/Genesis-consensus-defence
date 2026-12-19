@@ -29,7 +29,7 @@ export interface BaseTowerConfig {
   baseAccuracy: number; // subtracts from enemy evasion
   baseCritChance: number;
   baseCritMultiplier: number;
-  baseHashCost: number;
+  baseFiatCost: number;
   /** Every tower bought multiplies the next tower's cost by (1 + inflationRate). */
   costInflationRate: number;
   baseExpToLevel: number;
@@ -44,7 +44,7 @@ export const BASE_TOWER_CONFIG: BaseTowerConfig = {
   baseAccuracy: 0.05,
   baseCritChance: 0.05,
   baseCritMultiplier: 1.5,
-  baseHashCost: 35,
+  baseFiatCost: 35,
   costInflationRate: 0.22,
   baseExpToLevel: 50,
   expGrowthPerLevel: 1.45,
@@ -59,7 +59,7 @@ export function getExpForNextLevel(level: number): number {
 
 export function getNextTowerCost(towersPurchased: number): number {
   return Math.round(
-    BASE_TOWER_CONFIG.baseHashCost * TUNING.towerCost *
+    BASE_TOWER_CONFIG.baseFiatCost * TUNING.towerCost *
       Math.pow(1 + BASE_TOWER_CONFIG.costInflationRate, towersPurchased),
   );
 }
@@ -68,7 +68,7 @@ export function getTowerTypeCost(
   towerType: AttackModifierId,
   purchasedOfType: number,
 ): number {
-  const baseCost = ATTACK_MODIFIERS[towerType]?.baseCostHash ?? BASE_TOWER_CONFIG.baseHashCost;
+  const baseCost = ATTACK_MODIFIERS[towerType]?.baseCostFiat ?? BASE_TOWER_CONFIG.baseFiatCost;
   return Math.round(
     baseCost * TUNING.towerCost * Math.pow(1 + BASE_TOWER_CONFIG.costInflationRate, purchasedOfType),
   );

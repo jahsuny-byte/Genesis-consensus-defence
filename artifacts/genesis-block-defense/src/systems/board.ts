@@ -18,6 +18,8 @@ export const ORIGIN: HexCoord = { q: 0, r: 0 };
 
 const MEMPOOL_KEYS = new Set([hexKey(ORIGIN), ...triCells({ i: 0, j: 0, up: true }).map(hexKey)]);
 
+const NONE: ReadonlySet<string> = new Set();
+
 const MEMPOOL_KEYS_ALL = new Set(MEMPOOL_CELLS.map(hexKey));
 
 export function inMempool(c: HexCoord): boolean {
@@ -65,10 +67,11 @@ export function goalTile(tiles: TileData[], activeTileId: string | null): TileDa
 
 /**
  * Leak cells: every non-rock cell of the goal tile on a free side. A side is free unless
- * it touches another revealed tile or the mempool; a side on the wedge edge is free too.
+ * it touches another revealed tile or the mempool. A side on the wedge edge is free, except
+ * where another player's tile touches it (`closed`, cells in this board's frame).
  * A tile with no free side (a dead end) keeps its single entrance.
  */
-export function leakCells(tiles: TileData[], goal: TileData | null): HexCoord[] {
+export function leakCells(tiles: TileData[], goal: TileData | null, closed: ReadonlySet<string> = NONE): HexCoord[] {
   if (!goal || goal.isBase) return [];
   const taken = new Set(tiles.filter((t) => !t.isBase && t.tri).map((t) => triKey(t.tri!)));
   const rocks = new Set(goal.obstacleKeys ?? []);
@@ -76,9 +79,11 @@ export function leakCells(tiles: TileData[], goal: TileData | null): HexCoord[] 
   for (const c of getTileCellsOf(goal)) {
     if (rocks.has(hexKey(c))) continue;
     const free = hexNeighbors(c).some((n) => {
-      if (MEMPOOL_KEYS_ALL.has(hexKey(n))) return false;
+      const nk = hexKey(n);
+      if (MEMPOOL_KEYS_ALL.has(nk)) return false;
       const t = cellToTri(n);
-      if (!t) return true; // past the wedge edge
+      // Past the wedge edge: open, unless another player's tile is there (a hard boundary).
+      if (!t) return !closed.has(nk);
       return !isMempoolTri(t) && !taken.has(triKey(t));
     });
     if (free) out.push(c);
@@ -224,9 +229,9 @@ export function routeFrom(open: ReadonlySet<string>, start: HexCoord, goal: HexC
 }
 
 /** Shortest route, mempool centre -> nearest leak cell. Falls back to ignoring buildings. */
-export function computeRoutes(tiles: TileData[], goal: TileData | null, blocked: ReadonlySet<string>): HexCoord[][] {
+export function computeRoutes(tiles: TileData[], goal: TileData | null, blocked: ReadonlySet<string>, closed: ReadonlySet<string> = NONE): HexCoord[][] {
   if (!goal) return [];
-  const leaks = leakCells(tiles, goal);
+  const leaks = leakCells(tiles, goal, closed);
   for (const open of [boardOpenCells(tiles, blocked), boardOpenCells(tiles, new Set())]) {
     const t = nearestLeak(open, ORIGIN, leaks);
     const p = t && bfsPath(open, ORIGIN, t);
@@ -263,10 +268,16 @@ function reachesLeak(open: ReadonlySet<string>, leaks: HexCoord[]): Set<string> 
  * an exit or a leak cell only by standing on it. The mempool must still reach a leak cell,
  * and every mempool exit that could reach one before must still reach one.
  */
-export function keepsBoardOpen(cell: HexCoord, tiles: TileData[], goal: TileData | null, blocked: ReadonlySet<string>): boolean {
+export function keepsBoardOpen(
+  cell: HexCoord,
+  tiles: TileData[],
+  goal: TileData | null,
+  blocked: ReadonlySet<string>,
+  closed: ReadonlySet<string> = NONE,
+): boolean {
   if (!goal) return true;
   const k = hexKey(cell);
-  const leaks = leakCells(tiles, goal);
+  const leaks = leakCells(tiles, goal, closed);
   const before = boardOpenCells(tiles, blocked);
   const next = new Set(blocked);
   next.add(k);
@@ -352,11 +363,12 @@ export function creepHexRoute(
   blocked: ReadonlySet<string>,
   detourSeed: number | null,
   start: HexCoord = ORIGIN,
+  closed: ReadonlySet<string> = NONE,
 ): HexCoord[] {
   const mode = modeOf(type);
   const idx = Math.max(0, Math.min(entranceIdx, goal.entrances.length - 1));
   if (mode === 'flying') return flyingRoute(goal, idx, tiles);
-  const leaks = leakCells(tiles, goal);
+  const leaks = leakCells(tiles, goal, closed);
   const open = boardOpenCells(tiles, blocked);
   const loose = boardOpenCells(tiles, new Set());
   const target = nearestLeak(open, start, leaks);
@@ -375,7 +387,13 @@ export function hexRouteToPixels(route: HexCoord[]): Point2D[] {
  * After buildings change, a live ground creep re-plans from where it stands to its goal,
  * keeping its own choice of shortest route or detour.
  */
-export function repathEnemy(enemy: CombatEnemy, tiles: TileData[], goal: TileData, blocked: ReadonlySet<string>): void {
+export function repathEnemy(
+  enemy: CombatEnemy,
+  tiles: TileData[],
+  goal: TileData,
+  blocked: ReadonlySet<string>,
+  closed: ReadonlySet<string> = NONE,
+): void {
   if (!enemy.alive || enemy.leaked) return;
   if (modeOf(enemy.type) === 'flying') return;
   let idx = enemy.goalIdx;
@@ -385,7 +403,7 @@ export function repathEnemy(enemy: CombatEnemy, tiles: TileData[], goal: TileDat
     idx = Math.max(0, goal.entrances.findIndex((e) => hexKey(e) === endKey));
   }
   const here = pixelToHex({ x: enemy.x, y: enemy.y }, HEX_SIZE);
-  const route = creepHexRoute(enemy.type, tiles, goal, idx, blocked, enemy.detourSeed ?? null, here);
+  const route = creepHexRoute(enemy.type, tiles, goal, idx, blocked, enemy.detourSeed ?? null, here, closed);
   const path = [{ x: enemy.x, y: enemy.y }, ...hexRouteToPixels(route.slice(1))];
   enemy.path = path;
   enemy.waypointIdx = Math.min(1, path.length - 1);

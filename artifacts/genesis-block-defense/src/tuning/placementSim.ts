@@ -140,8 +140,8 @@ export function runPlacementPlan(seed: number, waves: number, plan: PlacementPla
     for (let k = 0; k < want; k++) {
       const type = plan.types[typeIdx % plan.types.length];
       const cost = engine.getNextTowerCost(type);
-      if (plan.freeHash) engine.state.economy.hash = Math.max(engine.state.economy.hash, cost);
-      if (engine.state.economy.hash < cost) {
+      if (plan.freeHash) engine.state.economy.fiat = Math.max(engine.state.economy.fiat, cost);
+      if (engine.state.economy.fiat < cost) {
         unaffordable++;
         continue;
       }

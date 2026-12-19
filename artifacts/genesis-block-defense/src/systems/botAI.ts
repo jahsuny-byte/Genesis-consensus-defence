@@ -46,10 +46,9 @@ export function botPrepareRound(engine: GameEngine, p: BotPersonality, rng: Seed
   buildTowers(engine, p, rng);
 }
 
-/** Merges the first eligible pair of rigs, keeping a hash reserve for building. */
+/** Merges the first eligible pair of rigs when hash covers the merge. */
 function mergeTowers(engine: GameEngine): void {
-  const reserve = engine.getNextTowerCost();
-  if (engine.state.economy.hash < engine.getMergeCost() + reserve) return;
+  if (engine.state.economy.hash < engine.getMergeCost()) return;
   const rigs = engine.state.towers.filter((t) => (t.tier ?? 1) === 1);
   for (const a of rigs) {
     for (const b of rigs) {
@@ -155,7 +154,7 @@ function buildTowers(engine: GameEngine, p: BotPersonality, rng: SeededRng): voi
       ? p.favorite
       : rng.pick(IMPLEMENTED_ATTACK_MODIFIER_IDS);
     const cost = engine.getNextTowerCost(type);
-    if (engine.state.economy.hash < cost) return;
+    if (engine.state.economy.fiat < cost) return;
 
     // Score buildable cells by path coverage, favoring cells near the mempool
     // (towers that kill early sign first).

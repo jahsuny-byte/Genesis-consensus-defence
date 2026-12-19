@@ -301,7 +301,9 @@ export class MapScene extends Phaser.Scene {
     const { state } = this.engine;
 
     // 1. Draw revealed tiles
-    const leakSet = new Set(leakCells(state.tiles, goalTile(state.tiles, state.activeWaveTileId)).map(hexKey));
+    const leakSet = new Set(leakCells(state.tiles, goalTile(state.tiles, state.activeWaveTileId), this.engine.foreignKeys).map(hexKey));
+    // A tile is powered once it has a plant or battery of its own (power reaches its own tile only).
+    const poweredTiles = new Set((state.economy.powerBuildings ?? []).map((b) => b.tileId));
     for (const tile of state.tiles) {
       const cells = getTileCellsOf(tile);
       const rockSet = new Set(tile.obstacleKeys ?? []);
@@ -328,6 +330,10 @@ export class MapScene extends Phaser.Scene {
           fillColor = 0x2a2f3a;
           strokeColor = 0x52525b;
           strokeAlpha = 0.9;
+        } else if (!poweredTiles.has(tile.id)) {
+          // Unpowered: no plant or battery on this tile.
+          fillColor = 0x2a1a10;
+          strokeColor = 0x5c3a1e;
         }
 
         this.drawHexPoly(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 0.8, fillColor, fillAlpha, strokeColor, strokeAlpha, 1);
@@ -603,7 +609,7 @@ export class MapScene extends Phaser.Scene {
         const buildType = state.selectedBuildType;
         const modDef = ATTACK_MODIFIERS[buildType];
         const cost = this.engine.getNextTowerCost(buildType);
-        const canAfford = state.economy.hash >= cost;
+        const canAfford = state.economy.fiat >= cost;
         const previewRangePx = BASE_TOWER_CONFIG.baseRangeHex * HEX_SIZE * Math.sqrt(3);
         const tint = canAfford ? modDef.color : 0xef4444;
 

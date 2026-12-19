@@ -380,7 +380,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
               onClick={() => engine.sellTower(tower.id)}
               data-testid="button-sell-tower"
             >
-              <Trash2 size={12} />Sell Tower (+{Math.round(tower.totalHashInvested * COMBAT_CONFIG.towerSellRefundRatio)} H · keeps bank)
+              <Trash2 size={12} />Sell Tower (+${Math.round((tower.totalFiatInvested ?? 0) * COMBAT_CONFIG.towerSellRefundRatio)} · keeps bank)
             </button>
           </Section>
         </>
@@ -388,7 +388,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
         <Section title="Squad Command" icon={<Radar size={12} />}>
           <div className="text-[12px] text-[hsl(var(--muted-foreground))]">
             {state.towers.length === 0 ? (
-              <>No turrets deployed. Click a buildable hex to place one for <span className="mono text-[var(--amber)]">{engine.getNextTowerCost()} Hash</span>.</>
+              <>No turrets deployed. Click a buildable hex to place one for <span className="mono text-[var(--fiat)]">${engine.getNextTowerCost()}</span>.</>
             ) : (
               <>Select a turret on the map, or tune a squad below. {state.towers.length} turret(s) online.</>
             )}
