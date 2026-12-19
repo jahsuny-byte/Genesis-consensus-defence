@@ -13,6 +13,8 @@ export interface WaveConfig {
   hpLateGrowthPerWave: number;
   /** Wave where HP growth switches from early to late. */
   hpKneeWave: number;
+  /** Waves 1..N share the wave-1 HP (onboarding); growth starts after. */
+  hpFlatWaves: number;
   countGrowthPerWave: number;
   baseMoveSpeedCellsPerSec: number;
   spawnIntervalSec: number;
@@ -24,13 +26,16 @@ export interface WaveConfig {
 }
 
 export const WAVE_CONFIG: WaveConfig = {
-  baseEnemyHp: 38,
-  hpGrowthPerWave: 1.24,
-  hpLateGrowthPerWave: 1.24,
-  hpKneeWave: 10,
+  // Tuned with tuning/placementSim.ts: one well-placed easy/medium tower (or two
+  // poorly placed) clears waves 1-3; after that ~1-2 towers per wave keep up.
+  baseEnemyHp: 20,
+  hpGrowthPerWave: 1.2,
+  hpLateGrowthPerWave: 1.03,
+  hpKneeWave: 14,
+  hpFlatWaves: 3,
   countGrowthPerWave: 0.08,
-  baseMoveSpeedCellsPerSec: 1.55,
-  spawnIntervalSec: 0.65,
+  baseMoveSpeedCellsPerSec: 1.2,
+  spawnIntervalSec: 1.3,
   minPathLength: 3,
   maxPathLength: 6,
   pathLengthRewardBonusPerCell: 0.08,
@@ -38,8 +43,9 @@ export const WAVE_CONFIG: WaveConfig = {
 };
 
 export function getWaveBaselineHp(wave: number): number {
-  const x = Math.max(0, wave - 1);
-  const k = Math.max(0, WAVE_CONFIG.hpKneeWave - 1);
+  const flat = Math.max(1, WAVE_CONFIG.hpFlatWaves);
+  const x = Math.max(0, wave - flat);
+  const k = Math.max(0, WAVE_CONFIG.hpKneeWave - flat);
   return Math.round(
     WAVE_CONFIG.baseEnemyHp *
       Math.pow(WAVE_CONFIG.hpGrowthPerWave, Math.min(x, k)) *
@@ -80,14 +86,14 @@ export function getWaveComposition(wave: number): WaveEnemyGroup[] {
   if (wave === 2) {
     return [
       { type: 'drone', countMultiplier: 0.8 },
-      { type: 'courier', countMultiplier: 0.6 },
+      { type: 'courier', countMultiplier: 0.35 },
     ];
   }
   if (wave === 3) {
     return [
-      { type: 'drone', countMultiplier: 0.7 },
-      { type: 'courier', countMultiplier: 0.7 },
-      { type: 'wash_trader', countMultiplier: 0.8 },
+      { type: 'drone', countMultiplier: 0.8 },
+      { type: 'courier', countMultiplier: 0.25 },
+      { type: 'wash_trader', countMultiplier: 0.4 },
     ];
   }
   if (wave === 4) {

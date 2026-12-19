@@ -139,6 +139,7 @@ export const PARAMS: TuneParam[] = [
   { id: 'creep.hp', label: 'Base creep HP', section: S[1], min: 2, max: 400, step: 1, level: 1, ...field(WAVE_CONFIG, 'baseEnemyHp') },
   { id: 'creep.hpGrowth', label: 'HP growth per wave (x)', section: S[1], min: 1, max: 2.5, step: 0.005, kind: 'growth', slope: 1, help: 'Up to the knee wave.', ...field(WAVE_CONFIG, 'hpGrowthPerWave') },
   { id: 'creep.hpKnee', label: 'HP growth knee wave', section: S[1], min: 2, max: 40, step: 1, int: true, help: 'Wave where HP growth switches to the late rate.', ...field(WAVE_CONFIG, 'hpKneeWave') },
+  { id: 'creep.hpFlat', label: 'Flat HP waves', section: S[1], min: 1, max: 10, step: 1, int: true, help: 'Waves 1..N use wave-1 HP; growth starts after.', ...field(WAVE_CONFIG, 'hpFlatWaves') },
   { id: 'creep.hpLateGrowth', label: 'Late HP growth per wave (x)', section: S[1], min: 1, max: 1.8, step: 0.005, kind: 'growth', slope: 1, help: 'After the knee wave.', ...field(WAVE_CONFIG, 'hpLateGrowthPerWave') },
   { id: 'creep.armor', label: 'Creep armor (x)', section: S[1], min: 0, max: 4, step: 0.05, level: 1, ...field(TUNING, 'creepArmor') },
   { id: 'creep.evasion', label: 'Creep evasion (x)', section: S[1], min: 0, max: 3, step: 0.05, level: 1, ...field(TUNING, 'creepEvasion') },

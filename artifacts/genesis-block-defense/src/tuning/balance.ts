@@ -349,7 +349,7 @@ function solve3(m: number[][], v: number[]): number[] | null {
 export function fitHpCurve(rows: WaveBalanceRow[], from = BALANCE_CONFIG.fitFromWave, to = BALANCE_CONFIG.fitToWave): HpCurveFit {
   const pts = rows
     .filter((r) => r.wave >= from && r.wave <= to && r.targetBaseHp > 0 && Number.isFinite(r.targetBaseHp))
-    .map((r) => ({ x: r.wave - 1, y: Math.log(r.targetBaseHp) }));
+    .map((r) => ({ x: Math.max(0, r.wave - Math.max(1, WAVE_CONFIG.hpFlatWaves)), y: Math.log(r.targetBaseHp) }));
   const fallback: HpCurveFit = {
     baseHp: WAVE_CONFIG.baseEnemyHp,
     growth: WAVE_CONFIG.hpGrowthPerWave,
@@ -374,7 +374,7 @@ export function fitHpCurve(rows: WaveBalanceRow[], from = BALANCE_CONFIG.fitFrom
     g2 = Math.max(0, g2);
     const err = rms(a, g1, g2, k);
     if (!best || err < best.rmsLogError) {
-      best = { baseHp: Math.exp(a), growth: Math.exp(g1), kneeWave: k + 1, lateGrowth: Math.exp(g2), rmsLogError: err };
+      best = { baseHp: Math.exp(a), growth: Math.exp(g1), kneeWave: k + Math.max(1, WAVE_CONFIG.hpFlatWaves), lateGrowth: Math.exp(g2), rmsLogError: err };
     }
   }
   return best ?? fallback;

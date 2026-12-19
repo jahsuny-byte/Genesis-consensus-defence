@@ -21,8 +21,8 @@ export const TUNING = {
 
 /** Bot tuning. Personalities are rolled when a match starts. */
 export const BOT_CONFIG = {
-  towersPerRoundMin: 2,
-  towersPerRoundMax: 4,
+  towersPerRoundMin: 1,
+  towersPerRoundMax: 2,
   /** Bots size each sale so it drops the price at most this much (they read market depth). */
   maxSaleDrop: 0.1,
   /** ...or this much when they are short of fiat. */
