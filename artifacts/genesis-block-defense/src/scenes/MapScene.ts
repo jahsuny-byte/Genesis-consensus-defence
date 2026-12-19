@@ -9,6 +9,7 @@ import {
   hexDistance,
   hexEquals,
   hexKey,
+  hexNeighbors,
   hexToPixel,
   pixelToHex,
   type HexCoord,
@@ -23,7 +24,7 @@ import { getEffectiveSlow } from '@/systems/combat';
 import type { Match } from '@/systems/match';
 import { rotateToWedge } from '@/core/wedge';
 import { TRI_SIDE } from '@/core/tri';
-import { getTileCellsOf } from '@/systems/tileGen';
+import { getTileCellsOf, type TileData } from '@/systems/tileGen';
 import { CONSENSUS_CONFIG } from '@/data/consensus';
 
 const hexColor = (c: string): number => parseInt(c.replace('#', ''), 16);
@@ -272,6 +273,26 @@ export class MapScene extends Phaser.Scene {
     }
   }
 
+  private drawTileRegions(g: Phaser.GameObjects.Graphics, tiles: TileData[]): void {
+    const owner = new Map<string, string>();
+    for (const t of tiles) if (!t.isBase) for (const c of getTileCellsOf(t)) owner.set(hexKey(c), t.id);
+    g.lineStyle(2, 0xfbbf24, 0.6);
+    for (const t of tiles) {
+      if (t.isBase) continue;
+      for (const c of getTileCellsOf(t)) {
+        const pt = hexToPixel(c, HEX_SIZE);
+        const corners = hexCorners(pt.x, pt.y, HEX_SIZE);
+        for (const n of hexNeighbors(c)) {
+          if (owner.get(hexKey(n)) === t.id) continue;
+          // The shared edge: the two corners nearest the neighbour's centre.
+          const np = hexToPixel(n, HEX_SIZE);
+          const [a, b] = [...corners].sort((p, q) => Math.hypot(p.x - np.x, p.y - np.y) - Math.hypot(q.x - np.x, q.y - np.y));
+          g.lineBetween(a.x, a.y, b.x, b.y);
+        }
+      }
+    }
+  }
+
   private rebuildStaticLayer(): void {
     this.staticDirty = false;
     this.tileGraphics.clear();
@@ -338,6 +359,11 @@ export class MapScene extends Phaser.Scene {
 
     // 1b. Plants and batteries
     for (const b of state.economy.powerBuildings ?? []) this.drawPowerBuilding(this.tileGraphics, b, (p) => p, true);
+
+    // 1c. Power regions: a plant's or battery's energy reaches its own tile only, so each
+    // tile is outlined along the cell edges where it meets another tile, the mempool or
+    // open space.
+    this.drawTileRegions(this.tileGraphics, state.tiles);
 
     // 2. Draw 3 frontier candidates outward of the furthest tile
     const intelUnlocked = state.economy.frontierIntelUnlocked;
