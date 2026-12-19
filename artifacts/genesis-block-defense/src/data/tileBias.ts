@@ -55,4 +55,9 @@ export const MAZE_CONFIG = {
   obstacleShare: 0.3,
   /** Chance each rock grows into a neighbouring cell (short walls instead of dots). */
   clusterChance: 0.45,
+  /** Each creep takes the shortest route with a chance in this range (rolled per wave). */
+  shortestShareMin: 0.6,
+  shortestShareMax: 0.8,
+  /** Detours are longer than the shortest route by at most this share. */
+  detourMaxExtra: 0.5,
 };

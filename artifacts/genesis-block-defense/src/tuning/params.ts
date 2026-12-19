@@ -218,6 +218,9 @@ export const PARAMS: TuneParam[] = [
   // Map generation
   { id: 'map.rockShare', label: 'Rock share per tile', section: S[8], min: 0, max: 0.6, step: 0.01, help: 'Share of free tile cells that start as rocks.', ...field(MAZE_CONFIG, 'obstacleShare') },
   { id: 'map.rockCluster', label: 'Rock cluster chance', section: S[8], min: 0, max: 0.9, step: 0.01, help: 'Chance a rock grows into a short wall.', ...field(MAZE_CONFIG, 'clusterChance') },
+  { id: 'map.shortestMin', label: 'Shortest route chance, min', section: S[8], min: 0, max: 1, step: 0.01, help: 'Each wave rolls a chance in min..max that a creep takes the shortest route.', ...field(MAZE_CONFIG, 'shortestShareMin') },
+  { id: 'map.shortestMax', label: 'Shortest route chance, max', section: S[8], min: 0, max: 1, step: 0.01, ...field(MAZE_CONFIG, 'shortestShareMax') },
+  { id: 'map.detourExtra', label: 'Detour extra length, max', section: S[8], min: 0.1, max: 1.5, step: 0.05, help: 'Detours are longer than the shortest route by up to this share.', ...field(MAZE_CONFIG, 'detourMaxExtra') },
   { id: 'map.centerBias', label: 'Center bias weight', section: S[8], min: 0, max: 10, step: 0.1, ...field(CENTER_BIAS, 'weight') },
   { id: 'map.breakawayMin', label: 'Breakaway chance, wave 1', section: S[8], min: 0, max: 1, step: 0.01, ...field(CENTER_BIAS, 'breakawayMin') },
   { id: 'map.breakawayMax', label: 'Breakaway chance, late', section: S[8], min: 0, max: 1, step: 0.01, ...field(CENTER_BIAS, 'breakawayMax') },

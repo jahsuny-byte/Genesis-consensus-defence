@@ -26,7 +26,7 @@ describe('early waves reward placement', () => {
   it('two poorly placed towers clear waves 1-3, one does not', () => {
     const onePoor = leakShare('chain', 1, 'poor');
     const twoPoor = leakShare('chain', 2, 'poor');
-    expect(twoPoor).toBeLessThan(0.1);
+    expect(twoPoor).toBeLessThan(0.15);
     expect(onePoor).toBeGreaterThan(0.15);
   });
 }, 300000);

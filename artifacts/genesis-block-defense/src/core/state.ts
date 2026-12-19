@@ -90,7 +90,8 @@ import {
 } from '@/systems/targeting';
 import type { TowerSlotEntry } from '@/systems/bannerSystem';
 import { planSend, type SendPlan } from '@/systems/sends';
-import { keepsTileOpen, repathEnemy, rerouteTiles } from '@/systems/reroute';
+import { applyRoutesToTiles, computeRoutes, creepHexRoute, goalTile, hexRouteToPixels, keepsBoardOpen, repathEnemy, rollDetourSeed } from '@/systems/board';
+import { MAZE_CONFIG } from '@/data/tileBias';
 import { POWER_BUILD_CONFIG, getPowerTotals, powerBuildCost, powerBuildingName, type PowerBuilding, type PowerSelection } from '@/systems/power';
 import { advanceMarketRound, createInitialMarket, getAdoptionCountMult, quoteSale, refreshReserves } from '@/systems/market';
 import {
@@ -147,6 +148,10 @@ export interface GameState {
   tiles: TileData[];
   /** Bumped whenever creep routes change (buildings placed or removed). */
   routeVersion: number;
+  /** Shortest creep routes, mempool -> each entrance of the leak tile. */
+  routes: HexCoord[][];
+  /** Chance this wave that a creep takes the shortest route (else a detour). */
+  waveShortestShare: number;
   frontier: FrontierCandidate[];
   activeWaveTileId: string | null;
 
@@ -264,6 +269,8 @@ export function createInitialGameState(seed: number = SIMULATION_CONFIG.defaultS
     codex: [],
 
     routeVersion: 0,
+    routes: [],
+    waveShortestShare: 0.7,
     debugTileOverrides: {
       entranceCount: null,
       pathLength: null,
@@ -334,7 +341,7 @@ export class GameEngine {
   constructor(seed: number = SIMULATION_CONFIG.defaultSeed) {
     this.state = createInitialGameState(seed);
     this.rng = SeededRng.fromState(this.state.rng);
-    this.rebuildTileMap();
+    this.rerouteAll();
   }
 
   private rebuildTileMap(): void {
@@ -415,12 +422,14 @@ export class GameEngine {
   /** Recomputes all creep routes around buildings and moves live creeps onto them. */
   public rerouteAll(): void {
     const blocked = this.blockedKeys();
-    this.state.tiles = rerouteTiles(this.state.tiles, blocked);
+    const goal = goalTile(this.state.tiles, this.state.activeWaveTileId);
+    this.state.routes = computeRoutes(this.state.tiles, goal, blocked);
+    this.state.tiles = applyRoutesToTiles(this.state.tiles, this.state.routes);
     this.rebuildTileMap();
     this.state.routeVersion = (this.state.routeVersion ?? 0) + 1;
-    const active = this.state.activeWaveTileId ? this.tileMap.get(this.state.activeWaveTileId) : undefined;
-    if (!active) return;
-    for (const e of this.state.enemies) repathEnemy(e, active, this.tileMap, this.state.tiles, blocked);
+    const live = goal ? this.tileMap.get(goal.id) : undefined;
+    if (!live) return;
+    for (const e of this.state.enemies) repathEnemy(e, this.state.tiles, live, blocked);
   }
 
   private syncRng(): void {
@@ -436,7 +445,7 @@ export class GameEngine {
     const seed = newSeed ?? this.rng.int(1, 999999);
     this.state = createInitialGameState(seed);
     this.rng = SeededRng.fromState(this.state.rng);
-    this.rebuildTileMap();
+    this.rerouteAll();
     this.events.emit('toast', { message: `New run started (Seed #${seed})`, tone: 'info' });
     this.match?.onReset?.(this);
     this.notify();
@@ -556,8 +565,8 @@ export class GameEngine {
   public canPlaceTowerAt(cell: HexCoord): boolean {
     const occupied = this.blockedKeys();
     if (!isCellBuildable(cell, this.state.tiles, occupied)) return false;
-    // No blocking: every entrance must still reach its tile's exit.
-    return keepsTileOpen(cell, this.state.tiles, occupied);
+    // No blocking: every leak entrance must stay reachable from the mempool.
+    return keepsBoardOpen(cell, this.state.tiles, goalTile(this.state.tiles, this.state.activeWaveTileId), occupied);
   }
 
   public placeTower(cell: HexCoord, buildType?: AttackModifierId): CombatTower | null {
@@ -654,9 +663,9 @@ export class GameEngine {
         : trimUnusedExits(this.state.tiles[parentIdx], candidate.directionIdx);
     }
     this.state.tiles.push(revealed);
-    this.rerouteAll();
     this.state.wave = nextWave;
     this.state.activeWaveTileId = revealed.id;
+    this.rerouteAll();
     this.state.phase = 'wave_active';
 
     // Generate frontier positions matching the newly revealed tile's entrance sides
@@ -668,6 +677,10 @@ export class GameEngine {
       this.state.economy.relics.frontierQualityBonus,
       this.state.debugTileOverrides,
     );
+
+    // Most creeps take the shortest route; the share is rolled each wave.
+    this.state.waveShortestShare =
+      MAZE_CONFIG.shortestShareMin + this.rng.next() * (MAZE_CONFIG.shortestShareMax - MAZE_CONFIG.shortestShareMin);
 
     // Queue spawns from all entrances on the newly revealed tile
     this.state.spawnQueue = buildWaveSpawnQueue(nextWave, revealed, this.rng, getAdoptionCountMult(this.state.economy.market));
@@ -837,7 +850,9 @@ export class GameEngine {
     while (queue.length > 0 && queue[0].delayRemainingSec <= 0) {
       const item = queue.shift()!;
       const entrance = Math.min(item.entranceIndex, Math.max(0, activeTile.entrances.length - 1));
-      const path = createPathForEnemyType(item.type, activeTile, entrance, this.tileMap);
+      const detourSeed = rollDetourSeed(this.state.waveShortestShare ?? 0.7, this.rng.next(), this.rng.int(1, 2 ** 30));
+      const blocked = this.blockedKeys();
+      const path = hexRouteToPixels(creepHexRoute(item.type, this.state.tiles, activeTile, entrance, blocked, detourSeed));
       const enemy = createEnemyInstance(
         `enemy-${this.state.nextEntitySeq++}`,
         item.type,
@@ -846,6 +861,8 @@ export class GameEngine {
         item.hpMultiplier * getDifficultyHpMultiplier(this.state.difficultyConfig),
         false,
       );
+      enemy.goalIdx = entrance;
+      enemy.detourSeed = detourSeed;
       if (item.visitedPools) enemy.visitedPools = [...item.visitedPools];
       if (item.fromPool !== undefined) enemy.fromPool = item.fromPool;
       this.state.enemies.push(enemy);

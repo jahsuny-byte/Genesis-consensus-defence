@@ -64,7 +64,7 @@ export function buildFullHexPath(
  * Climbing enemies can cut corners across a single non-path cell adjacent to the path
  * whenever doing so skips at least 2 path cells.
  */
-function applyClimbingShortcuts(path: HexCoord[]): HexCoord[] {
+export function applyClimbingShortcuts(path: HexCoord[]): HexCoord[] {
   if (path.length < 4) return [...path];
   const out: HexCoord[] = [];
   let i = 0;

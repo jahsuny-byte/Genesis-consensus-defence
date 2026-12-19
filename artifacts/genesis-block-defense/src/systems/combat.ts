@@ -52,6 +52,10 @@ export interface CombatEnemy {
   expReward: number;
   leakDamage: number;
   path: Point2D[];
+  /** Goal entrance on the leak tile. */
+  goalIdx?: number;
+  /** Null = shortest route; a number = seeded detour. */
+  detourSeed?: number | null;
   waypointIdx: number;
   distanceTraveled: number;
   totalPathLength: number;

@@ -11,7 +11,7 @@ import { WAVE_CONFIG, getPathLengthRewardMultiplier, getWaveBaselineHp } from '@
 import { calculateMitigatedDamage } from '@/systems/combat';
 import { getPlayerIssuance } from '@/systems/chain';
 import { computeWaveProductionPreview, createInitialEconomyState, getWaveBlockReward } from '@/systems/economy';
-import { createPathForEnemyType, computePathTotalLength, getWaveCreepTypes } from '@/systems/spawning';
+import { computePathTotalLength, getWaveCreepTypes } from '@/systems/spawning';
 import type { TileData } from '@/systems/tileGen';
 
 const CELL_PX = HEX_SIZE * Math.sqrt(3);
@@ -70,8 +70,7 @@ export function samplePathCells(waves: number, seed: number): { full: number[]; 
     const map = new Map<string, TileData>(eng.state.tiles.map((t) => [t.id, t]));
     const active = eng.state.activeWaveTileId ? map.get(eng.state.activeWaveTileId) : undefined;
     if (active) {
-      const path = createPathForEnemyType('drone', active, 0, map);
-      full.push(Math.max(1, computePathTotalLength(path) / CELL_PX));
+      full.push(Math.max(1, (eng.state.routes[0]?.length ?? 2) - 1));
       tile.push(active.pathLength ?? 0);
     }
     eng.state.spawnQueue = [];

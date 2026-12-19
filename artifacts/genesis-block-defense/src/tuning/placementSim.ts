@@ -5,8 +5,10 @@
  */
 import { GameEngine } from '@/core/state';
 import { hexDistance, hexKey, type HexCoord } from '@/core/hex';
-import { findTileAt, getTileCellsOf } from '@/systems/tileGen';
-import { routeTile } from '@/systems/maze';
+import { getTileCellsOf } from '@/systems/tileGen';
+import { computeRoutes, goalTile } from '@/systems/board';
+const isMempool = (c: HexCoord) => hexDistance(c, { q: 0, r: 0 }) <= TRI_SIDE;
+import { TRI_SIDE } from '@/core/tri';
 import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
 
@@ -46,16 +48,16 @@ export function scoreCells(engine: GameEngine, type: AttackModifierId): { cell: 
   const blocked = engine.blockedKeys();
   const r = coverRadius(type);
   // Building on the route reroutes creeps; score against the route the tower would make.
+  const goal = goalTile(engine.state.tiles, engine.state.activeWaveTileId);
   const routeAfter = (cell: HexCoord): HexCoord[] => {
-    const tile = findTileAt(cell, engine.state.tiles);
-    if (!tile || !pathKeys.has(hexKey(cell))) return pathCells;
+    if (!pathKeys.has(hexKey(cell))) return pathCells;
     const next = new Set(blocked);
     next.add(hexKey(cell));
-    const own = new Set(tile.pathCellKeys);
-    const rest = pathCells.filter((c) => !own.has(hexKey(c)));
-    for (const p of routeTile(tile, getTileCellsOf(tile), next)) if (p) rest.push(...p);
-    return rest;
+    return computeRoutes(engine.state.tiles, goal, next).flat().filter((c) => !isMempool(c));
   };
+  // Every route passes through the first tile, so cover there counts double.
+  const first = engine.state.tiles.find((t) => !t.isBase && engine.state.tiles.find((p) => p.id === t.parentTileId)?.isBase);
+  const firstKeys = new Set(first ? getTileCellsOf(first).map(hexKey) : []);
   const out: { cell: HexCoord; cover: number }[] = [];
   const seen = new Set<string>();
   for (const t of engine.state.tiles) {
@@ -65,7 +67,7 @@ export function scoreCells(engine: GameEngine, type: AttackModifierId): { cell: 
       seen.add(k);
       if (!engine.canPlaceTowerAt(cell)) continue;
       let cover = 0;
-      for (const pc of routeAfter(cell)) if (hexDistance(pc, cell) <= r) cover += 1;
+      for (const pc of routeAfter(cell)) if (hexDistance(pc, cell) <= r) cover += firstKeys.has(hexKey(pc)) ? 2 : 1;
       if (cover > 0) out.push({ cell, cover });
     }
   }

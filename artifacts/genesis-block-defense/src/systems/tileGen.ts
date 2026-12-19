@@ -494,9 +494,8 @@ export function isCellBuildable(
   if (occupiedTowerKeys.has(key)) return false;
   const tile = findTileAt(cell, tiles);
   if (!tile || tile.isBase) return false;
-  if (tile.obstacleKeys?.includes(key)) return false;
-  if (tile.exit && hexKey(tile.exit) === key) return false;
-  return !tile.entrances.some((e) => hexKey(e) === key);
+  // Rocks only. Goal entrances and the no-blocking rule are checked by the engine.
+  return !tile.obstacleKeys?.includes(key);
 }
 
 /** Cell keys of a tile. */

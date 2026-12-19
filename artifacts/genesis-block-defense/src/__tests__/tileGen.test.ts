@@ -4,7 +4,8 @@ import { SeededRng } from '@/core/rng';
 import { FIRST_TRI, MEMPOOL_CELLS, cellToTri, triCells, triKey, triNeighbors } from '@/core/tri';
 import { GameEngine } from '@/core/state';
 import { createBaseTile, generateTile, getTileCellsOf } from '@/systems/tileGen';
-import { openCells, bfsPath } from '@/systems/maze';
+import { bfsPath } from '@/systems/maze';
+import { boardOpenCells, boardStart, detourPath } from '@/systems/board';
 
 function assertInduced(path: { q: number; r: number }[]): void {
   const pathSet = new Set(path.map(hexKey));
@@ -49,7 +50,7 @@ describe('triangle lattice', () => {
 });
 
 describe('tile & path generation', () => {
-  it('builds induced paths that stay inside each triangle and run entrance to exit', () => {
+  it('routes run from the mempool to every leak entrance around rocks', () => {
     for (const seed of [4242, 1337, 7]) {
       const e = new GameEngine(seed);
       const pick = new SeededRng(seed + 3);
@@ -59,25 +60,22 @@ describe('tile & path generation', () => {
         e.state.enemies = [];
         e.state.spawnQueue = [];
       }
+      // Routes run from the mempool to each leak entrance, one step at a time, never over rocks.
+      const rocks = new Set(e.state.tiles.flatMap((t) => t.obstacleKeys ?? []));
+      const goal = e.state.tiles[e.state.tiles.length - 1];
+      expect(e.state.routes.length).toBe(goal.entrances.length);
+      e.state.routes.forEach((route, i) => {
+        assertInduced(route.slice(1));
+        expect(hexEquals(route[0], { q: 0, r: 0 })).toBe(true);
+        expect(hexEquals(route[route.length - 1], goal.entrances[i])).toBe(true);
+        for (let s = 2; s < route.length; s++) {
+          expect(hexDistance(route[s - 1], route[s])).toBe(1);
+          expect(rocks.has(hexKey(route[s]))).toBe(false);
+        }
+      });
       for (const tile of e.state.tiles) {
         if (tile.isBase) continue;
-        const cells = new Set(getTileCellsOf(tile).map(hexKey));
-        expect(tile.paths.length).toBe(tile.entrances.length);
-        assertInduced(tile.paths[0]);
-        tile.paths.forEach((path, i) => {
-          expect(hexEquals(path[0], tile.entrances[i])).toBe(true);
-          expect(hexEquals(path[path.length - 1], tile.exit!)).toBe(true);
-          for (let s = 0; s < path.length; s++) {
-            expect(cells.has(hexKey(path[s]))).toBe(true);
-            if (s > 0) expect(hexDistance(path[s - 1], path[s])).toBe(1);
-          }
-        });
-        expect(tile.pathLength).toBeGreaterThanOrEqual(2);
-        expect(tile.pathLength).toBeLessThanOrEqual(tile.tri!.up ? 21 : 15);
-        // Every tile has rocks, and routes never cross them.
-        const rocks = new Set(tile.obstacleKeys ?? []);
-        expect(rocks.size).toBeGreaterThan(0);
-        for (const path of tile.paths) for (const c of path) expect(rocks.has(hexKey(c))).toBe(false);
+        expect((tile.obstacleKeys ?? []).length).toBeGreaterThan(0);
       }
     }
   }, 120000);
@@ -92,12 +90,38 @@ describe('tile & path generation', () => {
       for (let pass = 0; pass < 3; pass++) {
         for (const c of cells) if (e.canPlaceTowerAt(c)) e.placeTower(c);
       }
-      const t = e.state.tiles[1];
-      const open = openCells(cells, t.obstacleKeys, e.blockedKeys());
-      for (const en of t.entrances) expect(bfsPath(open, en, t.exit!)).not.toBeNull();
-      expect(t.paths[0].length).toBeLessThanOrEqual(cells.length);
-      expect(t.paths[0].length).toBeGreaterThanOrEqual(tile.paths[0].length);
+      const goal = e.state.tiles[e.state.tiles.length - 1];
+      const open = boardOpenCells(e.state.tiles, e.blockedKeys());
+      for (const en of goal.entrances) expect(bfsPath(open, boardStart(e.state.tiles)!, en)).not.toBeNull();
+      const before = boardOpenCells(e.state.tiles, new Set());
+      expect(e.state.routes[0].length).toBeGreaterThanOrEqual(bfsPath(before, boardStart(e.state.tiles)!, goal.entrances[0])!.length + 1);
+      expect(e.state.routes[0].length).toBeLessThanOrEqual(open.size + 1); // + the mempool centre
     }
+  });
+
+  it('60-80% of creeps take the shortest route; the rest detour', () => {
+    const e = new GameEngine(21);
+    for (let w = 0; w < 6; w++) {
+      e.revealFrontierTile(e.state.frontier[0].id);
+      if (w < 5) { e.state.phase = 'between_waves'; e.state.enemies = []; e.state.spawnQueue = []; }
+    }
+    expect(e.state.waveShortestShare).toBeGreaterThanOrEqual(0.6);
+    expect(e.state.waveShortestShare).toBeLessThanOrEqual(0.8);
+    const goal = e.state.tiles[e.state.tiles.length - 1];
+    const open = boardOpenCells(e.state.tiles, new Set());
+    const start = boardStart(e.state.tiles)!;
+    const shortest = bfsPath(open, start, goal.entrances[0])!;
+    let differ = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const d = detourPath(open, start, goal.entrances[0], seed)!;
+      expect(d.length).toBeGreaterThanOrEqual(shortest.length);
+      if (d.map(hexKey).join() !== shortest.map(hexKey).join()) differ++;
+    }
+    expect(differ).toBeGreaterThan(10);
+    // Spawned creeps carry their choice.
+    for (let i = 0; i < 400; i++) e.step(0.05);
+    const ground = e.state.enemies.filter((x) => x.detourSeed !== undefined);
+    expect(ground.length).toBeGreaterThan(0);
   });
 
   it('applies debug entrance overrides, capped at 2 entrances', () => {
