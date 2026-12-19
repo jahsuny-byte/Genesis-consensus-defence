@@ -1,3 +1,4 @@
+import { getCirculatingCoin, getHeightAtWave, getWavesSinceHalving } from './chain';
 import { MARKET_CONFIG as M } from '@/data/market';
 import { ECONOMY_CONFIG } from '@/data/economy';
 import type { SeededRng } from '@/core/rng';
@@ -17,7 +18,7 @@ export interface MarketState {
 }
 
 export function createInitialMarket(price: number = M.basePrice): MarketState {
-  return { adoption: M.startAdoption, fud: 0, roundOpenPrice: price, roundLowPrice: price, history: [price], noise: 0, supply: 0 };
+  return { adoption: M.startAdoption, fud: 0, roundOpenPrice: price, roundLowPrice: price, history: [price], noise: 0, supply: getCirculatingCoin(getHeightAtWave(1)) };
 }
 
 /** Coin the market holds: bigger depth means a sale moves the price less. */
@@ -51,8 +52,8 @@ export function quoteSale(m: MarketState, price: number, sold: number): SaleQuot
 /** Cycle multiplier on fair price. Peaks a few waves after each halving. */
 export function getCycleFactor(wave: number): number {
   const period = Math.max(2, M.cyclePeriodWaves);
-  // Halvings happen at the start of waves 1 + k * halvingEveryWaves.
-  const sinceHalving = (wave - 1) % ECONOMY_CONFIG.halvingEveryWaves;
+  // Halvings follow the chain's block height (see systems/chain.ts).
+  const sinceHalving = getWavesSinceHalving(wave);
   const phase = (sinceHalving - M.cyclePeakDelayWaves) / period + 0.25;
   return 1 + M.cycleAmplitude * Math.sin(2 * Math.PI * phase);
 }

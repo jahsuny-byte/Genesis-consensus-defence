@@ -9,6 +9,7 @@ import { BASE_TOWER_CONFIG, getExpForNextLevel, getNextTowerCost } from '@/data/
 import { TUNING } from '@/data/tuning';
 import { WAVE_CONFIG, getPathLengthRewardMultiplier, getWaveBaselineHp } from '@/data/waves';
 import { calculateMitigatedDamage } from '@/systems/combat';
+import { getPlayerIssuance } from '@/systems/chain';
 import { computeWaveProductionPreview, createInitialEconomyState, getWaveBlockReward } from '@/systems/economy';
 import { createPathForEnemyType, computePathTotalLength, getWaveCreepTypes } from '@/systems/spawning';
 import type { TileData } from '@/systems/tileGen';
@@ -181,8 +182,13 @@ export function computeReadouts(opt: ReadoutOptions): WaveReadout[] {
     const botSigs = n * opt.botKillRate * (pools - 1);
     const coinConf = botSigs * opt.killRate * blockReward * CONSENSUS_CONFIG.confirmationBaseMult * orderAvg;
     const coinBounty = coinBountyAvail * opt.killRate;
-    const coinExpected = coinBounty + coinSig + coinConf;
-    const coinAvailable = coinBountyAvail + n * pools * blockReward * CONSENSUS_CONFIG.signatureRewardMult / pools + n * (pools - 1) * blockReward * CONSENSUS_CONFIG.confirmationBaseMult;
+    // Signatures and confirmations split the wave's new coin (supply cap). Estimate every
+    // original as signed once and confirmed at the average order, then scale to the pot.
+    const confPerSig = CONSENSUS_CONFIG.confirmationBaseMult * orderAvg * Math.max(1, Math.round(confirmersAvg));
+    const allWeight = n * pools * blockReward * (CONSENSUS_CONFIG.signatureRewardMult + confPerSig);
+    const potScale = allWeight > 0 ? getPlayerIssuance(w) / allWeight : 0;
+    const coinExpected = coinBounty + (coinSig + coinConf) * potScale;
+    const coinAvailable = coinBountyAvail + (n * blockReward * CONSENSUS_CONFIG.signatureRewardMult + n * (pools - 1) * blockReward * CONSENSUS_CONFIG.confirmationBaseMult) * potScale;
 
     out.push({
       wave: w,
@@ -205,8 +211,8 @@ export function computeReadouts(opt: ReadoutOptions): WaveReadout[] {
       towerLevel: level,
       wavesToBanner,
       coinBounty,
-      coinSignatures: coinSig,
-      coinConfirmations: coinConf,
+      coinSignatures: coinSig * potScale,
+      coinConfirmations: coinConf * potScale,
       coinExpected,
       coinAvailable,
       fiatExpected: coinExpected * ECONOMY_CONFIG.startingCoinPrice,

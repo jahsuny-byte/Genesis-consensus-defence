@@ -1,3 +1,4 @@
+import { splitIssuance } from './chain';
 import { CONSENSUS_CONFIG as C } from '@/data/consensus';
 import type { SeededRng } from '@/core/rng';
 
@@ -25,8 +26,10 @@ export interface ConsensusWaveInput {
   playerLeaks: number;
   /** Original transactions in the wave (same wave for every pool). */
   waveSize: number;
-  /** Block reward in coin (subsidy after halvings). */
+  /** Block reward in coin (subsidy after halvings). Used as a reward weight. */
   blockReward: number;
+  /** New coin all pools split this wave. When set, rewards are scaled to this pot. */
+  pot?: number;
 }
 
 export interface ConsensusWaveResult {
@@ -139,6 +142,17 @@ export function settleConsensusWave(
   sigs.forEach((s, i) => (state.pools[i].totalSignatures += s));
   state.pools[0].totalConfirmations += confirmations;
 
+  // Solo: the bots' rewards are not simulated, so estimate every pool's weight as
+  // a signature plus a full set of confirmations for each signed transaction.
+  let potScale = 1;
+  if (input.pot !== undefined) {
+    let confPerSig = 0;
+    for (let k = 1; k <= n - 1; k++) confPerSig += confirmationReward(input.blockReward, k, 1);
+    const totalSigs = sigs.reduce((a, b) => a + b, 0);
+    const totalWeight = totalSigs * (input.blockReward * C.signatureRewardMult + confPerSig);
+    potScale = totalWeight > 0 ? input.pot / totalWeight : 0;
+  }
+
   const playerShare = getRollingShare(state, 0);
   let majorityPoolId: number | null = null;
   state.pools.forEach((p) => {
@@ -150,8 +164,8 @@ export function settleConsensusWave(
     totalSignatures: sigs.reduce((a, b) => a + b, 0),
     playerShare,
     playerConfirmations: confirmations,
-    signatureCoin: Number((sigs[0] * input.blockReward * C.signatureRewardMult).toFixed(3)),
-    confirmationCoin: Number(confirmationCoin.toFixed(3)),
+    signatureCoin: Number((sigs[0] * input.blockReward * C.signatureRewardMult * potScale).toFixed(3)),
+    confirmationCoin: Number((confirmationCoin * potScale).toFixed(3)),
     avgSignerBonus: confirmations > 0 ? Number((bonusSum / confirmations).toFixed(3)) : 1,
     majorityPoolId,
   };
@@ -192,6 +206,8 @@ export function settleRound(
   inputs: PoolRoundInput[],
   blockReward: number,
   rng: SeededRng,
+  /** New coin all pools split this round. When set, rewards are scaled to this pot. */
+  pot?: number,
 ): RoundResult {
   const n = state.pools.length;
   const reliability = inputs.map((p) => {
@@ -226,6 +242,15 @@ export function settleRound(
         results[c.j].confirmationCoin += confirmationReward(blockReward, idx + 1, bonus);
       });
     }
+  }
+  if (pot !== undefined) {
+    const paid = splitIssuance(results.map((r) => r.signatureCoin + r.confirmationCoin), pot);
+    results.forEach((r, i) => {
+      const raw = r.signatureCoin + r.confirmationCoin;
+      const k = raw > 0 ? paid[i] / raw : 0;
+      r.signatureCoin = Number((r.signatureCoin * k).toFixed(3));
+      r.confirmationCoin *= k;
+    });
   }
   results.forEach((r) => (r.confirmationCoin = Number(r.confirmationCoin.toFixed(3))));
 

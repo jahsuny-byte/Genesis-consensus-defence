@@ -1,3 +1,4 @@
+import { getCirculatingCoin, getHeightAtWave } from '@/systems/chain';
 import { EventBus, type VisualEffect } from './events';
 import {
   HEX_SIZE,
@@ -916,7 +917,7 @@ export class GameEngine {
     // Solo board: the market closes the round on this board alone.
     {
       const econ = this.state.economy;
-      econ.market.supply = econ.coin;
+      econ.market.supply = getCirculatingCoin(getHeightAtWave(this.state.wave + 1));
       const tx = this.state.waveSignatures + this.state.waveLeaks;
       econ.coinPrice = advanceMarketRound(econ.market, econ.coinPrice, this.state.wave + 1, {
         signaturesPerBoard: this.state.waveSignatures,

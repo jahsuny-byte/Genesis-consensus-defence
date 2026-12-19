@@ -6,6 +6,7 @@ import { SIMULATION_CONFIG } from '@/data/simulation';
 import { botPickFrontier, botPrepareRound, createBotPersonality, type BotPersonality } from './botAI';
 import { createInitialConsensusState, settleRound, type RoundResult } from './consensus';
 import { getWaveBlockReward } from './economy';
+import { getCirculatingCoin, getHeightAtWave, getPlayerIssuance } from './chain';
 import { advanceMarketRound, cloneMarket, type MarketState } from './market';
 import { SEND_CONFIG } from '@/data/sends';
 import type { PendingSpawn } from './spawning';
@@ -114,7 +115,8 @@ export class Match {
 
   /** Writes the shared market price to every board. */
   private syncPrice(): void {
-    this.market.supply = this.boards().reduce((t, e) => t + e.state.economy.coin, 0);
+    // Float is all circulating coin at this height (mined minus Satoshi's coins).
+    this.market.supply = getCirculatingCoin(getHeightAtWave(this.player.state.wave));
     for (const e of this.boards()) {
       e.state.economy.coinPrice = this.marketPrice;
       e.state.economy.market = cloneMarket(this.market);
@@ -249,6 +251,7 @@ export class Match {
       boards.map((e) => ({ signatures: e.state.waveSignatures, leaks: e.state.waveLeaks })),
       getWaveBlockReward(this.player.state.wave),
       this.rng,
+      getPlayerIssuance(this.player.state.wave),
     );
     this.lastRound = round;
     boards.forEach((e, i) => e.applyRoundResult(round.pools[i], round.shares[i], round.totalSignatures));

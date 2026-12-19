@@ -15,8 +15,8 @@ export const MARKET_CONFIG = {
 
   /** Market depth: coin the market holds per point of adoption (constant-product pool). */
   depthCoinPerAdoption: 120,
-  /** Plus this share of all coin held by players (more coin around, deeper market). */
-  depthShareOfSupply: 0.6,
+  /** Plus this share of circulating coin (more coin around, deeper market). */
+  depthShareOfSupply: 0.25,
 
   /** Fair price at start adoption, before cycle, conviction and FUD. */
   basePrice: 45,

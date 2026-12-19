@@ -9,6 +9,7 @@ import { BALANCE_CONFIG } from '@/data/balance';
 import { MERGE_CONFIG, POOL_AURA_CONFIG } from '@/data/pools';
 import { SEND_CONFIG } from '@/data/sends';
 import { MARKET_CONFIG } from '@/data/market';
+import { CHAIN_CONFIG } from '@/data/chain';
 
 /**
  * How a link (or the Level / Slope masters) scales a value.
@@ -67,6 +68,7 @@ export const SECTIONS = [
   'Pools',
   'Sends',
   'Market',
+  'Coin supply',
 ] as const;
 
 const S = SECTIONS;
@@ -109,6 +111,10 @@ export const PARAMS: TuneParam[] = [
   { id: 'market.depthShareOfSupply', label: 'Depth: share of coin held', section: 'Market', min: 0, max: 3, step: 0.05, ...field(MARKET_CONFIG, 'depthShareOfSupply') },
   { id: 'market.basePrice', label: 'Fair price at start', section: 'Market', min: 5, max: 200, step: 1, ...field(MARKET_CONFIG, 'basePrice') },
   { id: 'market.adoptionPriceExponent', label: 'Fair price vs adoption (exponent)', section: 'Market', min: 0, max: 2, step: 0.05, ...field(MARKET_CONFIG, 'adoptionPriceExponent') },
+  { id: 'chain.startBlock', label: 'Start block height', section: 'Coin supply', min: 0, max: 840000, step: 10, int: true, help: '97,230 = Satoshi\'s last forum post (12 Dec 2010).', ...field(CHAIN_CONFIG, 'startBlock') },
+  { id: 'chain.btcPerCoin', label: 'BTC per game coin', section: 'Coin supply', min: 1000, max: 500000, step: 1000, int: true, help: 'Scales every wave\'s new coin and the circulating supply.', ...field(CHAIN_CONFIG, 'btcPerCoin') },
+  { id: 'chain.satoshiBtc', label: 'Satoshi coins (BTC, never circulate)', section: 'Coin supply', min: 0, max: 2000000, step: 10000, int: true, ...field(CHAIN_CONFIG, 'satoshiBtc') },
+  { id: 'chain.outsideMinerShare', label: 'Outside miners\' share of new coin', section: 'Coin supply', min: 0, max: 0.9, step: 0.01, help: '0 = the players are all the miners.', ...field(CHAIN_CONFIG, 'outsideMinerShare') },
   { id: 'market.cycleAmplitude', label: 'Cycle swing (+/-)', section: 'Market', min: 0, max: 0.9, step: 0.01, ...field(MARKET_CONFIG, 'cycleAmplitude') },
   { id: 'market.cyclePeriodWaves', label: 'Cycle length (waves)', section: 'Market', min: 2, max: 24, step: 1, int: true, ...field(MARKET_CONFIG, 'cyclePeriodWaves') },
   { id: 'market.cyclePeakDelayWaves', label: 'Peak waves after halving', section: 'Market', min: 0, max: 12, step: 1, int: true, ...field(MARKET_CONFIG, 'cyclePeakDelayWaves') },

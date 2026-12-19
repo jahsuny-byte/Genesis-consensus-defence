@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { GameEngine, GameState } from '@/core/state';
 import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import { getCyclePhase, getMarketDepth, quoteSale } from '@/systems/market';
+import { getCirculatingCoin, getHeightAtWave, getMaxCirculatingCoin, getNextHalvingWave, getPlayerIssuance } from '@/systems/chain';
 import { planSend } from '@/systems/sends';
 import { fmt } from './ui';
 
@@ -36,6 +37,12 @@ export function MarketDepth({ engine, state }: { engine: GameEngine; state: Game
   const q = quoteSale(m, e.coinPrice, amount);
   const depth = getMarketDepth(m);
   const phase = getCyclePhase(engine.getSendWave());
+  const sw = engine.getSendWave();
+  const height = getHeightAtWave(sw);
+  const circ = getCirculatingCoin(height);
+  const maxCirc = getMaxCirculatingCoin();
+  const issuance = getPlayerIssuance(sw);
+  const halvingIn = getNextHalvingWave(sw) - 1 - sw;
 
   // Depth curve: price after selling x coin, coloured by how tough the sends get.
   const W = 300;
@@ -61,6 +68,12 @@ export function MarketDepth({ engine, state }: { engine: GameEngine; state: Game
         <span>adoption {fmt(m.adoption * 100, 0)}%</span>
         <span className={m.fud > 0.5 ? 'text-[var(--danger)]' : ''}>FUD {fmt(m.fud * 100, 0)}%</span>
         <span>depth {fmt(depth, 0)} C</span>
+      </div>
+      <div className="flex justify-between mono text-[10px] text-[hsl(var(--muted-foreground))] mt-0.5" data-testid="text-chain-supply">
+        <span className="whitespace-nowrap">#{Math.round(height).toLocaleString()}</span>
+        <span className="whitespace-nowrap">{fmt(circ, 0)}/{fmt(maxCirc, 0)} C</span>
+        <span className="whitespace-nowrap">+{fmt(issuance, 1)} C/wave</span>
+        <span className="whitespace-nowrap">{halvingIn <= 0 ? 'halving now' : `halving ${halvingIn}w`}</span>
       </div>
 
       {hist.length > 1 && (

@@ -1,3 +1,5 @@
+import { getHeightAtWave, getPlayerIssuance, getSubsidyBtc } from './chain';
+import { CHAIN_CONFIG } from '@/data/chain';
 import { SEND_CONFIG } from '@/data/sends';
 import { createInitialMarket, noteSalePrice, quoteSale, type MarketState } from './market';
 import {
@@ -110,16 +112,10 @@ export function getWaveBlockPool(wave: number): number {
   );
 }
 
+/** Per-block reward weight for a wave. Halvings follow the chain's block height. */
 export function getWaveBlockReward(wave: number): number {
-  const halvings = Math.floor(
-    Math.max(0, wave - 1) / ECONOMY_CONFIG.halvingEveryWaves,
-  );
-  return Number(
-    (
-      ECONOMY_CONFIG.baseBlockRewardCoin *
-      Math.pow(ECONOMY_CONFIG.halvingFactor, halvings)
-    ).toFixed(4),
-  );
+  const ratio = getSubsidyBtc(getHeightAtWave(wave)) / CHAIN_CONFIG.initialSubsidyBtc;
+  return Number((ECONOMY_CONFIG.baseBlockRewardCoin * ratio).toFixed(4));
 }
 
 export interface BlockShareResult {
@@ -267,7 +263,7 @@ export function settleWaveEconomy(
     // Kill-based mining: signatures (first kills) + decaying confirmations.
     consensusResult = settleConsensusWave(
       consensus.state,
-      { ...consensus.input, blockReward: getWaveBlockReward(wave) },
+      { ...consensus.input, blockReward: getWaveBlockReward(wave), pot: getPlayerIssuance(wave) },
       consensus.rng,
     );
     const total = consensusResult.totalSignatures;
