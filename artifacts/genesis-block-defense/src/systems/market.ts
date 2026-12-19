@@ -23,7 +23,8 @@ export function createInitialMarket(price: number = M.basePrice): MarketState {
 
 /** Coin the market holds: bigger depth means a sale moves the price less. */
 export function getMarketDepth(m: MarketState): number {
-  return Math.max(1, M.depthCoinPerAdoption * m.adoption + M.depthShareOfSupply * Math.max(0, m.supply ?? 0));
+  const lift = Math.pow(Math.max(0.01, m.adoption) / M.startAdoption, M.depthAdoptionExponent);
+  return Math.max(1, M.depthShareOfSupply * Math.max(0, m.supply ?? 0) * lift);
 }
 
 export interface SaleQuote {
@@ -55,7 +56,8 @@ export function getCycleFactor(wave: number): number {
   // Halvings follow the chain's block height (see systems/chain.ts).
   const sinceHalving = getWavesSinceHalving(wave);
   const phase = (sinceHalving - M.cyclePeakDelayWaves) / period + 0.25;
-  return 1 + M.cycleAmplitude * Math.sin(2 * Math.PI * phase);
+  // Log-space swing: bull runs go parabolic, bears draw down hard.
+  return Math.exp(M.cycleAmplitude * Math.sin(2 * Math.PI * phase));
 }
 
 export type CyclePhase = 'Accumulation' | 'Bull' | 'Peak' | 'Bear';
@@ -63,8 +65,8 @@ export type CyclePhase = 'Accumulation' | 'Bull' | 'Peak' | 'Bear';
 export function getCyclePhase(wave: number): CyclePhase {
   const now = getCycleFactor(wave);
   const next = getCycleFactor(wave + 1);
-  const hi = 1 + M.cycleAmplitude * 0.7;
-  const lo = 1 - M.cycleAmplitude * 0.7;
+  const hi = Math.exp(M.cycleAmplitude * 0.7);
+  const lo = Math.exp(-M.cycleAmplitude * 0.7);
   if (now >= hi) return 'Peak';
   if (now <= lo) return 'Accumulation';
   return next >= now ? 'Bull' : 'Bear';
@@ -78,7 +80,8 @@ export function getFairPrice(m: MarketState, wave: number, avgConviction: number
 
 /** Wave size multiplier from adoption. */
 export function getAdoptionCountMult(m: MarketState | undefined): number {
-  return m ? Math.max(0.05, m.adoption) : 1;
+  if (!m) return 1;
+  return M.startAdoption * Math.pow(Math.max(0.01, m.adoption) / M.startAdoption, M.adoptionWaveExponent);
 }
 
 export interface RoundActivity {
@@ -96,10 +99,8 @@ export interface RoundActivity {
 export function advanceMarketRound(m: MarketState, price: number, nextWave: number, a: RoundActivity, rng: SeededRng): number {
   const drop = m.roundOpenPrice > 0 ? Math.max(0, 1 - Math.min(m.roundLowPrice, price) / m.roundOpenPrice) : 0;
   m.fud = Math.min(1, Math.max(0, m.fud * M.fudDecay + Math.max(0, drop - M.fudDropTolerance) * M.fudPerPriceDrop + a.leakShare * M.fudPerLeakShare));
-  m.adoption = Math.max(
-    M.minAdoption,
-    m.adoption + M.adoptionBaseGrowth + a.signaturesPerBoard * M.adoptionPerSignature - m.fud * M.adoptionFudLoss,
-  );
+  const growth = M.adoptionBaseGrowth + a.signaturesPerBoard * M.adoptionPerSignature - m.fud * M.adoptionFudLoss;
+  m.adoption = Math.max(M.minAdoption, m.adoption * (1 + growth));
   m.noise = (rng.next() * 2 - 1) * M.noise;
   const fair = getFairPrice(m, nextWave, a.avgConviction);
   const next = Math.max(M.minPrice, price + (fair - price) * M.priceApproachRate);

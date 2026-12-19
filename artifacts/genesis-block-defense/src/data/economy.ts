@@ -163,7 +163,7 @@ export const ECONOMY_CONFIG = {
   startingHash: 90,
   startingCoin: 4.0,
   startingFiat: 140,
-  startingCoinPrice: 45,
+  startingCoinPrice: 10,
   minCoinPrice: 8,
   /** Selling coin drops price by sellAmount * sellPriceImpactRate * currentPrice / 100 (capped) */
   sellPriceImpactPerCoin: 0.045,

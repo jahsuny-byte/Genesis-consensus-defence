@@ -57,6 +57,7 @@ export class Match {
       onLeak: (e, enemy) => this.routeLeak(e, enemy),
       canCompleteWave: () => this.allBoardsIdle(),
       onSell: (e, plan) => this.handleSell(e, plan),
+      getOutsideFloat: () => this.getOutsideFloat(),
     };
     player.match = hooks;
     this.setup();
@@ -79,6 +80,7 @@ export class Match {
         onLeak: (e, enemy) => this.routeLeak(e, enemy),
         canCompleteWave: () => this.allBoardsIdle(),
         onSell: (e, plan) => this.handleSell(e, plan),
+        getOutsideFloat: () => this.getOutsideFloat(),
       };
       this.bots.push({ poolId: id, engine, personality: createBotPersonality(this.rng) });
     }
@@ -111,6 +113,13 @@ export class Match {
       for (const it of items) boards[i]?.queueRespawn(it);
     });
     this.queuedSends = new Array(CONSENSUS_CONFIG.poolCount).fill(0).map(() => []);
+  }
+
+  /** Circulating coin not held by any player: what transaction fees (kill bounties) are paid from. */
+  public getOutsideFloat(): number {
+    const circ = getCirculatingCoin(getHeightAtWave(this.player.getSendWave()));
+    const held = this.boards().reduce((t, e) => t + e.state.economy.coin, 0);
+    return Math.max(0, circ - held);
   }
 
   /** Writes the shared market price to every board. */

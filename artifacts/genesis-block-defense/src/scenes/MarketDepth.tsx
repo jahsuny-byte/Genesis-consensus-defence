@@ -110,7 +110,7 @@ export function MarketDepth({ engine, state }: { engine: GameEngine; state: Game
         <line x1={px(amount)} x2={px(amount)} y1={0} y2={H} stroke="#fff" strokeWidth="1.5" />
         <text x={2} y={H + 10} fontSize="8" fill="currentColor" opacity="0.7">0</text>
         <text x={W - 2} y={H + 10} fontSize="8" fill="currentColor" opacity="0.7" textAnchor="end">{fmt(maxX, 1)} coin</text>
-        <text x={2} y={9} fontSize="8" fill="currentColor" opacity="0.7">${fmt(e.coinPrice, 2)}</text>
+        <text x={W - 2} y={9} fontSize="8" fill="currentColor" opacity="0.8" textAnchor="end">now ${fmt(e.coinPrice, 2)}</text>
       </svg>
       <div className="mono text-[9px] text-[hsl(var(--muted-foreground))]">
         colour = sends (green weakest, red toughest) · dashed = your coin

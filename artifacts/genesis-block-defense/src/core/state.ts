@@ -310,6 +310,8 @@ export interface MatchHooks {
   canCompleteWave?: (engine: GameEngine) => boolean;
   /** Coin was sold on this board: share the new price and send creeps to the other boards. */
   onSell?: (engine: GameEngine, plan: SendPlan) => void;
+  /** Circulating coin held outside all players (pays kill bounties as transaction fees). */
+  getOutsideFloat?: () => number;
 }
 
 export class GameEngine {
@@ -790,7 +792,10 @@ export class GameEngine {
       ? this.tileMap.get(this.state.activeWaveTileId)
       : null;
     const tileMult = activeTile?.rewardMultiplier ?? 1;
-    const coinReward = Number((enemy.bounty * bountyMult * tileMult).toFixed(3));
+    // Kill bounties are transaction fees: paid from circulating coin outside the players,
+    // never newly minted. When outside holders run dry, fees stop.
+    const fee = enemy.bounty * bountyMult * tileMult;
+    const coinReward = Number(Math.min(fee, this.getOutsideFloat()).toFixed(3));
 
     this.state.economy.coin = Number((this.state.economy.coin + coinReward).toFixed(3));
     this.state.summary.enemiesKilled += 1;
@@ -1838,6 +1843,12 @@ export class GameEngine {
       Math.min(SPAWN_AND_ECON_CONFIG.maxIdleHashSellRatio, Number(ratio.toFixed(2))),
     );
     this.notify();
+  }
+
+  /** Circulating coin held outside the players. Solo: everything except this board's coin. */
+  public getOutsideFloat(): number {
+    if (this.match?.getOutsideFloat) return this.match.getOutsideFloat();
+    return Math.max(0, getCirculatingCoin(getHeightAtWave(this.getSendWave())) - this.state.economy.coin);
   }
 
   /** Wave whose creeps a sale right now would send (the next wave while building). */

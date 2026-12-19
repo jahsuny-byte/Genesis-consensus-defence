@@ -6,6 +6,8 @@ import {
 } from '@/systems/chain';
 import { createInitialConsensusState, settleRound } from '@/systems/consensus';
 import { SeededRng } from '@/core/rng';
+import { GameEngine } from '@/core/state';
+import { Match } from '@/systems/match';
 
 describe('coin supply from block height', () => {
   it('starts at Satoshi\'s last post with mined minus Satoshi coins circulating', () => {
@@ -30,5 +32,25 @@ describe('coin supply from block height', () => {
     const r = settleRound(st, [5, 9, 7, 3, 0, 8].map((s) => ({ signatures: s, leaks: 2 })), 0.85, new SeededRng(3), pot);
     const paid = r.pools.reduce((a, p) => a + p.signatureCoin + p.confirmationCoin, 0);
     expect(paid).toBeCloseTo(pot, 1);
+  });
+
+  it('kill bounties are fees from outside holders, so held coin never exceeds supply', () => {
+    const player = new GameEngine(77);
+    const match = new Match(player);
+    for (let r = 0; r < 4; r++) {
+      const f = player.state.frontier[0];
+      if (!f || player.state.phase === 'game_over') break;
+      player.revealFrontierTile(f.id);
+      let g = 0;
+      while (player.state.phase === 'wave_active' && g++ < 60 * 900) player.step(1 / 60);
+      const held = [player, ...(match as any).bots.map((b: any) => b.engine)].reduce((a: number, e: GameEngine) => a + e.state.economy.coin, 0);
+      expect(held).toBeLessThanOrEqual(getCirculatingCoin(getHeightAtWave(player.getSendWave())) + 0.05);
+    }
+  }, 60000);
+
+  it('solo: no outside coin left means no bounty', () => {
+    const eng = new GameEngine(5);
+    eng.state.economy.coin = getCirculatingCoin(getHeightAtWave(1));
+    expect(eng.getOutsideFloat()).toBe(0);
   });
 });
