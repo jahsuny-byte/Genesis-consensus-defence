@@ -1,5 +1,5 @@
 import { HEX_SIZE, hexKey, hexNeighbors, hexToPixel, pixelToHex, type HexCoord, type Point2D } from '@/core/hex';
-import { cellToTri, isMempoolTri, isTriInWedge, triCells, triKey } from '@/core/tri';
+import { cellToTri, isMempoolTri, MEMPOOL_CELLS, triCells, triKey } from '@/core/tri';
 import { ENEMY_DEFINITIONS, type EnemyTypeId } from '@/data/enemies';
 import { MAZE_CONFIG } from '@/data/tileBias';
 import type { CombatEnemy } from './combat';
@@ -17,6 +17,8 @@ import { getTileCellsOf, type TileData } from './tileGen';
 export const ORIGIN: HexCoord = { q: 0, r: 0 };
 
 const MEMPOOL_KEYS = new Set([hexKey(ORIGIN), ...triCells({ i: 0, j: 0, up: true }).map(hexKey)]);
+
+const MEMPOOL_KEYS_ALL = new Set(MEMPOOL_CELLS.map(hexKey));
 
 export function inMempool(c: HexCoord): boolean {
   return MEMPOOL_KEYS.has(hexKey(c));
@@ -62,8 +64,9 @@ export function goalTile(tiles: TileData[], activeTileId: string | null): TileDa
 }
 
 /**
- * Leak cells: every non-rock cell of the goal tile on a free in-wedge side (next to an
- * unrevealed slot). Dead-end tiles have no free side and keep their single entrance.
+ * Leak cells: every non-rock cell of the goal tile on a free side. A side is free unless
+ * it touches another revealed tile or the mempool; a side on the wedge edge is free too.
+ * A tile with no free side (a dead end) keeps its single entrance.
  */
 export function leakCells(tiles: TileData[], goal: TileData | null): HexCoord[] {
   if (!goal || goal.isBase) return [];
@@ -73,8 +76,10 @@ export function leakCells(tiles: TileData[], goal: TileData | null): HexCoord[] 
   for (const c of getTileCellsOf(goal)) {
     if (rocks.has(hexKey(c))) continue;
     const free = hexNeighbors(c).some((n) => {
+      if (MEMPOOL_KEYS_ALL.has(hexKey(n))) return false;
       const t = cellToTri(n);
-      return !!t && isTriInWedge(t) && !isMempoolTri(t) && !taken.has(triKey(t));
+      if (!t) return true; // past the wedge edge
+      return !isMempoolTri(t) && !taken.has(triKey(t));
     });
     if (free) out.push(c);
   }
