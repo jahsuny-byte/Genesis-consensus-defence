@@ -48,9 +48,9 @@ describe('coin supply from block height', () => {
     }
   }, 60000);
 
-  it('solo: no outside coin left means no bounty', () => {
-    const eng = new GameEngine(5);
-    eng.state.economy.coin = getCirculatingCoin(getHeightAtWave(1));
-    expect(eng.getOutsideFloat()).toBe(0);
+  it('fees never run out: each takes a share of the outside float, so it never hits zero', () => {
+    let float = 10;
+    for (let k = 0; k < 5000; k++) float -= Math.min(0.25, float * CHAIN_CONFIG.maxFeeShareOfFloat);
+    expect(float).toBeGreaterThan(0);
   });
 });

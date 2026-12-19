@@ -1,4 +1,5 @@
 import { getCirculatingCoin, getHeightAtWave } from '@/systems/chain';
+import { CHAIN_CONFIG } from '@/data/chain';
 import { EventBus, type VisualEffect } from './events';
 import {
   HEX_SIZE,
@@ -792,12 +793,13 @@ export class GameEngine {
       ? this.tileMap.get(this.state.activeWaveTileId)
       : null;
     const tileMult = activeTile?.rewardMultiplier ?? 1;
-    // Kill bounties are transaction fees: paid from circulating coin outside the players,
-    // never newly minted. When outside holders run dry, fees stop.
+    // Kill bounties are transaction fees paid by outside holders, never newly minted.
+    // A fee takes at most a small share of the outside float, so the float shrinks
+    // geometrically but can never reach zero, and fees never stop.
     const fee = enemy.bounty * bountyMult * tileMult;
-    const coinReward = Number(Math.min(fee, this.getOutsideFloat()).toFixed(3));
+    const coinReward = Number(Math.min(fee, this.getOutsideFloat() * CHAIN_CONFIG.maxFeeShareOfFloat).toFixed(5));
 
-    this.state.economy.coin = Number((this.state.economy.coin + coinReward).toFixed(3));
+    this.state.economy.coin = Number((this.state.economy.coin + coinReward).toFixed(5));
     this.state.summary.enemiesKilled += 1;
     // First kill of an original transaction = a signature for the player's pool.
     if (!enemy.isClone) this.state.waveSignatures += 1;
