@@ -348,7 +348,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                   <button className="btn btn-sm w-full !h-auto !py-1 !justify-between text-left" disabled={state.economy.fiat < cost} onClick={() => engine.upgradeTowerTier(tower.id)} data-testid="button-upgrade-tier">
                     <span className="flex flex-col">
                       <span>Upgrade to {getTierName(next)}</span>
-                      <span className="mono text-[9px] opacity-80">x{TOWER_TIER_CONFIG.damageMult[next]} damage · {TOWER_TIER_CONFIG.energy[next]} E/w · {TOWER_TIER_CONFIG.bannerRarity[next]} banner{addSlot ? ' · +1 slot' : ''}</span>
+                      <span className="mono text-[9px] opacity-80">+{(next - 1) * TOWER_TIER_CONFIG.statPointsPerTier}% stats · {TOWER_TIER_CONFIG.energy[next]} E/w · {TOWER_TIER_CONFIG.bannerRarity[next]} banner{addSlot ? ' · +1 slot' : ''}</span>
                     </span>
                     <span className="mono text-[var(--fiat)]">${cost}</span>
                   </button>

@@ -213,15 +213,13 @@ export const PARAMS: TuneParam[] = [
   { id: 'econ.priceRecovery', label: 'Price recovery per wave', section: S[7], min: 0, max: 1, step: 0.01, ...field(ECONOMY_CONFIG, 'priceRecoveryRate') },
   { id: 'econ.conviction', label: 'Holding price gain per wave', section: S[7], min: 0, max: 0.5, step: 0.005, ...field(ECONOMY_CONFIG, 'convictionGainPerWave') },
   { id: 'econ.sellImpact', label: 'Sell price impact per coin', section: S[7], min: 0, max: 0.5, step: 0.005, ...field(ECONOMY_CONFIG, 'sellPriceImpactPerCoin') },
+  { id: 'tier.statPoints', label: 'Stat points per tier (% points)', section: S[7], min: 0, max: 50, step: 1, int: true, help: 'Added to every type stat (1-5) per tier above CPU.', ...field(TOWER_TIER_CONFIG, 'statPointsPerTier') },
   { id: 'tier.1.energy', label: 'Tier 1 (CPU) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[1], set: (v: number) => { TOWER_TIER_CONFIG.energy[1] = v; } },
   { id: 'tier.2.energy', label: 'Tier 2 (GPU) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[2], set: (v: number) => { TOWER_TIER_CONFIG.energy[2] = v; } },
-  { id: 'tier.2.damage', label: 'Tier 2 (GPU) damage x', section: S[7], min: 1, max: 20, step: 0.1, get: () => TOWER_TIER_CONFIG.damageMult[2], set: (v: number) => { TOWER_TIER_CONFIG.damageMult[2] = v; } },
   { id: 'tier.2.cost', label: 'Tier 2 (GPU) upgrade cost (x tower cost)', section: S[7], min: 0, max: 50, step: 0.5, get: () => TOWER_TIER_CONFIG.upgradeCostMult[2], set: (v: number) => { TOWER_TIER_CONFIG.upgradeCostMult[2] = v; } },
   { id: 'tier.3.energy', label: 'Tier 3 (FPGA) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[3], set: (v: number) => { TOWER_TIER_CONFIG.energy[3] = v; } },
-  { id: 'tier.3.damage', label: 'Tier 3 (FPGA) damage x', section: S[7], min: 1, max: 20, step: 0.1, get: () => TOWER_TIER_CONFIG.damageMult[3], set: (v: number) => { TOWER_TIER_CONFIG.damageMult[3] = v; } },
   { id: 'tier.3.cost', label: 'Tier 3 (FPGA) upgrade cost (x tower cost)', section: S[7], min: 0, max: 50, step: 0.5, get: () => TOWER_TIER_CONFIG.upgradeCostMult[3], set: (v: number) => { TOWER_TIER_CONFIG.upgradeCostMult[3] = v; } },
   { id: 'tier.4.energy', label: 'Tier 4 (ASIC) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[4], set: (v: number) => { TOWER_TIER_CONFIG.energy[4] = v; } },
-  { id: 'tier.4.damage', label: 'Tier 4 (ASIC) damage x', section: S[7], min: 1, max: 20, step: 0.1, get: () => TOWER_TIER_CONFIG.damageMult[4], set: (v: number) => { TOWER_TIER_CONFIG.damageMult[4] = v; } },
   { id: 'tier.4.cost', label: 'Tier 4 (ASIC) upgrade cost (x tower cost)', section: S[7], min: 0, max: 50, step: 0.5, get: () => TOWER_TIER_CONFIG.upgradeCostMult[4], set: (v: number) => { TOWER_TIER_CONFIG.upgradeCostMult[4] = v; } },
 
   ...TOWER_TYPE_LETTERS.flatMap(([letter, type]) =>

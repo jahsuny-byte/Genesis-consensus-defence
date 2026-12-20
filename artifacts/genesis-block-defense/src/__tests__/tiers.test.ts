@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '@/core/state';
 import { getTileCellsOf } from '@/systems/tileGen';
-import { TOWER_TIER_CONFIG, getTowerEnergyDraw } from '@/data/towers';
+import { getTierStatPoints, getTowerTypeStats } from '@/data/towers';
 import { getSlotsForTier } from '@/data/pools';
 
 function place(engine: GameEngine) {
@@ -10,13 +10,9 @@ function place(engine: GameEngine) {
 }
 
 describe('rig tiers', () => {
-  it('slots are 1/2/2/3 and energy rises faster than damage', () => {
+  it('slots are 1/2/2/3 and each tier adds 5 stat points', () => {
     expect([1, 2, 3, 4].map(getSlotsForTier)).toEqual([1, 2, 2, 3]);
-    for (let t = 2; t <= 4; t++) {
-      const e = getTowerEnergyDraw(t) / getTowerEnergyDraw(t - 1);
-      const d = TOWER_TIER_CONFIG.damageMult[t] / TOWER_TIER_CONFIG.damageMult[t - 1];
-      expect(e).toBeGreaterThan(d);
-    }
+    expect([1, 2, 3, 4].map(getTierStatPoints)).toEqual([0, 5, 10, 15]);
   });
 
   it('upgrading costs fiat, raises rated hash, and grants a banner of the tier rarity', () => {
@@ -36,7 +32,9 @@ describe('rig tiers', () => {
       if (tok) seen.push(tok.rarity);
     }
     expect(engine.getTierUpgradeCost(t)).toBeNull();
-    expect(engine.getTowerHashRate(t)).toBeCloseTo(hash1 * TOWER_TIER_CONFIG.damageMult[4], 0);
+    const b = getTowerTypeStats(t.towerType);
+    const ratio = ((b.damage + 15) * (b.attackSpeed + 15)) / (b.damage * b.attackSpeed);
+    expect(engine.getTowerHashRate(t)).toBeCloseTo(hash1 * ratio, 0);
     expect(seen).toEqual(['common', 'rare', 'epic']);
   });
 

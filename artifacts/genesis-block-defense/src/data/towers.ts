@@ -106,11 +106,11 @@ export const TOWER_TYPE_LETTERS = [
 
 export const TOWER_TYPE_STATS: Record<string, TowerTypeStatPercents> = {
   chain: { damage: 75, attackSpeed: 120, range: 130, accuracy: 100, crit: 200 },
-  penetration: { damage: 150, attackSpeed: 80, range: 150, accuracy: 100, crit: 120 },
+  penetration: { damage: 150, attackSpeed: 80, range: 150, accuracy: 105, crit: 120 },
   splash: { damage: 120, attackSpeed: 75, range: 200, accuracy: 100, crit: 100 },
   dot: { damage: 85, attackSpeed: 100, range: 100, accuracy: 100, crit: 80 },
   armor_reduction: { damage: 55, attackSpeed: 150, range: 85, accuracy: 100, crit: 100 },
-  long_range: { damage: 180, attackSpeed: 55, range: 250, accuracy: 100, crit: 100 },
+  long_range: { damage: 180, attackSpeed: 55, range: 250, accuracy: 115, crit: 100 },
 };
 
 const FULL_STATS: TowerTypeStatPercents = { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 };
@@ -125,8 +125,8 @@ export const TOWER_TIER_CONFIG = {
   names: ['', 'CPU', 'GPU', 'FPGA', 'ASIC'] as string[],
   /** Banner slots by tier. */
   slots: [0, 1, 2, 2, 3] as number[],
-  /** Base damage multiplier by tier. */
-  damageMult: [0, 1, 1.8, 3.2, 5.6] as number[],
+  /** Percentage points added to every type stat (1-5) per tier above CPU. */
+  statPointsPerTier: 5,
   /** Energy drawn per wave by tier. */
   energy: [0, 10, 22, 45, 90] as number[],
   /** Upgrade fiat cost into this tier, as a multiple of the tower type's base cost. */
@@ -146,8 +146,16 @@ export function getTowerEnergyDraw(tier: number = 1): number {
   return TOWER_TIER_CONFIG.energy[tierIndex(tier)];
 }
 
-export function getTierDamageMult(tier: number | undefined): number {
-  return TOWER_TIER_CONFIG.damageMult[tierIndex(tier)];
+/** Percentage points a tier adds to every type stat: CPU 0, GPU 5, FPGA 10, ASIC 15. */
+export function getTierStatPoints(tier: number | undefined): number {
+  return (tierIndex(tier) - 1) * TOWER_TIER_CONFIG.statPointsPerTier;
+}
+
+/** Type stat percentages with the rig tier's points added. */
+export function getTowerStatPercents(type: string | undefined, tier: number | undefined): TowerTypeStatPercents {
+  const b = getTowerTypeStats(type);
+  const k = getTierStatPoints(tier);
+  return { damage: b.damage + k, attackSpeed: b.attackSpeed + k, range: b.range + k, accuracy: b.accuracy + k, crit: b.crit + k };
 }
 
 export function getTierSlots(tier: number | undefined): number {

@@ -1,6 +1,6 @@
 import { isSkillRetired } from '@/data/bannerRules';
 import { HEX_SIZE } from '@/core/hex';
-import { BASE_TOWER_CONFIG, type TargetingPriority, getTierDamageMult, getTowerTypeStats } from '@/data/towers';
+import { BASE_TOWER_CONFIG, type TargetingPriority, getTowerStatPercents } from '@/data/towers';
 import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
 import { MERGE_CONFIG } from '@/data/pools';
 import {
@@ -73,14 +73,13 @@ export function computeTowerStats(
   support?: TowerSupport | null,
 ): TowerEffectiveStats {
   const isPool = !!tower.poolTypes && tower.poolTypes.length >= 2;
-  const pct = getTowerTypeStats(Object.keys(tower.attackModifiers)[0]);
+  const pct = getTowerStatPercents(Object.keys(tower.attackModifiers)[0], tower.tier);
   let damage = evaluateGenericStat('damage', getStatBoost(tower, 'damage'), difficulty).effectiveValue;
   const lineDmg = getSkillEffect(tower, 'pierce_line_damage', difficulty);
   const searingDmg = getSkillEffect(tower, 'dot_searing_amp', difficulty);
   const sunderDmg = getSkillEffect(tower, 'shred_sunder_dmg', difficulty);
   damage *= 1 + lineDmg + searingDmg + sunderDmg;
   if (isPool) damage *= MERGE_CONFIG.poolDamageMult;
-  damage *= getTierDamageMult(tower.tier);
   damage *= pct.damage / 100;
   if (support) damage *= 1 + support.damageBonus;
 
