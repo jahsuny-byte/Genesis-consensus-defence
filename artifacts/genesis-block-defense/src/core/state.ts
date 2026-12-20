@@ -44,7 +44,7 @@ import {
   type BannerToken,
   type EventBannerRouting,
 } from '@/data/banners';
-import { generateTowerBannerOffer } from '@/systems/bannerSystem';
+import { evaluateGenericStat, generateTowerBannerOffer } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
@@ -1023,12 +1023,19 @@ export class GameEngine {
     return true;
   }
 
+  /** Energy a tower draws each wave: its tier's draw, cut by Hash Efficiency (max 60%). */
+  public getTowerEnergyUse(tower: CombatTower): number {
+    const boost = (tower.slots ?? []).reduce((sum, s) => (s.kind === 'stat' && s.entryId === 'hash_efficiency' ? sum + s.boostTotal : sum), 0);
+    const cut = evaluateGenericStat('hash_efficiency', boost, this.state.difficultyConfig).effectiveValue;
+    return Math.round(getTowerEnergyDraw(tower.tier ?? 1) * Math.max(0, 1 - cut) * 10) / 10;
+  }
+
   /** Energy draw and hash of all towers for the next wave. */
   public getRigLoad(): RigLoad {
     let draw = 0;
     let hash = 0;
     for (const t of this.state.towers) {
-      draw += getTowerEnergyDraw(t.tier ?? 1);
+      draw += this.getTowerEnergyUse(t);
       hash += this.getTowerHashRate(t);
     }
     return { draw, hash: Math.round(hash) };

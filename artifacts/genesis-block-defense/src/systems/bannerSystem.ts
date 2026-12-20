@@ -419,23 +419,17 @@ export function generateTowerBannerOffer(
   const heldEntryIds = new Set(slots.map((s) => s.entryId));
   const heldSkillIds = slots.filter((s) => s.kind === 'skill').map((s) => s.entryId as SkillEffectKey);
   const heldTags = new Set<string>();
-  const excludedSkills = new Set<string>();
 
   for (const sid of heldSkillIds) {
     const def = TOWER_SKILLS[sid];
     if (!def) continue;
     for (const tag of def.tags) heldTags.add(tag);
-    if (def.conflictsWith) {
-      for (const c of def.conflictsWith) excludedSkills.add(c);
-    }
   }
 
-  // Available new skills (not held, not conflicting with held skills)
+  // Available new skills (not held). No skill blocks another.
   const allTowerSkills = getSkillsForTowerTypes(skillTypes).filter(
     (s) =>
-      !heldEntryIds.has(s.id) &&
-      !excludedSkills.has(s.id) &&
-      !(s.conflictsWith?.some((c) => heldEntryIds.has(c))),
+      !heldEntryIds.has(s.id),
   );
   const tagMatchingSkills =
     heldTags.size > 0

@@ -47,3 +47,15 @@ describe('rig tiers', () => {
     expect(engine.getTowerHashRate(t)).toBe(before);
   });
 });
+
+describe('hash efficiency', () => {
+  it('cuts tower energy upkeep by 10% per boost unit, max 60%', () => {
+    const engine = new GameEngine(7);
+    const t = place(engine);
+    const base = engine.getTowerEnergyUse(t);
+    t.slots = [{ kind: 'stat', entryId: 'hash_efficiency', boostTotal: 2 } as never];
+    expect(engine.getTowerEnergyUse(t)).toBeCloseTo(base * 0.8, 1);
+    t.slots = [{ kind: 'stat', entryId: 'hash_efficiency', boostTotal: 10 } as never];
+    expect(engine.getTowerEnergyUse(t)).toBeCloseTo(base * 0.4, 1);
+  });
+});

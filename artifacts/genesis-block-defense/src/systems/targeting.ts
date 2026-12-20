@@ -1,4 +1,4 @@
-import { isSkillRetired } from '@/data/bannerRules';
+import { RETIRED_GENERIC_STATS, isSkillRetired } from '@/data/bannerRules';
 import { HEX_SIZE } from '@/core/hex';
 import { BASE_TOWER_CONFIG, type TargetingPriority, getTowerStatPercents } from '@/data/towers';
 import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
@@ -45,6 +45,7 @@ export function getPrimaryModifierKey(tower: CombatTower): AttackModifierId | 'b
 }
 
 function getStatBoost(tower: CombatTower, statId: GenericStatId): number {
+  if (RETIRED_GENERIC_STATS.includes(statId)) return 0;
   const slot = tower.slots?.find((s) => s.kind === 'stat' && s.entryId === statId);
   return slot ? slot.boostTotal : 0;
 }

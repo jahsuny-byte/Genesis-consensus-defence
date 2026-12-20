@@ -113,7 +113,7 @@ export const GENERIC_STATS: Record<GenericStatId, GenericStatDef> = {
     id: 'hash_efficiency',
     name: 'Hash Efficiency',
     shortLabel: 'HEFF',
-    description: '-10% tower hash upkeep per boost unit (max 60%).',
+    description: '-10% tower energy upkeep per boost unit (max 60%).',
     accentHex: '#2dd4bf',
     perBoostUnit: 0.1,
     cap: 0.6,
@@ -122,9 +122,13 @@ export const GENERIC_STATS: Record<GenericStatId, GenericStatDef> = {
   },
 };
 
-export const GENERIC_STAT_IDS: GenericStatId[] = Object.keys(
-  GENERIC_STATS,
-) as GenericStatId[];
+/** Generic stats retired as banners: stats 1-5 are now set per tower type and rig tier. */
+export const RETIRED_GENERIC_STATS: GenericStatId[] = ['damage', 'attack_speed', 'range', 'crit', 'accuracy'];
+
+/** Generic stats that can still be offered as banners. */
+export const GENERIC_STAT_IDS: GenericStatId[] = (Object.keys(GENERIC_STATS) as GenericStatId[]).filter(
+  (id) => !RETIRED_GENERIC_STATS.includes(id),
+);
 
 export type SkillEffectKey =
   // Chain Lightning
@@ -206,8 +210,6 @@ export interface TowerSkillDef {
   description: string;
   accentHex: string;
   tags: string[];
-  /** Mutual exclusions: if the tower holds any of these, this skill is never offered */
-  conflictsWith?: SkillEffectKey[];
   /** Fractional accumulation: whole steps apply each time total reaches an integer */
   fractional?: boolean;
   /** Effect value per 1.0 boost total */
@@ -319,10 +321,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'chain',
     name: 'Overcharge',
     shortLabel: 'OVRCHG',
-    description: '+22% primary hit damage per boost. Conflicts with Grounding.',
+    description: '+22% primary hit damage per boost.',
     accentHex: '#f43f5e',
     tags: ['amp', 'single'],
-    conflictsWith: ['chain_grounding'],
     perBoostUnit: 0.22,
     unitLabel: '%',
   },
@@ -331,10 +332,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'chain',
     name: 'Grounding',
     shortLabel: 'GROUND',
-    description: 'Strips +1.5 flat armor on every chained target per boost. Conflicts with Overcharge.',
+    description: 'Strips +1.5 flat armor on every chained target per boost.',
     accentHex: '#facc15',
     tags: ['control', 'shred'],
-    conflictsWith: ['chain_overcharge'],
     perBoostUnit: 1.5,
     unitLabel: 'armor',
   },
@@ -445,10 +445,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'penetration',
     name: 'Overpenetration',
     shortLabel: 'OVERPEN',
-    description: 'Each pierced target deals +8% bonus damage to the next. Conflicts with Heavy Slug.',
+    description: 'Each pierced target deals +8% bonus damage to the next.',
     accentHex: '#0ea5e9',
     tags: ['multi', 'amp'],
-    conflictsWith: ['pierce_heavy_slug'],
     perBoostUnit: 0.08,
     unitLabel: '%/hit',
   },
@@ -457,10 +456,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'penetration',
     name: 'Heavy Slug',
     shortLabel: 'SLUG',
-    description: '+28% damage to the primary target per boost. Conflicts with Overpenetration.',
+    description: '+28% damage to the primary target per boost.',
     accentHex: '#f87171',
     tags: ['single', 'amp'],
-    conflictsWith: ['pierce_overpen'],
     perBoostUnit: 0.28,
     unitLabel: '%',
   },
@@ -546,10 +544,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'splash',
     name: 'Cluster Shells',
     shortLabel: 'CLUSTER',
-    description: 'Adds secondary bomblets (fractional progress builds whole bomblets). Conflicts with Focused Core.',
+    description: 'Adds secondary bomblets (fractional progress builds whole bomblets).',
     accentHex: '#f59e0b',
     tags: ['aoe', 'multi'],
-    conflictsWith: ['splash_focused_core'],
     fractional: true,
     perBoostUnit: 0.35,
     unitLabel: 'shells',
@@ -559,10 +556,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'splash',
     name: 'Focused Core',
     shortLabel: 'CORE',
-    description: '+26% direct hit damage per boost. Conflicts with Cluster Shells.',
+    description: '+26% direct hit damage per boost.',
     accentHex: '#ef4444',
     tags: ['single', 'amp'],
-    conflictsWith: ['splash_cluster_bombs'],
     perBoostUnit: 0.26,
     unitLabel: '%',
   },
@@ -675,10 +671,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'aura',
     name: 'Cryo Lock',
     shortLabel: 'LOCK',
-    description: 'Periodically triggers an 80% freeze pulse; +10% frequency per boost. Conflicts with Wide Field.',
+    description: 'Periodically triggers an 80% freeze pulse; +10% frequency per boost.',
     accentHex: '#22d3ee',
     tags: ['control', 'single'],
-    conflictsWith: ['aura_wide_field'],
     perBoostUnit: 0.1,
     unitLabel: '% freq',
   },
@@ -687,10 +682,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'aura',
     name: 'Wide Field',
     shortLabel: 'FIELD',
-    description: '+0.4 hex aura radius per boost. Conflicts with Cryo Lock.',
+    description: '+0.4 hex aura radius per boost.',
     accentHex: '#34d399',
     tags: ['range', 'aoe'],
-    conflictsWith: ['aura_cryo_lock'],
     perBoostUnit: 0.4,
     cap: 4.0,
     capDirection: 'max',
@@ -796,10 +790,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'dot',
     name: 'Flashpoint',
     shortLabel: 'FLASH',
-    description: 'Re-hitting a burning enemy deals +16% instant burst damage per boost. Conflicts with Smolder.',
+    description: 'Re-hitting a burning enemy deals +16% instant burst damage per boost.',
     accentHex: '#f97316',
     tags: ['dot', 'single'],
-    conflictsWith: ['dot_smolder_tick'],
     perBoostUnit: 0.16,
     unitLabel: '%',
   },
@@ -808,10 +801,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'dot',
     name: 'Smolder',
     shortLabel: 'SMOLD',
-    description: '+18% burn damage per boost + longer lingering burn. Conflicts with Flashpoint.',
+    description: '+18% burn damage per boost + longer lingering burn.',
     accentHex: '#10b981',
     tags: ['dot', 'duration'],
-    conflictsWith: ['dot_volatile_pop'],
     perBoostUnit: 0.18,
     unitLabel: '%',
   },
@@ -889,10 +881,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'armor_reduction',
     name: 'Fracture Spray',
     shortLabel: 'SPRAY',
-    description: 'Shred splashes to nearby enemies (+0.35 hex radius per boost). Conflicts with Sunder.',
+    description: 'Shred splashes to nearby enemies (+0.35 hex radius per boost).',
     accentHex: '#fb923c',
     tags: ['shred', 'aoe'],
-    conflictsWith: ['shred_sunder_dmg'],
     perBoostUnit: 0.35,
     cap: 3.0,
     capDirection: 'max',
@@ -903,10 +894,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'armor_reduction',
     name: 'Sunder',
     shortLabel: 'SUNDER',
-    description: '+24% direct hit damage per boost. Conflicts with Fracture Spray.',
+    description: '+24% direct hit damage per boost.',
     accentHex: '#ef4444',
     tags: ['single', 'amp'],
-    conflictsWith: ['shred_splash_fracture'],
     perBoostUnit: 0.24,
     unitLabel: '%',
   },
