@@ -48,6 +48,9 @@ import { generateTowerBannerOffer } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
+  getTierName,
+  getTierUpgradeCost,
+  TOWER_TIER_CONFIG,
   getExpForNextLevel,
   getTowerTypeCost,
   type TargetingPriority,
@@ -976,10 +979,48 @@ export class GameEngine {
     }
   }
 
-  /** Hash a tower mines per wave: its damage per second. */
+  /** Hash a tower mines per wave: its rated damage per second (full uptime, no banners). */
   public getTowerHashRate(tower: CombatTower): number {
-    const s = computeTowerStats(tower, false, this.state.difficultyConfig);
+    const rated = { ...tower, slots: [], poolTypes: undefined } as CombatTower;
+    const s = computeTowerStats(rated, false, this.state.difficultyConfig);
     return Math.round(s.damage * s.attackSpeed * 10) / 10;
+  }
+
+  /** Fiat to upgrade this tower to the next rig tier, or null at max tier. */
+  public getTierUpgradeCost(tower: CombatTower): number | null {
+    return getTierUpgradeCost(tower.towerType, tower.tier);
+  }
+
+  /** Upgrades a tower one rig tier: costs fiat, adds energy draw, grants a banner pick. */
+  public upgradeTowerTier(towerId: string): boolean {
+    const tower = this.state.towers.find((t) => t.id === towerId);
+    if (!tower) return false;
+    const cost = this.getTierUpgradeCost(tower);
+    if (cost === null) return false;
+    const econ = this.state.economy;
+    if (econ.fiat < cost) {
+      this.events.emit('toast', { message: `Need $${cost} fiat to upgrade`, tone: 'warn' });
+      return false;
+    }
+    econ.fiat = Math.round((econ.fiat - cost) * 100) / 100;
+    tower.totalFiatInvested = (tower.totalFiatInvested ?? 0) + cost;
+    tower.tier = (tower.tier ?? 1) + 1;
+    const rarity = (TOWER_TIER_CONFIG.bannerRarity[tower.tier] || 'common') as BannerRarity;
+    const token: BannerToken = {
+      id: `tok-${this.state.nextEntitySeq++}`,
+      rarity,
+      source: 'tier_up',
+      assignedTowerId: tower.id,
+      allowedTowerTypes: null,
+      label: `${getTierName(tower.tier)} upgrade banner`,
+      waveEarned: this.state.wave,
+    };
+    tower.assignedBanners.push(token);
+    tower.pendingLevelUps = tower.assignedBanners.length;
+    this.tryAutoPickBanner(tower, token);
+    this.events.emit('toast', { message: `${this.getTowerDisplayName(tower)} upgraded to ${getTierName(tower.tier)} (-$${cost}) and earned a ${rarity} banner`, tone: 'success' });
+    this.notify();
+    return true;
   }
 
   /** Energy draw and hash of all towers for the next wave. */
@@ -1162,7 +1203,7 @@ export class GameEngine {
     if (tower.displayName && tower.displayName.trim()) {
       return tower.displayName.trim();
     }
-    if ((tower.tier ?? 1) >= 2 && tower.poolTypes) return getPoolName(tower.poolTypes);
+    if (tower.poolTypes && tower.poolTypes.length >= 2) return getPoolName(tower.poolTypes);
     const combo = resolveCombinationInfo(tower.towerType, tower.slots);
     if (combo) return combo.name;
     return ATTACK_MODIFIERS[tower.towerType]?.name ?? 'Hash Turret';
@@ -1177,6 +1218,7 @@ export class GameEngine {
   /** Why two towers can't merge right now, or null if they can. */
   public getMergeBlocker(a: CombatTower, b: CombatTower, ignoreHash = false): string | null {
     if (a.id === b.id) return 'Same tower';
+    return 'Merging is retired: upgrade rig tiers instead';
     if ((a.tier ?? 1) !== 1 || (b.tier ?? 1) !== 1) return 'Only rigs can merge (pools are the top tier for now)';
     if (a.level < MERGE_CONFIG.minLevel || b.level < MERGE_CONFIG.minLevel) {
       return `Both rigs need level ${MERGE_CONFIG.minLevel}`;
@@ -1192,7 +1234,8 @@ export class GameEngine {
   /** Rigs near this tower that could merge with it, with the reason if blocked. */
   public getMergeCandidates(towerId: string): { tower: CombatTower; poolName: string; blocker: string | null }[] {
     const a = this.state.towers.find((t) => t.id === towerId);
-    if (!a || (a.tier ?? 1) !== 1) return [];
+    if (!a || this.getMergeBlocker(a, a) !== 'Same tower') return [];
+    if ((a.tier ?? 1) !== 1) return [];
     return this.state.towers
       .filter((b) => b.id !== a.id && (b.tier ?? 1) === 1 && hexDistance({ q: a.q, r: a.r }, { q: b.q, r: b.r }) <= 3)
       .map((b) => ({ tower: b, poolName: getPoolName([a.towerType, b.towerType]), blocker: this.getMergeBlocker(a, b) }))
@@ -1658,7 +1701,7 @@ export class GameEngine {
     }
 
     // Record combination in Codex the first time a 3-slot combination appears
-    if ((tower.tier ?? 1) === 1 && tower.slots.length === BANNER_CONFIG.maxSlots) {
+    if (!tower.poolTypes && tower.slots.length === BANNER_CONFIG.maxSlots) {
       const combo = resolveCombinationInfo(tower.towerType, tower.slots);
       if (combo && !this.state.codex.some((c) => c.key === combo.key)) {
         this.state.codex.push({

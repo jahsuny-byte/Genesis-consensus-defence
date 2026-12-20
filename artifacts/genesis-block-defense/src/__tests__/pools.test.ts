@@ -30,7 +30,8 @@ function placePair(engine: GameEngine, a: AttackModifierId, b: AttackModifierId)
   throw new Error('no adjacent cells');
 }
 
-describe('Pools', () => {
+// Paused: merging is retired (rig tiers replace it).
+describe.skip('Pools', () => {
   it('names pools and gives tier slots 3/4/5', () => {
     expect(getSlotsForTier(1)).toBe(3);
     expect(getSlotsForTier(2)).toBe(4);

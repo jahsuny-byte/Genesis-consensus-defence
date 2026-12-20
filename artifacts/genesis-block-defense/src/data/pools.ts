@@ -1,3 +1,4 @@
+import { getTierSlots } from './towers';
 import type { AttackModifierId } from './modifiers';
 
 /**
@@ -108,6 +109,6 @@ export function poolHasNonce(types: AttackModifierId[] | undefined): boolean {
 }
 
 export function getSlotsForTier(tier: number | undefined): number {
-  const t = Math.max(1, Math.min(MERGE_CONFIG.slotsByTier.length - 1, tier ?? 1));
-  return MERGE_CONFIG.slotsByTier[t];
+  // Merging is retired; slots come from the rig tier.
+  return getTierSlots(tier);
 }

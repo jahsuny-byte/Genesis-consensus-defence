@@ -42,12 +42,24 @@ export function createBotPersonality(rng: SeededRng): BotPersonality {
 export function botPrepareRound(engine: GameEngine, p: BotPersonality, rng: SeededRng): void {
   resolveEventBanners(engine, rng);
   manageEconomy(engine, p);
-  mergeTowers(engine);
   buildTowers(engine, p, rng);
+  upgradeTiers(engine, p);
+  resolveEventBanners(engine, rng);
 }
 
-/** Merges the first eligible pair of rigs when hash covers the merge. */
-function mergeTowers(engine: GameEngine): void {
+/** Upgrades one rig a tier per round (highest level, lowest tier) if fiat stays above the reserve. */
+function upgradeTiers(engine: GameEngine, p: BotPersonality): void {
+  const towers = [...engine.state.towers].sort((a, b) => (a.tier ?? 1) - (b.tier ?? 1) || b.level - a.level);
+  for (const t of towers) {
+    const cost = engine.getTierUpgradeCost(t);
+    if (cost === null) continue;
+    if (engine.state.economy.fiat - cost >= p.fiatReserve) engine.upgradeTowerTier(t.id);
+    return;
+  }
+}
+
+/** (Retired) Merges the first eligible pair of rigs when hash covers the merge. */
+export function mergeTowers(engine: GameEngine): void {
   if (engine.state.economy.hash < engine.getMergeCost()) return;
   const rigs = engine.state.towers.filter((t) => (t.tier ?? 1) === 1);
   for (const a of rigs) {

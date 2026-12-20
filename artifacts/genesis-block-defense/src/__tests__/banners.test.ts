@@ -24,7 +24,10 @@ function placeTestTower(engine: GameEngine, type: 'chain' | 'penetration' | 'spl
   const pathSet = new Set(tile1.pathCellKeys);
   const cells = getTileCellsOf(tile1).filter((c) => !pathSet.has(hexKey(c)) && engine.canPlaceTowerAt(c));
   engine.setSelectedBuildType(type);
-  return engine.placeTower(cells[idx])!;
+  const t = engine.placeTower(cells[idx])!;
+  // These rules are about 3-slot towers: tier 4 (ASIC) has 3 slots.
+  if (t) t.tier = 4;
+  return t;
 }
 
 describe('Banner Rules — Sections 1 to 5', () => {

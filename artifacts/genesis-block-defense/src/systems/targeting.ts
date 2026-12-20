@@ -1,5 +1,5 @@
 import { HEX_SIZE } from '@/core/hex';
-import { BASE_TOWER_CONFIG, type TargetingPriority } from '@/data/towers';
+import { BASE_TOWER_CONFIG, type TargetingPriority, getTierDamageMult } from '@/data/towers';
 import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
 import { MERGE_CONFIG } from '@/data/pools';
 import {
@@ -71,7 +71,7 @@ export function computeTowerStats(
   difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
   support?: TowerSupport | null,
 ): TowerEffectiveStats {
-  const isPool = (tower.tier ?? 1) >= 2;
+  const isPool = !!tower.poolTypes && tower.poolTypes.length >= 2;
   const relay = (tower.attackModifiers.long_range ?? 0) > 0;
   const relayParams = ATTACK_MODIFIERS.long_range.params;
   let damage = evaluateGenericStat('damage', getStatBoost(tower, 'damage'), difficulty).effectiveValue;
@@ -80,6 +80,7 @@ export function computeTowerStats(
   const sunderDmg = getSkillEffect(tower, 'shred_sunder_dmg', difficulty);
   damage *= 1 + lineDmg + searingDmg + sunderDmg;
   if (isPool) damage *= MERGE_CONFIG.poolDamageMult;
+  damage *= getTierDamageMult(tower.tier);
   if (relay) damage *= relayParams.relayDamageMult ?? 1;
   if (support) damage *= 1 + support.damageBonus;
 

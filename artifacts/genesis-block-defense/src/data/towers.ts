@@ -75,17 +75,55 @@ export function getTowerTypeCost(
 }
 
 /**
- * Towers are the rigs: they draw energy each wave and mine hash equal to their
- * damage per second. Energy per wave by tier (index = tier): 1 energy per 2
- * base damage per second. Tier 3 is a placeholder until second merges exist.
+ * Rig tiers (index = tier, 1..4). Towers are the rigs: upgrading a tier costs fiat,
+ * raises damage, draws more energy, and grants one banner pick of the tier's rarity.
+ * Hash mined = rated damage per second (full uptime, no banners). Energy rises faster
+ * than damage so top tiers are strong but power-hungry. All numbers are placeholders.
  */
-export const TOWER_POWER_CONFIG = {
-  energyByTier: [0, 10, 19, 30] as number[],
+export const TOWER_TIER_CONFIG = {
+  maxTier: 4,
+  names: ['', 'CPU', 'GPU', 'FPGA', 'ASIC'] as string[],
+  /** Banner slots by tier. */
+  slots: [0, 1, 2, 2, 3] as number[],
+  /** Base damage multiplier by tier. */
+  damageMult: [0, 1, 1.8, 3.2, 5.6] as number[],
+  /** Energy drawn per wave by tier. */
+  energy: [0, 10, 22, 45, 90] as number[],
+  /** Upgrade fiat cost into this tier, as a multiple of the tower type's base cost. */
+  upgradeCostMult: [0, 0, 2, 5, 12] as number[],
+  /** Banner rarity granted on reaching this tier. */
+  bannerRarity: ['', '', 'common', 'rare', 'epic'] as string[],
 };
 
+/** Kept for the tuning page: energy per wave by tier. */
+export const TOWER_POWER_CONFIG = { energyByTier: TOWER_TIER_CONFIG.energy };
+
+function tierIndex(tier: number | undefined): number {
+  return Math.max(1, Math.min(TOWER_TIER_CONFIG.maxTier, tier ?? 1));
+}
+
 export function getTowerEnergyDraw(tier: number = 1): number {
-  const t = TOWER_POWER_CONFIG.energyByTier;
-  return t[Math.max(1, Math.min(t.length - 1, tier))];
+  return TOWER_TIER_CONFIG.energy[tierIndex(tier)];
+}
+
+export function getTierDamageMult(tier: number | undefined): number {
+  return TOWER_TIER_CONFIG.damageMult[tierIndex(tier)];
+}
+
+export function getTierSlots(tier: number | undefined): number {
+  return TOWER_TIER_CONFIG.slots[tierIndex(tier)];
+}
+
+export function getTierName(tier: number | undefined): string {
+  return TOWER_TIER_CONFIG.names[tierIndex(tier)];
+}
+
+/** Fiat to upgrade a tower of this type from `tier` to the next; null at max tier. */
+export function getTierUpgradeCost(towerType: AttackModifierId, tier: number | undefined): number | null {
+  const next = tierIndex(tier) + 1;
+  if (next > TOWER_TIER_CONFIG.maxTier) return null;
+  const base = ATTACK_MODIFIERS[towerType]?.baseCostFiat ?? BASE_TOWER_CONFIG.baseFiatCost;
+  return Math.round(base * TUNING.towerCost * TOWER_TIER_CONFIG.upgradeCostMult[next]);
 }
 
 /**

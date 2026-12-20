@@ -65,7 +65,7 @@ export const BANNER_RARITY_ORDER: BannerRarity[] = [
   'legendary',
 ];
 
-export type BannerSource = 'level_up' | 'event' | 'bank_exchange' | 'debug';
+export type BannerSource = 'level_up' | 'event' | 'bank_exchange' | 'debug' | 'tier_up';
 
 export interface BannerToken {
   id: string;

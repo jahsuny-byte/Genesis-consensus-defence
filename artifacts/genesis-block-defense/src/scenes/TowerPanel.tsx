@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
-import { TARGETING_PRIORITIES, getTowerEnergyDraw, type TargetingPriority } from '@/data/towers';
+import { TARGETING_PRIORITIES, TOWER_TIER_CONFIG, getTierName, getTowerEnergyDraw, type TargetingPriority } from '@/data/towers';
 import {
   GENERIC_STATS,
   GENERIC_STAT_IDS,
@@ -45,7 +45,6 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
   const stats = tower ? engine.getTowerStats(tower) : null;
   const maxSlots = tower ? getSlotsForTier(tower.tier) : 3;
   const poolAura = tower ? getPoolAura(tower.poolTypes) : null;
-  const mergeCandidates = tower ? engine.getMergeCandidates(tower.id) : [];
 
   const towerDisplayName = tower ? engine.getTowerDisplayName(tower) : '';
   const nextBannerLvl = tower ? getNextBannerLevel(tower.level, state.difficultyConfig) : 3;
@@ -147,7 +146,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
             <div className="mt-3">
               <div className="label !text-[9px] mb-1">Banner Slots ({tower.slots.length}/{maxSlots})</div>
               <div className="grid gap-1.5">
-                {[0, 1, 2].map((idx) => {
+                {Array.from({ length: Math.max(maxSlots, tower.slots.length) }, (_, i) => i).map((idx) => {
                   const slot = tower.slots[idx];
                   if (!slot) {
                     return (
@@ -335,44 +334,27 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
               </select>
             </div>
 
-            {/* MERGE */}
-            {(tower.tier ?? 1) === 1 && (
-              <div className="mt-3" data-testid="section-merge">
-                <div className="label !text-[9px] mb-1">
-                  Merge into Pool (both Lv {MERGE_CONFIG.minLevel}+, in range, {engine.getMergeCost()} H)
-                </div>
-                {mergeCandidates.length === 0 ? (
-                  <div className="mono text-[10px] text-[var(--text-dim)]">No rigs nearby.</div>
-                ) : (
-                  <div className="grid gap-1">
-                    {mergeCandidates.map(({ tower: other, poolName, blocker }) => {
-                      const kept = engine.previewMergeSlots(tower, other);
-                      return (
-                        <button
-                          key={other.id}
-                          className="btn btn-sm !h-auto !py-1 !justify-start text-left"
-                          disabled={!!blocker}
-                          onClick={() => engine.mergeTowers(tower.id, other.id)}
-                          title={blocker ?? ''}
-                          data-testid={`button-merge-${other.id}`}
-                        >
-                          <span className="flex flex-col">
-                            <span>
-                              {poolName} with {engine.getTowerDisplayName(other)} (Lv {other.level})
-                            </span>
-                            <span className="mono text-[9px] opacity-80">
-                              {blocker
-                                ? blocker
-                                : `Keeps (Lv 1): ${kept.map((k) => getEntryName(k.entryId, k.kind)).join(', ') || 'none'}`}
-                            </span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+            {/* RIG TIER */}
+            <div className="mt-3" data-testid="section-tier">
+              <div className="label !text-[9px] mb-1">
+                Rig tier {tower.tier ?? 1} of {TOWER_TIER_CONFIG.maxTier} · {getTierName(tower.tier)} · {maxSlots} slot{maxSlots === 1 ? '' : 's'}
               </div>
-            )}
+              {(() => {
+                const cost = engine.getTierUpgradeCost(tower);
+                if (cost === null) return <div className="mono text-[10px] text-[var(--text-dim)]">Top tier.</div>;
+                const next = (tower.tier ?? 1) + 1;
+                const addSlot = TOWER_TIER_CONFIG.slots[next] > maxSlots;
+                return (
+                  <button className="btn btn-sm w-full !h-auto !py-1 !justify-between text-left" disabled={state.economy.fiat < cost} onClick={() => engine.upgradeTowerTier(tower.id)} data-testid="button-upgrade-tier">
+                    <span className="flex flex-col">
+                      <span>Upgrade to {getTierName(next)}</span>
+                      <span className="mono text-[9px] opacity-80">x{TOWER_TIER_CONFIG.damageMult[next]} damage · {TOWER_TIER_CONFIG.energy[next]} E/w · {TOWER_TIER_CONFIG.bannerRarity[next]} banner{addSlot ? ' · +1 slot' : ''}</span>
+                    </span>
+                    <span className="mono text-[var(--fiat)]">${cost}</span>
+                  </button>
+                );
+              })()}
+            </div>
 
             {/* SELL TOWER */}
             <button
