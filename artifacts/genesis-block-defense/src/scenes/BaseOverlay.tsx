@@ -28,7 +28,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
           {POWER_SOURCE_ORDER.map((id) => {
             const d = POWER_SOURCES[id];
             const cost = powerBuildCost({ kind: 'plant', plant: id });
-            return <button key={id} className={`btn btn-sm !justify-between ${state.powerPlacement?.plant === id ? 'btn-on' : ''}`} disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'plant', plant: id }); onClose(); }} data-testid={`button-power-${id}`}>
+            return <button key={id} className={`btn btn-sm !justify-between ${state.powerPlacement?.plant === id ? 'btn-on' : ''}`} disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'plant', plant: id }); }} data-testid={`button-power-${id}`}>
               <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production}E x{d.efficiency} ${d.fiatCostPerWave}/w</span></span><span className="mono">${cost}</span></button>;
           })}
         </div>
@@ -40,7 +40,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
         <div className="grid grid-cols-2 gap-1 mt-1">
           {STORAGE_TIERS.map((t) => {
             const cost = powerBuildCost({ kind: 'battery', batteryLevel: t.level });
-            return <button key={t.level} className="btn btn-sm !h-auto py-1 flex-col !gap-0" disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'battery', batteryLevel: t.level }); onClose(); }} data-testid={`button-battery-${t.level}`}>
+            return <button key={t.level} className="btn btn-sm !h-auto py-1 flex-col !gap-0" disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'battery', batteryLevel: t.level }); }} data-testid={`button-battery-${t.level}`}>
               <span className="text-[11px]">{t.name}</span><span className="mono text-[9px] font-normal">{t.capacity} cap · ${cost}</span></button>;
           })}
         </div>

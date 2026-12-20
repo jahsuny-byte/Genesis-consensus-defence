@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Battery, Bug, Coins, Cpu, Crosshair, DollarSign, Gift, Hexagon, Home, Pause, Play, RefreshCw, RotateCcw, Save, Shield, Sliders, Wallet, Zap, ZoomIn, ZoomOut, SlidersHorizontal } from 'lucide-react';
+import { Battery, Bug, ChevronDown, ChevronRight, Coins, Cpu, Crosshair, DollarSign, Gift, Hexagon, Home, Pause, Play, RefreshCw, RotateCcw, Save, Shield, Sliders, Wallet, Zap, ZoomIn, ZoomOut, SlidersHorizontal } from 'lucide-react';
 import { getRollingShare } from '@/systems/consensus';
 import type { GameEngine, GameState } from '@/core/state';
 import { ATTACK_MODIFIERS, IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
@@ -92,14 +92,16 @@ export function WavePanel({ engine, state }: { engine: GameEngine; state: GameSt
   const pool = Math.max(1, e.lastWaveBlocksPool);
   const pct = (found / pool) * 100;
   const between = state.phase === 'between_waves';
+  const [open, setOpen] = useState(true);
   return (
     <div className="panel pointer-events-auto w-[300px] p-3 rise" data-testid="panel-wave">
       <div className="flex items-center justify-between">
-        <span className="label">Mining Pool / Last Wave</span>
+        <CollapseToggle open={open} onClick={() => setOpen((v) => !v)} label="Mining Pool / Last Wave" testId="toggle-wave" />
         <span className={`mono text-[10px] px-1.5 py-[2px] border ${e.frontierIntelUnlocked ? 'text-[var(--emerald)] border-[var(--emerald)]' : 'text-[hsl(var(--muted-foreground))] border-[var(--line)]'}`} data-testid="status-intel">
           {e.frontierIntelUnlocked ? '>50% INTEL ON' : 'INTEL LOCKED'}
         </span>
       </div>
+      {open && (<>
       <div className="mono text-[13px] mt-2" data-testid="text-blocks">Found <b className="text-[var(--emerald)]">{found}</b> of {e.lastWaveBlocksPool} blocks</div>
       <div className="relative bar !h-2 mt-1.5">
         <i style={{ width: `${pct}%`, background: 'var(--emerald)' }} />
@@ -130,7 +132,21 @@ export function WavePanel({ engine, state }: { engine: GameEngine; state: GameSt
           </div>
         </div>
       )}
+      </>)}
+      {!open && between && state.frontier.length > 0 && (
+        <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">Click a <b className="text-[var(--cyan)]">?</b> on the map to start the next wave.</div>
+      )}
     </div>
+  );
+}
+
+/** Header button that collapses a HUD panel. */
+function CollapseToggle({ open, onClick, label, testId }: { open: boolean; onClick: () => void; label: string; testId: string }) {
+  return (
+    <button className="flex items-center gap-1 label hover:text-white" onClick={onClick} aria-expanded={open} data-testid={testId}>
+      {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+      {label}
+    </button>
   );
 }
 
@@ -221,12 +237,15 @@ export function PoolsPanel({ state }: { state: GameState }) {
   const rows = c.pools
     .map((p) => ({ p, share: getRollingShare(c, p.id), last: last[p.id] ?? 0 }))
     .sort((a, b) => b.p.totalSignatures - a.p.totalSignatures);
+  const [open, setOpen] = useState(true);
+  const me = rows.find((r) => r.p.isPlayer);
   return (
     <div className="panel pointer-events-auto w-[300px] p-3 rise" data-testid="panel-pools">
       <div className="flex items-center justify-between">
-        <span className="label">Network Pools</span>
-        <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">share / signed</span>
+        <CollapseToggle open={open} onClick={() => setOpen((v) => !v)} label="Network Pools" testId="toggle-pools" />
+        <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{open ? 'share / signed' : me ? `you ${(me.share * 100).toFixed(1)}% · #${rows.indexOf(me) + 1}` : ''}</span>
       </div>
+      {open && (<>
       <div className="mt-2 flex flex-col gap-1.5">
         {rows.map(({ p, share, last: l }, rank) => (
           <div key={p.id} data-testid={`row-pool-${p.id}`}>
@@ -246,6 +265,7 @@ export function PoolsPanel({ state }: { state: GameState }) {
         ))}
       </div>
       <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-2">Bar full = 51%. Most signatures wins.</div>
+      </>)}
     </div>
   );
 }
