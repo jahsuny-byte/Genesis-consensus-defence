@@ -90,7 +90,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     color: 0x38bdf8,
     accentHex: '#38bdf8',
     params: {
-      baseBounces: 1,
+      baseBounces: 1.5,
       bounceDamageRatio: 0.75,
     },
   },

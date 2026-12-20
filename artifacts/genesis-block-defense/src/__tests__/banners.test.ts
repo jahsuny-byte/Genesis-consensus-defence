@@ -17,8 +17,7 @@ import { getRarityWeights } from '@/data/banners';
 import {
   buildOfferCard,
   evaluateGenericStat,
-  evaluateTowerSkill,
-} from '@/systems/bannerSystem';
+  evaluateTowerSkill, compoundStatValue, getCompoundValue } from '@/systems/bannerSystem';
 
 function placeTestTower(engine: GameEngine, type: 'chain' | 'penetration' | 'splash' | 'aura' | 'dot' | 'armor_reduction' = 'chain', idx = 0) {
   const tile1 = engine.state.tiles[1];
@@ -50,17 +49,25 @@ describe('Banner Rules — Sections 1 to 5', () => {
 
   it('accumulates fractional whole-number skill progress across multiple picks', () => {
     const diff = DIFFICULTY_PRESETS.standard;
-    // chain_bounces: 0.35 per boost unit
-    const s1 = evaluateTowerSkill('chain_bounces', 1, diff); // 0.35 -> 0 whole bounces
+    // pierce_count: 0.4 per boost unit
+    const s1 = evaluateTowerSkill('pierce_count', 1, diff);
     expect(s1.wholeSteps).toBe(0);
-    expect(s1.effectiveValue).toBeCloseTo(0.35, 5);
-
-    const s3 = evaluateTowerSkill('chain_bounces', 3, diff); // 1.05 -> 1 whole bounce + 0.05 carried
+    expect(s1.effectiveValue).toBeCloseTo(0.4, 5);
+    const s3 = evaluateTowerSkill('pierce_count', 3, diff);
     expect(s3.wholeSteps).toBe(1);
-    expect(s3.fractionalRemainder).toBeCloseTo(0.05, 5);
-
-    const s6 = evaluateTowerSkill('chain_bounces', 6, diff); // 2.10 -> 2 whole bounces
+    expect(s3.fractionalRemainder).toBeCloseTo(0.2, 5);
+    const s6 = evaluateTowerSkill('pierce_count', 6, diff);
     expect(s6.wholeSteps).toBe(2);
+  });
+
+  it('compounding rule: picks multiply the current value; a zero start is additive', () => {
+    expect(compoundStatValue(0, 1, 0.1)).toBeCloseTo(0.11, 5);
+    expect(compoundStatValue(0, 5, 0.1)).toBeCloseTo(0.15, 5);
+    expect(compoundStatValue(0.11, 1, 0.1)).toBeCloseTo(0.121, 5);
+    expect(compoundStatValue(1.5, 5, 0.1)).toBeCloseTo(2.25, 5);
+    expect(getCompoundValue([], 'chain_bounces')).toBeCloseTo(1.5, 5);
+    expect(getCompoundValue([], 'chain_decay_reduction')).toBeCloseTo(0.75, 5);
+    expect(getCompoundValue([{ entryId: 'chain_decay_reduction', kind: 'skill', boostTotal: 1, value: 0.825 }], 'chain_decay_reduction')).toBeCloseTo(0.825, 5);
   });
 
   it('awards level-up banners at levels [3, 6, 10, 15, 20, 25] and shifts rarity odds on higher waves', () => {
@@ -217,7 +224,7 @@ describe('Banner Rules — Sections 1 to 5', () => {
     expect(wastedCard.capWarningText).toBeTruthy();
 
     // Decay floor at 0%
-    const decayAtFloor = evaluateTowerSkill('chain_decay_reduction', 20, diff);
+    const decayAtFloor = evaluateTowerSkill('pierce_decay_reduction', 20, diff);
     expect(decayAtFloor.effectiveValue).toBe(0);
     expect(decayAtFloor.atCap).toBe(true);
 
@@ -241,7 +248,7 @@ describe('Banner Rules — Sections 1 to 5', () => {
       { entryId: 'chain_decay_reduction', kind: 'skill' },
       { entryId: 'corruption', kind: 'stat' },
     ]);
-    expect(placeholder?.name).toBe('Arc: Bounces, Decay, Corruption');
+    expect(placeholder?.name).toBe('Arc: Bounces, Bounce Damage, Corruption');
     expect(placeholder?.authored).toBe(false);
 
     // Merged Crit stat raises both chance and damage; it never flags waste (damage keeps scaling)

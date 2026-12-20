@@ -240,6 +240,9 @@ export const PARAMS: TuneParam[] = [
     })),
   ),
 
+  { id: 'type.chain.bounces', label: 'A6 Arc Rig: bounces (start)', section: 'Tower types (% of base)', min: 0, max: 6, step: 0.05, help: 'Whole part = guaranteed bounces, fraction = chance of one more.', ...field(ATTACK_MODIFIERS.chain.params, 'baseBounces') },
+  { id: 'type.chain.bounceDamage', label: 'A7 Arc Rig: bounce damage (start)', section: 'Tower types (% of base)', min: 0, max: 2, step: 0.01, help: 'Share of the previous hit each bounce deals.', ...field(ATTACK_MODIFIERS.chain.params, 'bounceDamageRatio') },
+
   // Map generation
   { id: 'map.rockShare', label: 'Rock share per tile', section: S[8], min: 0, max: 0.6, step: 0.01, help: 'Share of free tile cells that start as rocks.', ...field(MAZE_CONFIG, 'obstacleShare') },
   { id: 'map.rockCluster', label: 'Rock cluster chance', section: S[8], min: 0, max: 0.9, step: 0.01, help: 'Chance a rock grows into a short wall.', ...field(MAZE_CONFIG, 'clusterChance') },

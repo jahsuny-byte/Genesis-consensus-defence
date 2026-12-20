@@ -15,7 +15,7 @@ import {
 } from '@/data/bannerRules';
 import type { AutoPickFallback, BannerToken } from '@/data/banners';
 import { COMBAT_CONFIG } from '@/data/simulation';
-import { evaluateTowerSkill, type TowerSlotEntry } from './bannerSystem';
+import { evaluateTowerSkill, getCompoundValue, type TowerSlotEntry } from './bannerSystem';
 import { POOL_AURA_CONFIG, getPoolAura, poolHasNonce } from '@/data/pools';
 
 export interface ActiveDot {
@@ -378,18 +378,18 @@ export function resolveTowerAttack(
   // 2. CHAIN modifier: bounces to furthest target within tower range measured from enemy hit
   if (chainLevel > 0) {
     const def = ATTACK_MODIFIERS.chain;
-    const bounceSkill = getSlotSkillEval(tower, 'chain_bounces', difficulty);
-    const decaySkill = getSlotSkillEval(tower, 'chain_decay_reduction', difficulty);
     const jumpSkill = getSlotSkillEval(tower, 'chain_jump_range', difficulty);
     const forkSkill = getSlotSkillEval(tower, 'chain_fork_chance', difficulty);
     const staticSkill = getSlotSkillEval(tower, 'chain_static_slow', difficulty);
     const arcDmgSkill = getSlotSkillEval(tower, 'chain_arc_damage', difficulty);
     const groundSkill = getSlotSkillEval(tower, 'chain_grounding', difficulty);
 
-    const bounceCount = (def.params.baseBounces ?? 1) + (bounceSkill?.wholeSteps ?? 0);
-    // Decay starts at 25% (0.75 retained), floored at 0% decay (1.0 retained)
-    const decay = decaySkill ? decaySkill.effectiveValue : 0.25;
-    const bounceRatio = Math.min(1.0, Math.max(0.1, 1 - decay));
+    // Bounces (A6) and bounce damage (A7) are compounding stats: 1.5 and 0.75 before banners.
+    // Whole bounces are guaranteed; the fraction is the chance of one more.
+    const bounceValue = getCompoundValue(tower.slots, 'chain_bounces');
+    const wholeBounces = Math.floor(bounceValue);
+    const bounceCount = wholeBounces + (rng.chance(bounceValue - wholeBounces) ? 1 : 0);
+    const bounceRatio = Math.max(0, getCompoundValue(tower.slots, 'chain_decay_reduction'));
     const jumpRangePx = stats.rangePx + (jumpSkill?.effectiveValue ?? 0) * HEX_SIZE * Math.sqrt(3);
 
     const visited = new Set<string>([primaryTarget.id]);

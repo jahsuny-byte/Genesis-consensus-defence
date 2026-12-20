@@ -45,7 +45,7 @@ import {
   type BannerToken,
   type EventBannerRouting,
 } from '@/data/banners';
-import { compoundStatValue, generateTowerBannerOffer, getTowerHashEfficiency } from '@/systems/bannerSystem';
+import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getTowerHashEfficiency, isCompoundEntry } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
@@ -1683,7 +1683,7 @@ export class GameEngine {
           entryId: card.entryId,
           kind: card.entryKind,
           boostTotal: card.boostDelta,
-          ...(card.entryId === 'hash_efficiency' ? { value: compoundStatValue(1, card.boostDelta, GENERIC_STATS.hash_efficiency.perBoostUnit) } : {}),
+          ...(isCompoundEntry(card.entryId) ? { value: compoundStatValue(getCompoundBase(card.entryId) ?? 0, card.boostDelta, getCompoundPerUnit(card.entryId)) } : {}),
           picks: 1,
           lastPick: this.state.nextEntitySeq++,
         });
@@ -1691,8 +1691,8 @@ export class GameEngine {
     } else {
       const slot = tower.slots[card.slotIndex];
       if (slot && slot.entryId === card.entryId) {
-        if (slot.entryId === 'hash_efficiency') {
-          slot.value = compoundStatValue(getTowerHashEfficiency([slot]), card.boostDelta, GENERIC_STATS.hash_efficiency.perBoostUnit);
+        if (isCompoundEntry(slot.entryId)) {
+          slot.value = compoundStatValue(getCompoundValue([slot], slot.entryId), card.boostDelta, getCompoundPerUnit(slot.entryId));
         }
         slot.boostTotal = Number((slot.boostTotal + card.boostDelta).toFixed(4));
         slot.picks = (slot.picks ?? 1) + 1;

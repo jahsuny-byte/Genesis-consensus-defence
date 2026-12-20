@@ -1,6 +1,6 @@
 import type { SeededRng } from '@/core/rng';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
-import type { AttackModifierId } from '@/data/modifiers';
+import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
 import {
   GENERIC_STATS,
   GENERIC_STAT_IDS,
@@ -190,16 +190,57 @@ export function evaluateTowerSkill(
 }
 
 /** Crit multiplier from the merged Crit stat's boost total. */
-/** Compounding stat: each pick multiplies the current value by 1 + units x per-unit %. */
+/** Value a zero-start skill is set to by its first banner, before that banner's bonus applies. */
+export const ZERO_START_VALUE = 0.1;
+
+/**
+ * Compounding rule: each pick multiplies the current value by 1 + units x per-unit %.
+ * If the current value is 0, the pick first sets it to 10%, then applies its bonus
+ * (common: 10% x 1.1 = 11%; legendary: 10% x 1.5 = 15%).
+ */
 export function compoundStatValue(current: number, units: number, perUnit: number): number {
-  return Math.round(current * (1 + units * perUnit) * 10000) / 10000;
+  const start = current === 0 ? ZERO_START_VALUE : current;
+  const next = start * (1 + units * perUnit);
+  return Math.round(next * 10000) / 10000;
+}
+
+/** Starting value of a compounding entry before any banner (undefined if the entry doesn't compound). */
+export function getCompoundBase(entryId: string): number | undefined {
+  switch (entryId) {
+    case 'hash_efficiency':
+      return 1;
+    case 'chain_bounces':
+      return ATTACK_MODIFIERS.chain.params.baseBounces ?? 1.5;
+    case 'chain_decay_reduction':
+      return ATTACK_MODIFIERS.chain.params.bounceDamageRatio ?? 0.75;
+    default: {
+      const def = TOWER_SKILLS[entryId as SkillEffectKey];
+      return def?.compound ? 0 : undefined;
+    }
+  }
+}
+
+export function isCompoundEntry(entryId: string): boolean {
+  return getCompoundBase(entryId) !== undefined;
+}
+
+/** Per-unit % of a compounding entry. */
+export function getCompoundPerUnit(entryId: string): number {
+  if (entryId === 'hash_efficiency') return GENERIC_STATS.hash_efficiency.perBoostUnit;
+  return TOWER_SKILLS[entryId as SkillEffectKey]?.perBoostUnit ?? 0.1;
+}
+
+/** Current value of a compounding entry on a tower (its base if no slot holds it). */
+export function getCompoundValue(slots: TowerSlotEntry[] | undefined, entryId: string): number {
+  const base = getCompoundBase(entryId) ?? 0;
+  const slot = slots?.find((s) => s.entryId === entryId);
+  if (!slot) return base;
+  return slot.value ?? compoundStatValue(base, slot.boostTotal, getCompoundPerUnit(entryId));
 }
 
 /** A tower's Hash Efficiency (1 with no picks). */
 export function getTowerHashEfficiency(slots: TowerSlotEntry[] | undefined): number {
-  const slot = slots?.find((s) => s.kind === 'stat' && s.entryId === 'hash_efficiency');
-  if (!slot) return 1;
-  return slot.value ?? 1 + slot.boostTotal * GENERIC_STATS.hash_efficiency.perBoostUnit;
+  return getCompoundValue(slots, 'hash_efficiency');
 }
 
 export function getCritMultiplier(boostTotal: number): number {
@@ -313,6 +354,29 @@ export function buildOfferCard(
 
   const skillId = entryId as SkillEffectKey;
   const def = TOWER_SKILLS[skillId];
+  if (def.compound) {
+    const pct = Math.round(boostDelta * def.perBoostUnit * 100);
+    const zeroStart = getCompoundBase(skillId) === 0 && action === 'new_slot';
+    return {
+      id: `card-${cardSeq}-${entryId}`,
+      entryId,
+      entryKind,
+      action,
+      slotIndex,
+      name: def.name,
+      shortLabel: def.shortLabel,
+      description: def.description,
+      accentHex: def.accentHex,
+      rarity,
+      boostDelta,
+      currentTotal,
+      resultingTotal,
+      effectDeltaText: zeroStart ? `Sets to ${Math.round(ZERO_START_VALUE * (1 + boostDelta * def.perBoostUnit) * 1000) / 10}%` : `+${pct}% of current`,
+      resultingEffectText: `Boost ${resultingTotal}`,
+      wastesBeyondCap: false,
+      tags: def.tags,
+    };
+  }
   const before = evaluateTowerSkill(skillId, currentTotal, difficulty);
   const after = evaluateTowerSkill(skillId, resultingTotal, difficulty);
 

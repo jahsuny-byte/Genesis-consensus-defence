@@ -209,6 +209,11 @@ export interface TowerSkillDef {
   description: string;
   accentHex: string;
   tags: string[];
+  /**
+   * Compounding skill: the slot stores a value. Each pick multiplies it by 1 + units x perBoostUnit.
+   * If the value starts at 0, the first pick is additive (units x perBoostUnit).
+   */
+  compound?: boolean;
   /** Fractional accumulation: whole steps apply each time total reaches an integer */
   fractional?: boolean;
   /** Effect value per 1.0 boost total */
@@ -230,27 +235,25 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'chain',
     name: 'Bounces',
     shortLabel: 'BOUNCE',
-    description: 'Adds extra lightning bounces (fractional progress builds whole bounces).',
+    description: 'Arc stat A6, starts at 1.5. Each pick raises it by 10% of its current value per boost unit. The whole part is guaranteed bounces; the fraction is the chance of one more.',
     accentHex: '#38bdf8',
     tags: ['arc', 'multi'],
-    fractional: true,
-    perBoostUnit: 0.35,
+    compound: true,
+    perBoostUnit: 0.1,
     rarityTable: { common: 1, rare: 2, epic: 3, legendary: 5 },
     unitLabel: 'bounces',
   },
   chain_decay_reduction: {
     id: 'chain_decay_reduction',
     towerType: 'chain',
-    name: 'Decay',
-    shortLabel: 'DECAY',
-    description: 'Reduces bounce damage decay toward 0% floor.',
+    name: 'Bounce Damage',
+    shortLabel: 'BNC DMG',
+    description: 'Arc stat A7, starts at 75%. Each bounce deals this share of the previous hit. Each pick raises it by 10% of its current value per boost unit.',
     accentHex: '#0ea5e9',
     tags: ['arc', 'amp'],
-    perBoostUnit: 0.04,
-    baseValue: 0.25,
-    cap: 0,
-    capDirection: 'min',
-    unitLabel: '% decay',
+    compound: true,
+    perBoostUnit: 0.1,
+    unitLabel: '%',
   },
   chain_jump_range: {
     id: 'chain_jump_range',
