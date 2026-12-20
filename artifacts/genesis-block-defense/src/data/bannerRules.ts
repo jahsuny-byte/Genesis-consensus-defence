@@ -1008,14 +1008,31 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
 };
 
+/**
+ * Retired skills: plain stat boosts (damage %, fire rate, range, crit, armor ignore,
+ * bounty). Stats now come from the rig tier, so these are never offered and have no effect.
+ */
+export const RETIRED_SKILLS: ReadonlySet<SkillEffectKey> = new Set<SkillEffectKey>([
+  'chain_arc_damage', 'chain_conductor_crit', 'chain_overcharge', 'chain_surge_speed',
+  'pierce_armor_ignore', 'pierce_line_damage', 'pierce_shatter_crit', 'pierce_heavy_slug', 'pierce_velocity',
+  'splash_focused_core',
+  'dot_searing_amp', 'dot_ember_bounty',
+  'shred_sunder_dmg', 'shred_brittle_crit', 'shred_breach_bounty',
+  'relay_far_shot', 'relay_reach', 'relay_cadence',
+]);
+
+export function isSkillRetired(id: string): boolean {
+  return RETIRED_SKILLS.has(id as SkillEffectKey);
+}
+
 /** Skills offered to a tower: a pool draws from both parents' skill sets. */
 export function getSkillsForTowerTypes(types: AttackModifierId[]): TowerSkillDef[] {
   const set = new Set(types);
-  return Object.values(TOWER_SKILLS).filter((s) => set.has(s.towerType));
+  return Object.values(TOWER_SKILLS).filter((s) => set.has(s.towerType) && !RETIRED_SKILLS.has(s.id));
 }
 
 export function getSkillsForTowerType(towerType: AttackModifierId): TowerSkillDef[] {
-  return Object.values(TOWER_SKILLS).filter((s) => s.towerType === towerType);
+  return Object.values(TOWER_SKILLS).filter((s) => s.towerType === towerType && !RETIRED_SKILLS.has(s.id));
 }
 
 export function getEntryRarityBoost(

@@ -9,6 +9,7 @@ import {
   GENERIC_STAT_IDS,
   TOWER_SKILLS,
   getSkillsForTowerType,
+  isSkillRetired,
   isBannerLevel,
   resolveCombinationInfo,
 } from '@/data/bannerRules';
@@ -40,8 +41,10 @@ describe('Banner Rules — Sections 1 to 5', () => {
       legendary: 5,
     });
     for (const type of IMPLEMENTED_ATTACK_MODIFIER_IDS) {
-      // Relay is new (4 skills); the older rigs have 10+.
-      expect(getSkillsForTowerType(type).length).toBeGreaterThanOrEqual(type === 'long_range' ? 4 : 10);
+      // Plain stat-boost skills are retired; every rig keeps at least one skill, none retired.
+      const skills = getSkillsForTowerType(type);
+      expect(skills.length).toBeGreaterThanOrEqual(1);
+      for (const sk of skills) expect(isSkillRetired(sk.id)).toBe(false);
     }
   });
 

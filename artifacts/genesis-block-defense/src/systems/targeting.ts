@@ -1,3 +1,4 @@
+import { isSkillRetired } from '@/data/bannerRules';
 import { HEX_SIZE } from '@/core/hex';
 import { BASE_TOWER_CONFIG, type TargetingPriority, getTierDamageMult } from '@/data/towers';
 import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
@@ -54,7 +55,7 @@ function getSkillEffect(
   difficulty: DifficultyConfig,
 ): number {
   const slot = tower.slots?.find((s) => s.kind === 'skill' && s.entryId === skillId);
-  if (!slot) return 0;
+  if (!slot || isSkillRetired(skillId)) return 0;
   return evaluateTowerSkill(skillId, slot.boostTotal, difficulty).effectiveValue;
 }
 

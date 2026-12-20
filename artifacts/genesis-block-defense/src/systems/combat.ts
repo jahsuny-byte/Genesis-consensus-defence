@@ -1,3 +1,4 @@
+import { isSkillRetired } from '@/data/bannerRules';
 import { HEX_SIZE, type Point2D } from '@/core/hex';
 import type { SeededRng } from '@/core/rng';
 import type { VisualEffect } from '@/core/events';
@@ -144,7 +145,7 @@ function getSlotSkillEval(
   difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
 ) {
   const slot = tower.slots?.find((s) => s.kind === 'skill' && s.entryId === skillId);
-  if (!slot) return null;
+  if (!slot || isSkillRetired(skillId)) return null;
   return evaluateTowerSkill(skillId, slot.boostTotal, difficulty);
 }
 
