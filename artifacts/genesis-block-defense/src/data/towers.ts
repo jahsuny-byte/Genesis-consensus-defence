@@ -90,7 +90,7 @@ export interface TowerTypeStatPercents {
   range: number;
   /** 4 - accuracy */
   accuracy: number;
-  /** 5 - crit chance */
+  /** 5 - crit: scales both crit chance and crit bonus damage */
   crit: number;
 }
 
@@ -105,11 +105,11 @@ export const TOWER_TYPE_LETTERS = [
 ] as const;
 
 export const TOWER_TYPE_STATS: Record<string, TowerTypeStatPercents> = {
-  chain: { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 },
-  penetration: { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 },
-  splash: { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 },
-  dot: { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 },
-  armor_reduction: { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 },
+  chain: { damage: 75, attackSpeed: 120, range: 130, accuracy: 100, crit: 200 },
+  penetration: { damage: 150, attackSpeed: 80, range: 150, accuracy: 100, crit: 120 },
+  splash: { damage: 120, attackSpeed: 75, range: 200, accuracy: 100, crit: 100 },
+  dot: { damage: 85, attackSpeed: 100, range: 100, accuracy: 100, crit: 80 },
+  armor_reduction: { damage: 55, attackSpeed: 150, range: 85, accuracy: 100, crit: 100 },
   long_range: { damage: 180, attackSpeed: 55, range: 250, accuracy: 100, crit: 100 },
 };
 

@@ -109,6 +109,7 @@ export function computeTowerStats(
   const accuracy = evaluateGenericStat('accuracy', getStatBoost(tower, 'accuracy'), difficulty).effectiveValue + BASE_TOWER_CONFIG.baseAccuracy * (pct.accuracy / 100 - 1);
   const critChance = evaluateGenericStat('crit', getStatBoost(tower, 'crit'), difficulty).effectiveValue + BASE_TOWER_CONFIG.baseCritChance * (pct.crit / 100 - 1);
   let critMultiplier = getCritMultiplier(getStatBoost(tower, 'crit'));
+  critMultiplier += (BASE_TOWER_CONFIG.baseCritMultiplier - 1) * (pct.crit / 100 - 1);
   const corruption = evaluateGenericStat('corruption', getStatBoost(tower, 'corruption'), difficulty).effectiveValue;
   const hashEfficiency = evaluateGenericStat('hash_efficiency', getStatBoost(tower, 'hash_efficiency'), difficulty).effectiveValue;
   critMultiplier += getSkillEffect(tower, 'pierce_shatter_crit', difficulty);

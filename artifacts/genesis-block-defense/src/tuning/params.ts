@@ -230,7 +230,7 @@ export const PARAMS: TuneParam[] = [
       ['attackSpeed', '2 shots per second'],
       ['range', '3 range'],
       ['accuracy', '4 accuracy'],
-      ['crit', '5 crit chance'],
+      ['crit', '5 crit chance and damage'],
     ] as const).map(([key, name], i) => ({
       id: `type.${type}.${key}`,
       label: `${letter}${i + 1} ${ATTACK_MODIFIERS[type].name}: ${name} (%)`,
