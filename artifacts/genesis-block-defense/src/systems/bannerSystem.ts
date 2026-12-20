@@ -27,6 +27,8 @@ export interface TowerSlotEntry {
   /** Accumulated boost total (starts at 0, increases by banner rarity value each pick; no max level). */
   boostTotal: number;  /** Times this entry was picked (used to decide what survives a merge). */
   picks?: number;
+  /** Compounding stat value (Hash Efficiency): starts at 1, each pick multiplies it by 1 + units x per-unit %. */
+  value?: number;
   /** Sequence number of the latest pick (merge tie-break: most recent wins). */
   lastPick?: number;
 }
@@ -113,9 +115,13 @@ export function evaluateGenericStat(
       const clamped = Math.min(ceiling, raw);
       return { effectiveValue: clamped, rawUncappedValue: raw, cap: ceiling, atCap: raw >= ceiling - 1e-6 };
     }
-    case 'crit':
-    case 'corruption':
     case 'hash_efficiency': {
+      // Approximation from the total alone (one pick). Real value lives on the slot (slot.value).
+      const raw = 1 + boostTotal * def.perBoostUnit;
+      return { effectiveValue: raw, rawUncappedValue: raw, cap: null, atCap: false };
+    }
+    case 'crit':
+    case 'corruption': {
       const base = statId === 'crit' ? BASE_TOWER_CONFIG.baseCritChance : 0;
       const raw = base + boostTotal * def.perBoostUnit;
       const ceiling = cap ?? 1.0;
@@ -184,6 +190,18 @@ export function evaluateTowerSkill(
 }
 
 /** Crit multiplier from the merged Crit stat's boost total. */
+/** Compounding stat: each pick multiplies the current value by 1 + units x per-unit %. */
+export function compoundStatValue(current: number, units: number, perUnit: number): number {
+  return Math.round(current * (1 + units * perUnit) * 10000) / 10000;
+}
+
+/** A tower's Hash Efficiency (1 with no picks). */
+export function getTowerHashEfficiency(slots: TowerSlotEntry[] | undefined): number {
+  const slot = slots?.find((s) => s.kind === 'stat' && s.entryId === 'hash_efficiency');
+  if (!slot) return 1;
+  return slot.value ?? 1 + slot.boostTotal * GENERIC_STATS.hash_efficiency.perBoostUnit;
+}
+
 export function getCritMultiplier(boostTotal: number): number {
   return BASE_TOWER_CONFIG.baseCritMultiplier + boostTotal * (GENERIC_STATS.crit.secondaryPerBoostUnit ?? 0);
 }
@@ -199,8 +217,9 @@ function formatStatValue(statId: GenericStatId, val: number): string {
     case 'accuracy':
     case 'crit':
     case 'corruption':
-    case 'hash_efficiency':
       return `${Math.round(val * 100)}%`;
+    case 'hash_efficiency':
+      return `x${val.toFixed(2)}`;
   }
 }
 
@@ -259,7 +278,7 @@ export function buildOfferCard(
     } else if (statId === 'corruption') {
       effectDeltaText = `+${Math.round(deltaVal * 100)}% armor ignored`;
     } else if (statId === 'hash_efficiency') {
-      effectDeltaText = `-${Math.round(deltaVal * 100)}% upkeep`;
+      effectDeltaText = `+${Math.round((resultingTotal - currentTotal) * def.perBoostUnit * 100)}% efficiency`;
     } else if (statId === 'attack_speed') {
       effectDeltaText = `+${deltaVal.toFixed(2)}/s`;
     } else if (statId === 'range') {

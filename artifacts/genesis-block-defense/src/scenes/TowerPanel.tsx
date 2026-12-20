@@ -27,7 +27,7 @@ import {
 } from '@/data/bannerRules';
 import { BANNER_RARITIES, type AutoPickFallback } from '@/data/banners';
 import { COMBAT_CONFIG } from '@/data/simulation';
-import { evaluateTowerSkill } from '@/systems/bannerSystem';
+import { evaluateTowerSkill, getTowerHashEfficiency } from '@/systems/bannerSystem';
 import { MERGE_CONFIG, POOL_AURA_TEXT, getPoolAura, getSlotsForTier } from '@/data/pools';
 import { Section, Stat, fmt } from './ui';
 
@@ -171,6 +171,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                         </div>
                         <div className="mono text-[9px] text-[hsl(var(--muted-foreground))]">
                           {slot.kind === 'skill' ? 'SKILL' : 'STAT'} · Boost {slot.boostTotal}
+                          {slot.entryId === 'hash_efficiency' ? ` · x${getTowerHashEfficiency([slot]).toFixed(2)}` : ''}
                           {skillDef?.fractional && skillEval
                             ? ` · +${skillEval.wholeSteps} (${skillEval.effectiveValue.toFixed(2)})`
                             : ''}

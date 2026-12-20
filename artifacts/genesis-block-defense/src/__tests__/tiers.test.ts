@@ -3,6 +3,7 @@ import { GameEngine } from '@/core/state';
 import { getTileCellsOf } from '@/systems/tileGen';
 import { getTierStatPoints, getTowerTypeStats } from '@/data/towers';
 import { getSlotsForTier } from '@/data/pools';
+import { compoundStatValue } from '@/systems/bannerSystem';
 
 function place(engine: GameEngine) {
   for (const tile of engine.state.tiles) for (const c of getTileCellsOf(tile)) if (engine.canPlaceTowerAt(c)) return engine.placeTower(c)!;
@@ -49,13 +50,13 @@ describe('rig tiers', () => {
 });
 
 describe('hash efficiency', () => {
-  it('cuts tower energy upkeep by 10% per boost unit, max 60%', () => {
+  it('starts at 1 and compounds against the current value; energy upkeep is divided by it', () => {
+    expect(compoundStatValue(1, 5, 0.1)).toBeCloseTo(1.5, 4);
+    expect(compoundStatValue(1.5, 1, 0.1)).toBeCloseTo(1.65, 4);
     const engine = new GameEngine(7);
     const t = place(engine);
     const base = engine.getTowerEnergyUse(t);
-    t.slots = [{ kind: 'stat', entryId: 'hash_efficiency', boostTotal: 2 } as never];
-    expect(engine.getTowerEnergyUse(t)).toBeCloseTo(base * 0.8, 1);
-    t.slots = [{ kind: 'stat', entryId: 'hash_efficiency', boostTotal: 10 } as never];
-    expect(engine.getTowerEnergyUse(t)).toBeCloseTo(base * 0.4, 1);
+    t.slots = [{ kind: 'stat', entryId: 'hash_efficiency', boostTotal: 6, value: 1.65 } as never];
+    expect(engine.getTowerEnergyUse(t)).toBeCloseTo(base / 1.65, 1);
   });
 });

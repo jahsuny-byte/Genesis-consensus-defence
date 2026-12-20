@@ -31,6 +31,7 @@ import {
   getDifficultyHpMultiplier,
   type DifficultyConfig,
   type DifficultyPresetId,
+  GENERIC_STATS,
 } from '@/data/bannerRules';
 import {
   BANNER_CONFIG,
@@ -44,7 +45,7 @@ import {
   type BannerToken,
   type EventBannerRouting,
 } from '@/data/banners';
-import { evaluateGenericStat, generateTowerBannerOffer } from '@/systems/bannerSystem';
+import { compoundStatValue, generateTowerBannerOffer, getTowerHashEfficiency } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
@@ -1023,11 +1024,9 @@ export class GameEngine {
     return true;
   }
 
-  /** Energy a tower draws each wave: its tier's draw, cut by Hash Efficiency (max 60%). */
+  /** Energy a tower draws each wave: its tier's draw divided by its Hash Efficiency (starts at 1). */
   public getTowerEnergyUse(tower: CombatTower): number {
-    const boost = (tower.slots ?? []).reduce((sum, s) => (s.kind === 'stat' && s.entryId === 'hash_efficiency' ? sum + s.boostTotal : sum), 0);
-    const cut = evaluateGenericStat('hash_efficiency', boost, this.state.difficultyConfig).effectiveValue;
-    return Math.round(getTowerEnergyDraw(tower.tier ?? 1) * Math.max(0, 1 - cut) * 10) / 10;
+    return Math.round((getTowerEnergyDraw(tower.tier ?? 1) / getTowerHashEfficiency(tower.slots)) * 10) / 10;
   }
 
   /** Energy draw and hash of all towers for the next wave. */
@@ -1684,6 +1683,7 @@ export class GameEngine {
           entryId: card.entryId,
           kind: card.entryKind,
           boostTotal: card.boostDelta,
+          ...(card.entryId === 'hash_efficiency' ? { value: compoundStatValue(1, card.boostDelta, GENERIC_STATS.hash_efficiency.perBoostUnit) } : {}),
           picks: 1,
           lastPick: this.state.nextEntitySeq++,
         });
@@ -1691,6 +1691,9 @@ export class GameEngine {
     } else {
       const slot = tower.slots[card.slotIndex];
       if (slot && slot.entryId === card.entryId) {
+        if (slot.entryId === 'hash_efficiency') {
+          slot.value = compoundStatValue(getTowerHashEfficiency([slot]), card.boostDelta, GENERIC_STATS.hash_efficiency.perBoostUnit);
+        }
         slot.boostTotal = Number((slot.boostTotal + card.boostDelta).toFixed(4));
         slot.picks = (slot.picks ?? 1) + 1;
         slot.lastPick = this.state.nextEntitySeq++;
