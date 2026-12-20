@@ -464,7 +464,7 @@ export function resolveTowerAttack(
     const decay = decaySkill ? decaySkill.effectiveValue : 0.5;
     const pierceDmgRatio = Math.min(1.0, Math.max(0.1, 1 - decay));
     const rangeDecay = Math.min(0.95, (def.params.pierceRangeDecay ?? 0.5) + (rangeRetainSkill?.effectiveValue ?? 0));
-    const maxPierces = 2 + (countSkill?.wholeSteps ?? 0);
+    const maxPierces = 1 + (countSkill?.wholeSteps ?? 0);
 
     const dx = primaryTarget.x - tower.x;
     const dy = primaryTarget.y - tower.y;
