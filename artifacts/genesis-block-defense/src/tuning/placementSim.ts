@@ -10,7 +10,7 @@ import { computeRoutes, goalTile } from '@/systems/board';
 const isMempool = (c: HexCoord) => hexDistance(c, { q: 0, r: 0 }) <= TRI_SIDE;
 import { TRI_SIDE } from '@/core/tri';
 import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
-import { BASE_TOWER_CONFIG } from '@/data/towers';
+import { getTowerTypeStats, BASE_TOWER_CONFIG } from '@/data/towers';
 
 export type Placement = 'well' | 'poor';
 
@@ -35,8 +35,7 @@ export interface PlacementWaveResult {
 }
 
 function coverRadius(type: AttackModifierId): number {
-  const bonus = ATTACK_MODIFIERS[type]?.params.longRangeBonusHex ?? 0;
-  return Math.max(1, Math.floor(BASE_TOWER_CONFIG.baseRangeHex + bonus));
+  return Math.max(1, Math.floor(BASE_TOWER_CONFIG.baseRangeHex * getTowerTypeStats(type).range / 100));
 }
 
 /** Path coverage of every buildable cell for a tower type. */

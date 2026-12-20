@@ -80,6 +80,46 @@ export function getTowerTypeCost(
  * Hash mined = rated damage per second (full uptime, no banners). Energy rises faster
  * than damage so top tiers are strong but power-hungry. All numbers are placeholders.
  */
+/** Per-type stats as a percentage of BASE_TOWER_CONFIG (100 = the setting). */
+export interface TowerTypeStatPercents {
+  /** 1 - damage per hit */
+  damage: number;
+  /** 2 - shots per second */
+  attackSpeed: number;
+  /** 3 - range */
+  range: number;
+  /** 4 - accuracy */
+  accuracy: number;
+  /** 5 - crit chance */
+  crit: number;
+}
+
+/** Tower letters A-F, in order. */
+export const TOWER_TYPE_LETTERS = [
+  ['A', 'chain'],
+  ['B', 'penetration'],
+  ['C', 'splash'],
+  ['D', 'dot'],
+  ['E', 'armor_reduction'],
+  ['F', 'long_range'],
+] as const;
+
+export const TOWER_TYPE_STATS: Record<string, TowerTypeStatPercents> = {
+  chain: { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 },
+  penetration: { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 },
+  splash: { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 },
+  dot: { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 },
+  armor_reduction: { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 },
+  long_range: { damage: 180, attackSpeed: 55, range: 250, accuracy: 100, crit: 100 },
+};
+
+const FULL_STATS: TowerTypeStatPercents = { damage: 100, attackSpeed: 100, range: 100, accuracy: 100, crit: 100 };
+
+/** Stat percentages for a tower type (unknown types get 100% everywhere). */
+export function getTowerTypeStats(type: string | undefined): TowerTypeStatPercents {
+  return (type && TOWER_TYPE_STATS[type]) || FULL_STATS;
+}
+
 export const TOWER_TIER_CONFIG = {
   maxTier: 4,
   names: ['', 'CPU', 'GPU', 'FPGA', 'ASIC'] as string[],

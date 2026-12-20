@@ -19,7 +19,7 @@ import {
   STORAGE_TIERS,
 } from '@/data/economy';
 import { ATTACK_MODIFIERS, IMPLEMENTED_ATTACK_MODIFIER_IDS, type AttackModifierId } from '@/data/modifiers';
-import { BASE_TOWER_CONFIG, TOWER_UPKEEP_CONFIG, getTowerTypeCost } from '@/data/towers';
+import { BASE_TOWER_CONFIG, TOWER_UPKEEP_CONFIG, getTowerTypeCost, getTowerTypeStats } from '@/data/towers';
 import { WAVE_CONFIG, getWaveBaselineHp } from '@/data/waves';
 import { computeWaveProductionPreview, createInitialEconomyState, type EconomyState } from '@/systems/economy';
 import { BALANCE_CONFIG } from '@/data/balance';
@@ -64,8 +64,9 @@ export function getTowerTypeDpsFactor(type: AttackModifierId, others: number): n
     case 'long_range': {
       // Slow heavy shots; extra reach keeps creeps in range longer
       // (half credit, since range past the path is wasted).
-      const base = (p.relayDamageMult ?? 1.8) * (p.relaySpeedMult ?? 0.55);
-      const reach = (BASE_TOWER_CONFIG.baseRangeHex + (p.longRangeBonusHex ?? 1.5)) / Math.max(0.5, BASE_TOWER_CONFIG.baseRangeHex);
+      const f = getTowerTypeStats('long_range');
+      const base = (f.damage / 100) * (f.attackSpeed / 100);
+      const reach = f.range / 100;
       return base * (1 + (reach - 1) * 0.5);
     }
     case 'dot':

@@ -1,6 +1,6 @@
 import { isSkillRetired } from '@/data/bannerRules';
 import { HEX_SIZE } from '@/core/hex';
-import { BASE_TOWER_CONFIG, type TargetingPriority, getTierDamageMult } from '@/data/towers';
+import { BASE_TOWER_CONFIG, type TargetingPriority, getTierDamageMult, getTowerTypeStats } from '@/data/towers';
 import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
 import { MERGE_CONFIG } from '@/data/pools';
 import {
@@ -73,8 +73,7 @@ export function computeTowerStats(
   support?: TowerSupport | null,
 ): TowerEffectiveStats {
   const isPool = !!tower.poolTypes && tower.poolTypes.length >= 2;
-  const relay = (tower.attackModifiers.long_range ?? 0) > 0;
-  const relayParams = ATTACK_MODIFIERS.long_range.params;
+  const pct = getTowerTypeStats(Object.keys(tower.attackModifiers)[0]);
   let damage = evaluateGenericStat('damage', getStatBoost(tower, 'damage'), difficulty).effectiveValue;
   const lineDmg = getSkillEffect(tower, 'pierce_line_damage', difficulty);
   const searingDmg = getSkillEffect(tower, 'dot_searing_amp', difficulty);
@@ -82,7 +81,7 @@ export function computeTowerStats(
   damage *= 1 + lineDmg + searingDmg + sunderDmg;
   if (isPool) damage *= MERGE_CONFIG.poolDamageMult;
   damage *= getTierDamageMult(tower.tier);
-  if (relay) damage *= relayParams.relayDamageMult ?? 1;
+  damage *= pct.damage / 100;
   if (support) damage *= 1 + support.damageBonus;
 
   let attackSpeed = evaluateGenericStat('attack_speed', getStatBoost(tower, 'attack_speed'), difficulty).effectiveValue;
@@ -90,7 +89,7 @@ export function computeTowerStats(
   const tempoSpd = getSkillEffect(tower, 'aura_harmonic_haste', difficulty);
   attackSpeed *= 1 + surgeSpd + tempoSpd + getSkillEffect(tower, 'relay_cadence', difficulty);
   if (isPool) attackSpeed *= MERGE_CONFIG.poolSpeedMult;
-  if (relay) attackSpeed *= relayParams.relaySpeedMult ?? 1;
+  attackSpeed *= pct.attackSpeed / 100;
   if (support) attackSpeed *= 1 + support.speedBonus;
   const spdCap = difficulty.statCapOverrides.attack_speed ?? 5.0;
   attackSpeed = Math.min(spdCap, attackSpeed);
@@ -99,16 +98,16 @@ export function computeTowerStats(
   }
 
   let rangeHex = evaluateGenericStat('range', getStatBoost(tower, 'range'), difficulty).effectiveValue;
+  rangeHex += BASE_TOWER_CONFIG.baseRangeHex * (pct.range / 100 - 1);
   rangeHex += getSkillEffect(tower, 'pierce_velocity', difficulty);
   rangeHex += getSkillEffect(tower, 'aura_wide_field', difficulty);
   rangeHex += getSkillEffect(tower, 'relay_reach', difficulty);
-  if (relay) rangeHex += relayParams.longRangeBonusHex ?? 0;
   if (support) rangeHex += support.rangeBonus;
   const rngCap = difficulty.statCapOverrides.range ?? 8.0;
   rangeHex = Math.min(rngCap, rangeHex);
 
-  const accuracy = evaluateGenericStat('accuracy', getStatBoost(tower, 'accuracy'), difficulty).effectiveValue;
-  const critChance = evaluateGenericStat('crit', getStatBoost(tower, 'crit'), difficulty).effectiveValue;
+  const accuracy = evaluateGenericStat('accuracy', getStatBoost(tower, 'accuracy'), difficulty).effectiveValue + BASE_TOWER_CONFIG.baseAccuracy * (pct.accuracy / 100 - 1);
+  const critChance = evaluateGenericStat('crit', getStatBoost(tower, 'crit'), difficulty).effectiveValue + BASE_TOWER_CONFIG.baseCritChance * (pct.crit / 100 - 1);
   let critMultiplier = getCritMultiplier(getStatBoost(tower, 'crit'));
   const corruption = evaluateGenericStat('corruption', getStatBoost(tower, 'corruption'), difficulty).effectiveValue;
   const hashEfficiency = evaluateGenericStat('hash_efficiency', getStatBoost(tower, 'hash_efficiency'), difficulty).effectiveValue;

@@ -217,7 +217,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     name: 'Relay Rig',
     shortLabel: 'RELAY',
     description:
-      'Long range, single target. +1.5 range, heavy slow shots: x1.8 damage, x0.55 fire rate.',
+      'Long range, single target. Heavy, slow shots.',
     ultimateName: 'Tile-Wide Watchtower',
     ultimateDescription: 'Tile-wide range prioritizing highest HP.',
     maxLevel: 5,
@@ -225,11 +225,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     implemented: true,
     color: 0x94a3b8,
     accentHex: '#94a3b8',
-    params: {
-      longRangeBonusHex: 1.5,
-      relayDamageMult: 1.8,
-      relaySpeedMult: 0.55,
-    },
+    params: {},
   },
 };
 

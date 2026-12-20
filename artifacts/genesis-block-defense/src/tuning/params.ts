@@ -2,7 +2,8 @@ import { DIFFICULTY_PRESETS } from '@/data/bannerRules';
 import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { ECONOMY_CONFIG, POWER_SOURCES, POWER_SOURCE_ORDER } from '@/data/economy';
 import { CENTER_BIAS, DEAD_END, MAZE_CONFIG } from '@/data/tileBias';
-import { BASE_TOWER_CONFIG, TOWER_TIER_CONFIG } from '@/data/towers';
+import { BASE_TOWER_CONFIG, TOWER_TIER_CONFIG, TOWER_TYPE_LETTERS, TOWER_TYPE_STATS } from '@/data/towers';
+import { ATTACK_MODIFIERS } from '@/data/modifiers';
 import { BOT_CONFIG, TUNING } from '@/data/tuning';
 import { WAVE_CONFIG } from '@/data/waves';
 import { BALANCE_CONFIG } from '@/data/balance';
@@ -69,6 +70,7 @@ export const SECTIONS = [
   'Sends',
   'Market',
   'Coin supply',
+  'Tower types (% of base)',
 ] as const;
 
 const S = SECTIONS;
@@ -221,6 +223,24 @@ export const PARAMS: TuneParam[] = [
   { id: 'tier.4.energy', label: 'Tier 4 (ASIC) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[4], set: (v: number) => { TOWER_TIER_CONFIG.energy[4] = v; } },
   { id: 'tier.4.damage', label: 'Tier 4 (ASIC) damage x', section: S[7], min: 1, max: 20, step: 0.1, get: () => TOWER_TIER_CONFIG.damageMult[4], set: (v: number) => { TOWER_TIER_CONFIG.damageMult[4] = v; } },
   { id: 'tier.4.cost', label: 'Tier 4 (ASIC) upgrade cost (x tower cost)', section: S[7], min: 0, max: 50, step: 0.5, get: () => TOWER_TIER_CONFIG.upgradeCostMult[4], set: (v: number) => { TOWER_TIER_CONFIG.upgradeCostMult[4] = v; } },
+
+  ...TOWER_TYPE_LETTERS.flatMap(([letter, type]) =>
+    ([
+      ['damage', '1 damage per hit'],
+      ['attackSpeed', '2 shots per second'],
+      ['range', '3 range'],
+      ['accuracy', '4 accuracy'],
+      ['crit', '5 crit chance'],
+    ] as const).map(([key, name], i) => ({
+      id: `type.${type}.${key}`,
+      label: `${letter}${i + 1} ${ATTACK_MODIFIERS[type].name}: ${name} (%)`,
+      section: 'Tower types (% of base)',
+      min: 0, max: 500, step: 5, int: true,
+      help: '100 = the base setting in Tower power / Wave length.',
+      get: () => TOWER_TYPE_STATS[type][key],
+      set: (v: number) => { TOWER_TYPE_STATS[type][key] = v; },
+    })),
+  ),
 
   // Map generation
   { id: 'map.rockShare', label: 'Rock share per tile', section: S[8], min: 0, max: 0.6, step: 0.01, help: 'Share of free tile cells that start as rocks.', ...field(MAZE_CONFIG, 'obstacleShare') },
