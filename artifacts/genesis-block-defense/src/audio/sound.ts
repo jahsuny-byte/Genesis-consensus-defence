@@ -24,8 +24,8 @@ const FIRE_SOUND: Record<string, string> = {
 
 /** Shortest gap between two plays of the same sound, in seconds, so busy waves don't pile up. */
 const MIN_GAP: Record<string, number> = {
-  arc_zap: 0.07, rail_shot: 0.07, thermal_boom: 0.12, burn_hiss: 0.1, shred_rasp: 0.08,
-  relay_shot: 0.1, sign: 0.05, leak: 0.12, ui_click: 0.03,
+  arc_zap: 0.07, rail_shot: 0.15, thermal_boom: 0.12, burn_hiss: 0.1, shred_rasp: 0.08,
+  relay_shot: 0.2, sign: 0.05, leak: 0.12, ui_click: 0.03,
 };
 const MAX_VOICES = 24;
 
