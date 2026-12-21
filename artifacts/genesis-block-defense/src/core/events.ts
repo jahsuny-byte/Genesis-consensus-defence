@@ -63,6 +63,8 @@ export type VisualEffect =
 export type SfxCue =
   | 'fire'
   | 'sign'
+  | 'sign_heavy'
+  | 'boss_death'
   | 'leak'
   | 'place_tower'
   | 'place_plant'

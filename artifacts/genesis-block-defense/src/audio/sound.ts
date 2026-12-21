@@ -9,7 +9,7 @@ const VARIANTS: Record<string, number> = {
   arc_zap: 4, rail_shot: 4, thermal_boom: 4, burn_hiss: 4, shred_rasp: 4, relay_shot: 4,
   sign: 4, leak: 4, wave_start: 2, wave_complete: 2, game_over: 1, place_tower: 4,
   place_plant: 4, upgrade: 4, sell: 4, banner_open: 4, banner_pick: 4, brownout: 2,
-  ui_click: 4, error: 4,
+  ui_click: 4, error: 4, sign_heavy: 4, boss_death: 2,
 };
 
 /** Tower type -> its firing sound. */
@@ -25,7 +25,7 @@ const FIRE_SOUND: Record<string, string> = {
 /** Shortest gap between two plays of the same sound, in seconds, so busy waves don't pile up. */
 const MIN_GAP: Record<string, number> = {
   arc_zap: 0.07, rail_shot: 0.15, thermal_boom: 0.12, burn_hiss: 0.1, shred_rasp: 0.08,
-  relay_shot: 0.2, sign: 0.05, leak: 0.12, ui_click: 0.03,
+  relay_shot: 0.2, sign: 0.05, sign_heavy: 0.1, boss_death: 1, leak: 0.12, ui_click: 0.03,
 };
 const MAX_VOICES = 24;
 

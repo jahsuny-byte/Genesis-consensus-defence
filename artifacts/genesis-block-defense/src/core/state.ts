@@ -925,7 +925,9 @@ export class GameEngine {
     bountyMult: number,
   ): void {
     const def = ENEMY_DEFINITIONS[enemy.type];
-    this.events.emit('sfx', { cue: 'sign' });
+    // Boss gets its own death sound; tough creeps (3x HP or more) get a heavier stamp.
+    const deathCue = def.flags.boss ? 'boss_death' : def.hpMultiplier >= 3 ? 'sign_heavy' : 'sign';
+    this.events.emit('sfx', { cue: deathCue });
     const activeTile = this.state.activeWaveTileId
       ? this.tileMap.get(this.state.activeWaveTileId)
       : null;
