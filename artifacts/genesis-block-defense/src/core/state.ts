@@ -49,6 +49,7 @@ import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompou
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
+  getTowerHashOutput,
   getTierName,
   getTierUpgradeCost,
   TOWER_TIER_CONFIG,
@@ -981,10 +982,9 @@ export class GameEngine {
   }
 
   /** Hash a tower mines per wave: its rated damage per second (full uptime, no banners). */
+  /** Hash a tower mines per wave: set by its rig tier only, not by damage. */
   public getTowerHashRate(tower: CombatTower): number {
-    const rated = { ...tower, slots: [], poolTypes: undefined } as CombatTower;
-    const s = computeTowerStats(rated, false, this.state.difficultyConfig);
-    return Math.round(s.damage * s.attackSpeed * 10) / 10;
+    return getTowerHashOutput(tower.tier ?? 1);
   }
 
   /** Fiat to upgrade this tower to the next rig tier, or null at max tier. */

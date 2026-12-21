@@ -127,6 +127,8 @@ export const TOWER_TIER_CONFIG = {
   slots: [0, 1, 2, 2, 3] as number[],
   /** Percentage points added to every type stat (1-5) per tier above CPU. */
   statPointsPerTier: 5,
+  /** Hash mined per wave by tier. Not tied to damage. Higher tiers mine more per unit of energy. */
+  hashRate: [0, 20, 60, 180, 500] as number[],
   /** Energy drawn per wave by tier. */
   energy: [0, 10, 22, 45, 90] as number[],
   /** Upgrade fiat cost into this tier, as a multiple of the tower type's base cost. */
@@ -140,6 +142,10 @@ export const TOWER_POWER_CONFIG = { energyByTier: TOWER_TIER_CONFIG.energy };
 
 function tierIndex(tier: number | undefined): number {
   return Math.max(1, Math.min(TOWER_TIER_CONFIG.maxTier, tier ?? 1));
+}
+
+export function getTowerHashOutput(tier: number = 1): number {
+  return TOWER_TIER_CONFIG.hashRate[tierIndex(tier)];
 }
 
 export function getTowerEnergyDraw(tier: number = 1): number {

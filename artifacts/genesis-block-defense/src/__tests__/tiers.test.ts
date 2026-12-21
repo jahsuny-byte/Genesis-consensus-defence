@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '@/core/state';
 import { getTileCellsOf } from '@/systems/tileGen';
-import { getTierStatPoints, getTowerTypeStats } from '@/data/towers';
+import { getTierStatPoints } from '@/data/towers';
 import { getSlotsForTier } from '@/data/pools';
 import { compoundStatValue } from '@/systems/bannerSystem';
 
@@ -33,9 +33,8 @@ describe('rig tiers', () => {
       if (tok) seen.push(tok.rarity);
     }
     expect(engine.getTierUpgradeCost(t)).toBeNull();
-    const b = getTowerTypeStats(t.towerType);
-    const ratio = ((b.damage + 15) * (b.attackSpeed + 15)) / (b.damage * b.attackSpeed);
-    expect(engine.getTowerHashRate(t)).toBeCloseTo(hash1 * ratio, 0);
+    expect(hash1).toBe(20);
+    expect(engine.getTowerHashRate(t)).toBe(500);
     expect(seen).toEqual(['common', 'rare', 'epic']);
   });
 
