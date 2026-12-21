@@ -45,7 +45,7 @@ import {
   type BannerToken,
   type EventBannerRouting,
 } from '@/data/banners';
-import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getTowerHashEfficiency, isCompoundEntry } from '@/systems/bannerSystem';
+import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getTowerSkillHashDraw, isCompoundEntry } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
@@ -1024,9 +1024,14 @@ export class GameEngine {
     return true;
   }
 
-  /** Energy a tower draws each wave: its tier's draw divided by its Hash Efficiency (starts at 1). */
+  /** Energy a tower draws each wave for upkeep: set by its rig tier only. */
   public getTowerEnergyUse(tower: CombatTower): number {
-    return Math.round((getTowerEnergyDraw(tower.tier ?? 1) / getTowerHashEfficiency(tower.slots)) * 10) / 10;
+    return getTowerEnergyDraw(tower.tier ?? 1);
+  }
+
+  /** Skill hash this tower draws from the player's shared pool each wave (Hash Efficiency divides it). */
+  public getTowerSkillHashDraw(tower: CombatTower): number {
+    return getTowerSkillHashDraw(tower.slots);
   }
 
   /** Energy draw and hash of all towers for the next wave. */

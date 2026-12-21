@@ -1,4 +1,4 @@
-import { DIFFICULTY_PRESETS } from '@/data/bannerRules';
+import { DIFFICULTY_PRESETS, SKILL_HASH_CONFIG } from '@/data/bannerRules';
 import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { ECONOMY_CONFIG, POWER_SOURCES, POWER_SOURCE_ORDER } from '@/data/economy';
 import { CENTER_BIAS, DEAD_END, MAZE_CONFIG } from '@/data/tileBias';
@@ -218,6 +218,7 @@ export const PARAMS: TuneParam[] = [
   { id: 'tier.2.hash', label: 'Tier 2 (GPU) hash per wave', section: S[7], min: 0, max: 5000, step: 1, int: true, help: 'Hash this tier mines each wave. Not tied to damage.', get: () => TOWER_TIER_CONFIG.hashRate[2], set: (v: number) => { TOWER_TIER_CONFIG.hashRate[2] = v; } },
   { id: 'tier.3.hash', label: 'Tier 3 (FPGA) hash per wave', section: S[7], min: 0, max: 5000, step: 1, int: true, help: 'Hash this tier mines each wave. Not tied to damage.', get: () => TOWER_TIER_CONFIG.hashRate[3], set: (v: number) => { TOWER_TIER_CONFIG.hashRate[3] = v; } },
   { id: 'tier.4.hash', label: 'Tier 4 (ASIC) hash per wave', section: S[7], min: 0, max: 5000, step: 1, int: true, help: 'Hash this tier mines each wave. Not tied to damage.', get: () => TOWER_TIER_CONFIG.hashRate[4], set: (v: number) => { TOWER_TIER_CONFIG.hashRate[4] = v; } },
+  { id: 'skill.hashCostPerUnit', label: 'Skill hash cost per boost unit', section: S[7], min: 0, max: 500, step: 1, int: true, help: 'Hash per wave each boost unit on a skill costs, before Hash Efficiency. Placeholder.', get: () => SKILL_HASH_CONFIG.costPerUnit, set: (v: number) => { SKILL_HASH_CONFIG.costPerUnit = v; } },
   { id: 'tier.1.energy', label: 'Tier 1 (CPU) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[1], set: (v: number) => { TOWER_TIER_CONFIG.energy[1] = v; } },
   { id: 'tier.2.energy', label: 'Tier 2 (GPU) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[2], set: (v: number) => { TOWER_TIER_CONFIG.energy[2] = v; } },
   { id: 'tier.2.cost', label: 'Tier 2 (GPU) upgrade cost (x tower cost)', section: S[7], min: 0, max: 50, step: 0.5, get: () => TOWER_TIER_CONFIG.upgradeCostMult[2], set: (v: number) => { TOWER_TIER_CONFIG.upgradeCostMult[2] = v; } },

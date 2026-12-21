@@ -113,7 +113,7 @@ export const GENERIC_STATS: Record<GenericStatId, GenericStatDef> = {
     id: 'hash_efficiency',
     name: 'Hash Efficiency',
     shortLabel: 'HEFF',
-    description: 'Tower stat that starts at 1. Each pick raises it by 10% of its current value per boost unit. Energy upkeep is divided by it.',
+    description: 'Tower stat that starts at 1. Each pick raises it by 10% of its current value per boost unit. The tower\'s skill hash cost is divided by it.',
     accentHex: '#2dd4bf',
     perBoostUnit: 0.1,
     diminishingReturns: false,
@@ -200,6 +200,9 @@ export type SkillEffectKey =
   | 'relay_reach'
   | 'relay_mark'
   | 'relay_cadence';
+
+/** Skill hash cost (placeholder): hash per wave for each boost unit on a skill, before Hash Efficiency. */
+export const SKILL_HASH_CONFIG = { costPerUnit: 25 };
 
 export interface TowerSkillDef {
   id: SkillEffectKey;

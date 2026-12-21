@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { AlertTriangle, Archive, Dices, Gift, GripHorizontal, Sparkles, X } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
 import { BANNER_RARITIES } from '@/data/banners';
+import { getCardHashText } from '@/systems/bannerSystem';
 
 export function BannerModal({ engine, state }: { engine: GameEngine; state: GameState }) {
   const b = state.activeBanner;
@@ -150,6 +151,9 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
                   </div>
                   <div className="mono text-[11px] text-[var(--cyan)] font-semibold">
                     Total: {c.resultingEffectText}
+                  </div>
+                  <div className="mono text-[11px] text-[var(--amber)]" data-testid="text-card-hash">
+                    {getCardHashText(c, tower?.slots)}
                   </div>
                 </div>
 

@@ -4,6 +4,7 @@ import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
 import {
   GENERIC_STATS,
   GENERIC_STAT_IDS,
+  SKILL_HASH_CONFIG,
   TOWER_SKILLS,
   getEntryRarityBoost,
   getSkillsForTowerType,
@@ -236,6 +237,35 @@ export function getCompoundValue(slots: TowerSlotEntry[] | undefined, entryId: s
   const slot = slots?.find((s) => s.entryId === entryId);
   if (!slot) return base;
   return slot.value ?? compoundStatValue(base, slot.boostTotal, getCompoundPerUnit(entryId));
+}
+
+/** Hash per wave one skill slot costs: boost units x cost per unit, divided by Hash Efficiency. */
+export function getSkillHashCost(boostTotal: number, efficiency: number): number {
+  return Math.round((boostTotal * SKILL_HASH_CONFIG.costPerUnit / Math.max(efficiency, 1e-6)) * 10) / 10;
+}
+
+/** Total skill hash a tower draws from the player's shared pool each wave. */
+export function getTowerSkillHashDraw(slots: TowerSlotEntry[] | undefined): number {
+  const eff = getTowerHashEfficiency(slots);
+  let total = 0;
+  for (const s of slots ?? []) if (s.kind === 'skill') total += getSkillHashCost(s.boostTotal, eff);
+  return Math.round(total * 10) / 10;
+}
+
+/** Card line showing the tower's skill hash draw before and after this pick. */
+export function getCardHashText(card: BannerOfferCard, slots: TowerSlotEntry[] | undefined): string {
+  const before = getTowerSkillHashDraw(slots);
+  const next: TowerSlotEntry[] = (slots ?? []).map((s) => ({ ...s }));
+  const existing = next.find((s) => s.entryId === card.entryId);
+  if (existing) {
+    existing.boostTotal = card.resultingTotal;
+    if (card.entryId === 'hash_efficiency') existing.value = compoundStatValue(getTowerHashEfficiency(slots), card.boostDelta, getCompoundPerUnit(card.entryId));
+  } else {
+    next.push({ kind: card.entryKind, entryId: card.entryId, boostTotal: card.boostDelta,
+      ...(card.entryId === 'hash_efficiency' ? { value: compoundStatValue(1, card.boostDelta, getCompoundPerUnit(card.entryId)) } : {}) } as TowerSlotEntry);
+  }
+  const after = getTowerSkillHashDraw(next);
+  return `Hash cost ${before} → ${after} H/w`;
 }
 
 /** A tower's Hash Efficiency (1 with no picks). */

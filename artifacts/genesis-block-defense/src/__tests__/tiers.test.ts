@@ -1,3 +1,4 @@
+import { SKILL_HASH_CONFIG } from '@/data/bannerRules';
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '@/core/state';
 import { getTileCellsOf } from '@/systems/tileGen';
@@ -49,13 +50,18 @@ describe('rig tiers', () => {
 });
 
 describe('hash efficiency', () => {
-  it('starts at 1 and compounds against the current value; energy upkeep is divided by it', () => {
+  it('starts at 1 and compounds against the current value; skill hash cost is divided by it, energy is not', () => {
     expect(compoundStatValue(1, 5, 0.1)).toBeCloseTo(1.5, 4);
     expect(compoundStatValue(1.5, 1, 0.1)).toBeCloseTo(1.65, 4);
     const engine = new GameEngine(7);
     const t = place(engine);
     const base = engine.getTowerEnergyUse(t);
     t.slots = [{ kind: 'stat', entryId: 'hash_efficiency', boostTotal: 6, value: 1.65 } as never];
-    expect(engine.getTowerEnergyUse(t)).toBeCloseTo(base / 1.65, 1);
+    expect(engine.getTowerEnergyUse(t)).toBe(base);
+    t.slots = [
+      { kind: 'skill', entryId: 'chain_bounces', boostTotal: 2 } as never,
+      { kind: 'stat', entryId: 'hash_efficiency', boostTotal: 5, value: 1.5 } as never,
+    ];
+    expect(engine.getTowerSkillHashDraw(t)).toBeCloseTo((2 * SKILL_HASH_CONFIG.costPerUnit) / 1.5, 1);
   });
 });
