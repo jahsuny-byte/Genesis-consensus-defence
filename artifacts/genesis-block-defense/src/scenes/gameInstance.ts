@@ -11,6 +11,8 @@ export function getGameEngine(): GameEngine {
   if (!singletonEngine) {
     singletonEngine = new GameEngine(1337);
     singletonMatch = new Match(singletonEngine);
+    // Dev-only handle for visual checks from the browser console
+    if (import.meta.env.DEV) (window as unknown as { __engine?: GameEngine }).__engine = singletonEngine;
   }
   return singletonEngine;
 }
@@ -39,7 +41,7 @@ export function mountPhaserGame(
     parent,
     width: parent.clientWidth || window.innerWidth,
     height: parent.clientHeight || window.innerHeight,
-    backgroundColor: '#070b14',
+    backgroundColor: '#c9b183',
     scale: {
       mode: Phaser.Scale.RESIZE,
       autoCenter: Phaser.Scale.CENTER_BOTH,

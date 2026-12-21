@@ -67,7 +67,7 @@ function App() {
   const showTower = towerOpen || !!state.selectedTowerId;
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#070b14] text-[hsl(var(--foreground))]">
+    <div className="fixed inset-0 overflow-hidden bg-[#1e1a16] text-[hsl(var(--foreground))]">
       <div ref={hostRef} className="fixed inset-0" data-testid="canvas-phaser" />
       <div className="scan" />
       <div className="fixed inset-0 pointer-events-none z-10">

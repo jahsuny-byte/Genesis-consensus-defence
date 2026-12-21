@@ -8,7 +8,7 @@ export const CONSENSUS_CONFIG = {
   /** Number of pools at the table, including the player. */
   poolCount: 6,
   /** Pool colors; index 0 is the player. */
-  poolColors: ['#f7931a', '#3b82f6', '#22c55e', '#ef4444', '#a855f7', '#eab308'],
+  poolColors: ['#B5603A', '#2F4A7A', '#3F7F6B', '#9B2D30', '#5E3A6B', '#C2933A'],
   poolNames: ['You', 'Azure', 'Verdant', 'Crimson', 'Violet', 'Gold'],
   /** Bot pool strength: fraction of their own wave they sign. */
   botSkillMin: 0.55,

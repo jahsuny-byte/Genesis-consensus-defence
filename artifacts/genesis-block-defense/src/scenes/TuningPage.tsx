@@ -289,9 +289,9 @@ export function TuningPage({ engine, onClose }: { engine: GameEngine; onClose: (
   const setLink = (id: string, v: number) => setS({ ...s, links: { ...s.links, [id]: v } });
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#070b14]/97 overflow-auto pointer-events-auto text-[hsl(var(--foreground))]" data-testid="page-tuning">
-      <div className="sticky top-0 z-10 bg-[#070b14] border-b border-[var(--line)] px-4 py-2 flex flex-wrap items-center gap-2">
-        <div className="text-[16px] font-bold tracking-[.1em] mr-2">TUNING</div>
+    <div className="fixed inset-0 z-50 bg-[#1e1a16]/97 overflow-auto pointer-events-auto text-[hsl(var(--foreground))]" data-testid="page-tuning">
+      <div className="sticky top-0 z-10 bg-[#1e1a16] border-b border-[var(--line)] px-4 py-2 flex flex-wrap items-center gap-2">
+        <div className="serif text-[18px] font-bold tracking-[.1em] mr-2">TUNING</div>
         <span className="mono text-[11px] opacity-70">{changedCount} changed, saved in this browser</span>
         <div className="flex-1" />
         <input className="mono text-[11px] bg-[#060a12] border border-[var(--line)] px-2 h-7 w-[140px]" placeholder="Preset name" value={presetName} onChange={(e) => setPresetName(e.target.value)} data-testid="input-preset-name" />

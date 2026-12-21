@@ -22,7 +22,7 @@ export function GameOverModal({ engine, state }: { engine: GameEngine; state: Ga
   return (
     <ModalShell testid="modal-gameover" width={440} accent="var(--danger)">
       <ShieldOff size={28} className="text-[var(--danger)]" />
-      <div className="text-[26px] font-bold tracking-[.1em] mt-2">{youWon ? 'YOU WIN' : `${winner?.name ?? 'A RIVAL'} WINS`}</div>
+      <div className="serif text-[30px] font-bold tracking-[.1em] mt-2">{youWon ? 'YOU WIN' : `${winner?.name ?? 'A RIVAL'} WINS`}</div>
       <div className="text-[13px] text-[hsl(var(--muted-foreground))]">{state.endReason ?? `The chain halted at wave ${state.wave}.`}</div>
       <div className="mt-3 border-t border-[var(--line)]">
         {standings.map((p, i) => (

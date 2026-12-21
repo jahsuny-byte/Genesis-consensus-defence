@@ -42,7 +42,7 @@ export function BannerHubPanel({
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Gift size={15} className="text-[var(--amber)]" />
-          <span className="text-[13px] font-bold tracking-[.08em] uppercase">Banner Hub</span>
+          <span className="serif text-[15px] font-bold tracking-[.08em] uppercase">Banner Hub</span>
         </div>
         <button className="text-[hsl(var(--muted-foreground))] hover:text-white" onClick={onClose} data-testid="button-close-banner-hub">
           <X size={15} />

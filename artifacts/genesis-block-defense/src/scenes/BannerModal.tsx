@@ -73,7 +73,7 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span
-                className="text-[15px] font-bold tracking-[.08em] uppercase truncate"
+                className="serif text-[17px] font-bold tracking-[.08em] uppercase truncate"
                 style={{ color: r.colorHex }}
                 data-testid="text-banner-rarity"
               >

@@ -43,7 +43,7 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
       <div className="panel pointer-events-auto flex items-center gap-2.5 px-2.5 py-2">
         <Hexagon size={20} className="text-[var(--cyan)] shrink-0" />
         <div className="leading-none">
-          <div className="text-[12px] font-bold tracking-[.1em]">GENESIS<span className="text-[var(--cyan)]">/</span>DEFENSE</div>
+          <div className="serif text-[15px] font-bold tracking-[.1em]">GENESIS<span className="text-[var(--cyan)]">/</span>DEFENSE</div>
           <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">SEED #{state.seed}</div>
         </div>
         <div className="border-l border-[var(--line)] pl-2.5 leading-none">

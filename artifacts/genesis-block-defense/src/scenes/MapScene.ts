@@ -26,6 +26,7 @@ import { rotateToWedge } from '@/core/wedge';
 import { TRI_SIDE } from '@/core/tri';
 import { getTileCellsOf, type TileData } from '@/systems/tileGen';
 import { CONSENSUS_CONFIG } from '@/data/consensus';
+import { INK, INK_CSS, SERIF, TOWER_EFFECT, TOWER_PIGMENT, hatchHex, inkHex, makeParchmentTexture, mix, towerGlyph } from './ledgerStyle';
 
 const hexColor = (c: string): number => parseInt(c.replace('#', ''), 16);
 
@@ -45,6 +46,16 @@ export class MapScene extends Phaser.Scene {
   private labelContainer!: Phaser.GameObjects.Container;
   private hoverCostLabel!: Phaser.GameObjects.Text;
   private vfxList: VisualEffect[] = [];
+  /** Paper grain behind the board (made in code). */
+  private paper!: Phaser.GameObjects.TileSprite;
+  /** Render-only juice: hit flashes, damage numbers and burn embers. */
+  private lastHp = new Map<string, number>();
+  private flashUntil = new Map<string, number>();
+  private pendingDamage = new Map<string, { amount: number; x: number; y: number; t: number }>();
+  private embers: { x: number; y: number; vx: number; vy: number; ttl: number; max: number }[] = [];
+  private floatTexts: Phaser.GameObjects.Text[] = [];
+  private floatLife = new Map<Phaser.GameObjects.Text, { ttl: number; max: number; vy: number }>();
+  private clock = 0;
 
   private hoveredHex: HexCoord | null = null;
   private isDragging = false;
@@ -70,7 +81,13 @@ export class MapScene extends Phaser.Scene {
 
   create(): void {
     this.engine = this.registry.get('engine') as GameEngine;
-    this.cameras.main.setBackgroundColor('#070b14');
+    this.cameras.main.setBackgroundColor('#c9b183');
+    makeParchmentTexture(this, 'ledger-paper');
+    this.paper = this.add
+      .tileSprite(this.scale.width / 2, this.scale.height / 2, this.scale.width, this.scale.height, 'ledger-paper')
+      .setOrigin(0.5, 0.5)
+      .setScrollFactor(0)
+      .setDepth(-100); // resized each frame in update() to cover the zoomed view
 
     this.match = (this.registry.get('match') as Match | undefined) ?? null;
     // Bot boards draw underneath the player's board.
@@ -83,11 +100,11 @@ export class MapScene extends Phaser.Scene {
     this.labelContainer = this.add.container(0, 0);
     this.hoverCostLabel = this.add
       .text(0, 0, '', {
-        fontFamily: 'monospace',
-        fontSize: '12px',
+        fontFamily: SERIF,
+        fontSize: '14px',
         fontStyle: 'bold',
-        color: '#4ade80',
-        backgroundColor: '#090e18e6',
+        color: INK_CSS.ink,
+        backgroundColor: '#f2e8cfee',
         padding: { x: 6, y: 3 },
       })
       .setOrigin(0.5, 1)
@@ -175,6 +192,11 @@ export class MapScene extends Phaser.Scene {
         this.staticDirty = true;
       }),
       this.engine.events.on('vfx', (fx) => {
+        if (fx.kind === 'floatingText') {
+          // Crit numbers come from the hit tracker below; other messages (MISS, level-ups) show here.
+          if (!/^\d+!$/.test(fx.text)) this.spawnFloatText(fx.pos.x, fx.pos.y, fx.text, fx.text === 'MISS' ? INK_CSS.sepia : INK_CSS.gold, fx.text === 'MISS' ? 12 : 15, fx.maxTtl);
+          return;
+        }
         this.vfxList.push({ ...fx });
       }),
       this.engine.events.on('focusTile', ({ q, r }) => {
@@ -224,12 +246,30 @@ export class MapScene extends Phaser.Scene {
   ): void {
     const pt = xf(hexToPixel({ q: b.q, r: b.r }, HEX_SIZE));
     const plant = b.kind === 'plant';
-    this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 1.5, plant ? 0x78350f : 0x064e3b, 0.95, plant ? 0xf59e0b : 0x34d399, 0.95, 2);
+    inkHex(g, pt.x, pt.y, HEX_SIZE - 1.5, plant ? INK.ochre : INK.verdigris, 0.55, INK.ink, 0.9, 1.6);
+    if (plant) {
+      // Sun-wheel mark for a plant
+      g.lineStyle(1.4, INK.ink, 0.85);
+      g.strokeCircle(pt.x, pt.y, 5.5);
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        g.lineBetween(pt.x + Math.cos(a) * 7.5, pt.y + Math.sin(a) * 7.5, pt.x + Math.cos(a) * 11, pt.y + Math.sin(a) * 11);
+      }
+    } else {
+      // Cell mark for a battery
+      g.lineStyle(1.4, INK.ink, 0.85);
+      g.strokeRect(pt.x - 6, pt.y - 8, 12, 16);
+      g.fillStyle(INK.ink, 0.85);
+      g.fillRect(pt.x - 2.5, pt.y - 10.5, 5, 2.5);
+      const lv = Math.max(1, Math.min(4, b.batteryLevel ?? 1));
+      for (let i = 0; i < lv; i++) g.fillRect(pt.x - 4, pt.y + 5 - i * 3.6, 8, 2.2);
+    }
     if (!label) return;
-    const text = plant ? (POWER_SOURCES[b.plant ?? 'solar'].name[0] ?? 'P') : `B${b.batteryLevel ?? 1}`;
+    const text = plant ? (POWER_SOURCES[b.plant ?? 'solar'].name[0] ?? 'P') : '';
+    if (!text) return;
     this.labelContainer.add(
       this.add
-        .text(pt.x, pt.y, text, { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: plant ? '#fde68a' : '#a7f3d0' })
+        .text(pt.x, pt.y + 1, text, { fontFamily: SERIF, fontSize: '10px', fontStyle: 'bold', color: INK_CSS.ink })
         .setOrigin(0.5),
     );
   }
@@ -276,7 +316,7 @@ export class MapScene extends Phaser.Scene {
   private drawTileRegions(g: Phaser.GameObjects.Graphics, tiles: TileData[]): void {
     const owner = new Map<string, string>();
     for (const t of tiles) if (!t.isBase) for (const c of getTileCellsOf(t)) owner.set(hexKey(c), t.id);
-    g.lineStyle(2, 0xfbbf24, 0.6);
+    g.lineStyle(2.2, INK.sepiaDark, 0.85);
     for (const t of tiles) {
       if (t.isBase) continue;
       for (const c of getTileCellsOf(t)) {
@@ -314,29 +354,41 @@ export class MapScene extends Phaser.Scene {
         // Routes aren't shown; only the newest tile's leak edge is marked.
         const isEntrance = leakSet.has(hexKey(cell));
 
-        let fillColor = 0x111a2e;
-        let fillAlpha = 0.94;
-        let strokeColor = 0x1e2e4a;
-        let strokeAlpha = 0.85;
+        // Parchment cells in sepia ink. Slight per-cell tone variation reads as paper.
+        let fillColor = mix(INK.parchment, INK.parchmentMid, 0.35 + ((cell.q * 7 + cell.r * 13) & 3) * 0.12);
+        let fillAlpha = 0.92;
+        let strokeColor = INK.sepia;
+        let strokeAlpha = 0.55;
+        let hatch: 'none' | 'unpowered' | 'rock' = 'none';
 
         if (tile.isBase) {
           const dist = hexDistance(cell, tile.center);
-          fillColor = dist === 0 ? 0x0e7490 : dist <= 2 ? 0x0f2942 : 0x0c1b33;
-          strokeColor = dist <= 1 ? 0x22d3ee : 0x1e3a5f;
+          fillColor = dist === 0 ? INK.ochre : dist <= 2 ? mix(INK.parchment, INK.ochre, 0.28) : mix(INK.parchment, INK.ochre, 0.12);
+          fillAlpha = dist === 0 ? 0.75 : 0.9;
+          strokeColor = dist <= 1 ? INK.sepiaDark : INK.sepia;
+          strokeAlpha = dist <= 1 ? 0.9 : 0.55;
         } else if (isEntrance) {
-          fillColor = 0x7f1d1d;
-          strokeColor = 0xf87171;
-        } else if (rockSet.has(key)) {
-          fillColor = 0x2a2f3a;
-          strokeColor = 0x52525b;
+          fillColor = mix(INK.parchment, INK.madder, 0.45);
+          strokeColor = INK.madder;
           strokeAlpha = 0.9;
+        } else if (rockSet.has(key)) {
+          fillColor = mix(INK.parchmentDark, INK.sepia, 0.45);
+          strokeColor = INK.ink;
+          strokeAlpha = 0.8;
+          hatch = 'rock';
         } else if (!poweredTiles.has(tile.id)) {
-          // Unpowered: no plant or battery on this tile.
-          fillColor = 0x2a1a10;
-          strokeColor = 0x5c3a1e;
+          // Unpowered: no plant or battery on this tile. Cross-hatched in sepia.
+          fillColor = mix(INK.parchmentMid, INK.sepia, 0.18);
+          hatch = 'unpowered';
         }
 
-        this.drawHexPoly(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 0.8, fillColor, fillAlpha, strokeColor, strokeAlpha, 1);
+        inkHex(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 0.8, fillColor, fillAlpha, strokeColor, strokeAlpha, 1);
+        if (hatch === 'unpowered') {
+          hatchHex(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 2, 45, 5, INK.sepiaDark, 0.32, 0.8);
+          hatchHex(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 2, -45, 5, INK.sepiaDark, 0.22, 0.8);
+        } else if (hatch === 'rock') {
+          hatchHex(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 2.5, 60, 3.2, INK.ink, 0.45, 0.9);
+        }
       }
 
       // Base centerpiece label
@@ -344,18 +396,19 @@ export class MapScene extends Phaser.Scene {
         const centerPt = hexToPixel(tile.center, HEX_SIZE);
         const title = this.add
           .text(centerPt.x, centerPt.y - 12, 'MEMPOOL', {
-            fontFamily: 'monospace',
-            fontSize: '12px',
+            fontFamily: SERIF,
+            fontSize: '16px',
             fontStyle: 'bold',
-            color: '#67e8f9',
+            color: INK_CSS.ink,
             align: 'center',
           })
           .setOrigin(0.5);
         const hpLabel = this.add
           .text(centerPt.x, centerPt.y + 18, `SHARE ${(getRollingShare(state.consensus, 0) * 100).toFixed(1)}%`, {
-            fontFamily: 'monospace',
-            fontSize: '11px',
-            color: '#a5f3fc',
+            fontFamily: SERIF,
+            fontSize: '13px',
+            fontStyle: 'bold',
+            color: INK_CSS.sepiaDark,
             align: 'center',
           })
           .setOrigin(0.5);
@@ -379,29 +432,16 @@ export class MapScene extends Phaser.Scene {
       const cells = getTileCellsOf(candidate.previewTile);
       for (const cell of cells) {
         const pt = hexToPixel(cell, HEX_SIZE);
-        const fillColor = intelUnlocked ? 0x172554 : 0x161b26;
-        const strokeColor = isSelectable
-          ? intelUnlocked
-            ? 0x38bdf8
-            : 0xf59e0b
-          : 0x334155;
-        this.drawHexPoly(
-          this.tileGraphics,
-          pt.x,
-          pt.y,
-          HEX_SIZE - 0.8,
-          fillColor,
-          isSelectable ? 0.78 : 0.35,
-          strokeColor,
-          isSelectable ? 0.45 : 0.2,
-          1,
-        );
+        // Unmapped land: faint parchment with dotted-looking sepia edges.
+        const fillColor = intelUnlocked ? mix(INK.parchment, INK.indigo, 0.12) : INK.parchmentMid;
+        inkHex(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 0.8, fillColor, isSelectable ? 0.5 : 0.25, INK.sepia, isSelectable ? 0.4 : 0.18, 0.8, 1.6);
       }
       // Rocks are visible before the tile is revealed, so players can plan the maze.
       for (const k of candidate.previewTile.obstacleKeys ?? []) {
         const [q, r] = k.split(',').map(Number);
         const pt = hexToPixel({ q, r }, HEX_SIZE);
-        this.drawHexPoly(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 0.8, 0x2a2f3a, isSelectable ? 0.9 : 0.5, 0x52525b, 0.7, 1);
+        inkHex(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 0.8, mix(INK.parchmentDark, INK.sepia, 0.45), isSelectable ? 0.85 : 0.45, INK.ink, 0.6, 1);
+        hatchHex(this.tileGraphics, pt.x, pt.y, HEX_SIZE - 2.5, 60, 3.2, INK.ink, isSelectable ? 0.4 : 0.2, 0.9);
       }
 
       const centerPt = hexToPixel(candidate.center, HEX_SIZE);
@@ -416,12 +456,12 @@ export class MapScene extends Phaser.Scene {
 
         const intelText = this.add
           .text(centerPt.x, centerPt.y, lines.join('\n'), {
-            fontFamily: 'monospace',
-            fontSize: '11px',
+            fontFamily: SERIF,
+            fontSize: '13px',
             fontStyle: 'bold',
-            color: '#7dd3fc',
+            color: INK_CSS.ink,
             align: 'center',
-            backgroundColor: '#0b1120cc',
+            backgroundColor: '#f2e8cfdd',
             padding: { x: 6, y: 4 },
           })
           .setOrigin(0.5);
@@ -429,17 +469,18 @@ export class MapScene extends Phaser.Scene {
       } else {
         const qMark = this.add
           .text(centerPt.x, centerPt.y - 6, '?', {
-            fontFamily: 'monospace',
-            fontSize: '34px',
+            fontFamily: SERIF,
+            fontSize: '40px',
             fontStyle: 'bold',
-            color: isSelectable ? '#fbbf24' : '#475569',
+            color: isSelectable ? INK_CSS.sepiaDark : '#a08a63',
           })
           .setOrigin(0.5);
         const sub = this.add
           .text(centerPt.x, centerPt.y + 22, isSelectable ? 'CLICK TO REVEAL' : 'LOCKED', {
-            fontFamily: 'monospace',
-            fontSize: '10px',
-            color: isSelectable ? '#fde68a' : '#64748b',
+            fontFamily: SERIF,
+            fontSize: '12px',
+            fontStyle: 'bold',
+            color: isSelectable ? INK_CSS.sepiaDark : '#a08a63',
           })
           .setOrigin(0.5);
         this.labelContainer.add([qMark, sub]);
@@ -467,6 +508,16 @@ export class MapScene extends Phaser.Scene {
 
     // Advance core game engine
     this.engine.step(dt);
+    this.clock += dt;
+
+    // Paper grain moves with the camera so it reads as the board's surface
+    const cam = this.cameras.main;
+    // A scrollFactor-0 object is still zoomed about the screen centre, so size it to cover the
+    // view at any zoom and keep the grain fixed to world space.
+    const vw = cam.width / cam.zoom + 4, vh = cam.height / cam.zoom + 4;
+    if (Math.abs(this.paper.width - vw) > 1 || Math.abs(this.paper.height - vh) > 1) this.paper.setSize(vw, vh);
+    this.paper.setPosition(cam.width / 2, cam.height / 2);
+    this.paper.setTilePosition(cam.scrollX + cam.width / 2 - vw / 2, cam.scrollY + cam.height / 2 - vh / 2);
 
     if (this.staticDirty) {
       this.rebuildStaticLayer();
@@ -508,10 +559,10 @@ export class MapScene extends Phaser.Scene {
           const pt = rotateToWedge(hexToPixel(cell, HEX_SIZE), bot.poolId);
           const k = hexKey(cell);
           if (rockSet.has(k)) {
-            this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 0.8, 0x2a2f3a, 0.9, 0x52525b, 0.6, 1);
+            inkHex(g, pt.x, pt.y, HEX_SIZE - 0.8, mix(INK.parchmentDark, INK.sepia, 0.45), 0.85, INK.ink, 0.55, 1);
             continue;
           }
-          this.drawHexPoly(g, pt.x, pt.y, HEX_SIZE - 0.8, 0x0d1320, 0.9, color, 0.18, 1);
+          inkHex(g, pt.x, pt.y, HEX_SIZE - 0.8, mix(INK.parchmentMid, color, 0.14), 0.88, INK.sepia, 0.4, 1);
         }
       }
       for (const b of bot.engine.state.economy.powerBuildings ?? []) {
@@ -530,12 +581,12 @@ export class MapScene extends Phaser.Scene {
       const pt = rotateToWedge({ x: labelAnchor.x * 0.62, y: labelAnchor.y * 0.62 }, id);
       const text = this.add
         .text(pt.x, pt.y, pool.name.toUpperCase(), {
-          fontFamily: 'monospace',
-          fontSize: '13px',
+          fontFamily: SERIF,
+          fontSize: '16px',
           fontStyle: 'bold',
-          color: pool.color,
-          backgroundColor: '#070b14cc',
-          padding: { x: 4, y: 2 },
+          color: INK_CSS.ink,
+          backgroundColor: pool.color + 'cc',
+          padding: { x: 6, y: 2 },
         })
         .setOrigin(0.5);
       this.poolLabels.add(text);
@@ -553,14 +604,13 @@ export class MapScene extends Phaser.Scene {
       for (const tower of bot.engine.state.towers) {
         const pt = rotateToWedge({ x: tower.x, y: tower.y }, bot.poolId);
         const key = getPrimaryModifierKey(tower);
-        const color = key === 'base' ? 0x38bdf8 : ATTACK_MODIFIERS[key].color;
-        this.drawHexPoly(g, pt.x, pt.y, 10, 0x0f172a, 1, poolColor, 1, 2);
-        g.fillStyle(color, 0.95);
-        g.fillCircle(pt.x, pt.y, 4.5);
-        if (tower.poolTypes && tower.poolTypes.length >= 2) {
-          g.lineStyle(1.5, ATTACK_MODIFIERS[tower.poolTypes[1]].color, 1);
-          g.strokeCircle(pt.x, pt.y, 13);
-        }
+        g.fillStyle(INK.parchment, 1);
+        g.fillCircle(pt.x, pt.y, 10);
+        g.fillStyle(mix(INK.parchment, poolColor, 0.55), 0.9);
+        g.fillCircle(pt.x, pt.y, 10);
+        g.lineStyle(1.5, INK.ink, 0.9);
+        g.strokeCircle(pt.x, pt.y, 10);
+        towerGlyph(g, key, pt.x, pt.y, 11, INK.ink, 0.9);
       }
       for (const enemy of bot.engine.state.enemies) {
         if (!enemy.alive) continue;
@@ -571,13 +621,15 @@ export class MapScene extends Phaser.Scene {
           g.lineStyle(2.5, hexColor(consensus.pools[enemy.fromPool]?.color ?? '#ffffff'), 1);
           g.strokeCircle(pt.x, pt.y, r + 4);
         }
-        g.fillStyle(def.color, 1);
+        g.fillStyle(mix(def.color, INK.sepiaDark, 0.3), 1);
         g.fillCircle(pt.x, pt.y, r);
+        g.lineStyle(1.3, INK.ink, 0.9);
+        g.strokeCircle(pt.x, pt.y, r);
         const pct = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
         const barW = Math.max(12, r * 2.2);
-        g.fillStyle(0x0f172a, 0.9);
+        g.fillStyle(INK.ink, 0.75);
         g.fillRect(pt.x - barW / 2, pt.y - r - 6, barW, 3);
-        g.fillStyle(pct > 0.5 ? 0x4ade80 : pct > 0.25 ? 0xfbbf24 : 0xf87171, 1);
+        g.fillStyle(pct > 0.5 ? INK.verdigris : pct > 0.25 ? INK.ochre : INK.madder, 1);
         g.fillRect(pt.x - barW / 2, pt.y - r - 6, barW * pct, 3);
       }
     }
@@ -596,11 +648,11 @@ export class MapScene extends Phaser.Scene {
         const pt = hexToPixel(this.hoveredHex, HEX_SIZE);
         const cost = powerBuildCost(power);
         const ok = state.economy.fiat >= cost;
-        const tint = ok ? (power.kind === 'plant' ? 0xf59e0b : 0x34d399) : 0xef4444;
+        const tint = ok ? (power.kind === 'plant' ? INK.ochre : INK.verdigris) : INK.madder;
         this.drawHexPoly(this.dynamicGraphics, pt.x, pt.y, HEX_SIZE - 1, tint, 0.32, tint, 0.95, 2);
         this.hoverCostLabel
           .setText(`${powerBuildingName(power)} · $${cost}`)
-          .setColor(ok ? '#fbbf24' : '#f87171')
+          .setColor(ok ? INK_CSS.ink : '#9b2d30')
           .setPosition(pt.x, pt.y - HEX_SIZE - 6)
           .setVisible(true);
         showHoverCost = true;
@@ -611,11 +663,11 @@ export class MapScene extends Phaser.Scene {
         const cost = this.engine.getNextTowerCost(buildType);
         const canAfford = state.economy.fiat >= cost;
         const previewRangePx = BASE_TOWER_CONFIG.baseRangeHex * HEX_SIZE * Math.sqrt(3);
-        const tint = canAfford ? modDef.color : 0xef4444;
+        const tint = canAfford ? (TOWER_PIGMENT[buildType] ?? INK.sepia) : INK.madder;
 
-        this.dynamicGraphics.fillStyle(tint, 0.06);
+        this.dynamicGraphics.fillStyle(tint, 0.1);
         this.dynamicGraphics.fillCircle(pt.x, pt.y, previewRangePx);
-        this.dynamicGraphics.lineStyle(1, tint, 0.4);
+        this.dynamicGraphics.lineStyle(1.2, INK.sepiaDark, 0.6);
         this.dynamicGraphics.strokeCircle(pt.x, pt.y, previewRangePx);
 
         this.drawHexPoly(
@@ -632,7 +684,7 @@ export class MapScene extends Phaser.Scene {
 
         this.hoverCostLabel
           .setText(canAfford ? `${modDef.shortLabel} · ${cost} H` : `${modDef.shortLabel} · Need ${cost} H`)
-          .setColor(canAfford ? modDef.accentHex : '#f87171')
+          .setColor(canAfford ? INK_CSS.ink : '#9b2d30')
           .setPosition(pt.x, pt.y - HEX_SIZE - 6)
           .setVisible(true);
         showHoverCost = true;
@@ -642,155 +694,223 @@ export class MapScene extends Phaser.Scene {
       this.hoverCostLabel.setVisible(false);
     }
 
-    // 2. Draw towers
+    // 2. Draw towers: an ink seal with the type's wash, its symbol, and tier notches.
+    const g = this.dynamicGraphics;
     for (const tower of state.towers) {
       const isSelected = tower.id === state.selectedTowerId;
       const primaryKey = getPrimaryModifierKey(tower);
-      const color =
-        primaryKey === 'base' ? 0x38bdf8 : ATTACK_MODIFIERS[primaryKey].color;
+      const pigment = TOWER_PIGMENT[primaryKey] ?? INK.sepia;
+      const effect = TOWER_EFFECT[primaryKey] ?? INK.gold;
       const stats = computeTowerStats(tower, false);
+      const browned = (tower.powerShare ?? 1) < 1;
+      const tier = Math.max(1, Math.min(4, tower.tier ?? 1));
 
-      // Selected range ring
+      // Selected range: a sepia wash with a dashed ink ring
       if (isSelected) {
-        this.dynamicGraphics.fillStyle(color, 0.08);
-        this.dynamicGraphics.fillCircle(tower.x, tower.y, stats.rangePx);
-        this.dynamicGraphics.lineStyle(1.5, color, 0.65);
-        this.dynamicGraphics.strokeCircle(tower.x, tower.y, stats.rangePx);
+        g.fillStyle(pigment, 0.08);
+        g.fillCircle(tower.x, tower.y, stats.rangePx);
+        g.lineStyle(1.5, INK.sepiaDark, 0.7);
+        const steps = Math.max(24, Math.round(stats.rangePx / 4));
+        for (let a = 0; a < steps; a += 2) {
+          const a0 = (a / steps) * Math.PI * 2, a1 = ((a + 1) / steps) * Math.PI * 2;
+          g.lineBetween(tower.x + Math.cos(a0) * stats.rangePx, tower.y + Math.sin(a0) * stats.rangePx, tower.x + Math.cos(a1) * stats.rangePx, tower.y + Math.sin(a1) * stats.rangePx);
+        }
       }
 
-      // Base turret octagon/hex body
-      this.drawHexPoly(
-        this.dynamicGraphics,
-        tower.x,
-        tower.y,
-        11,
-        0x0f172a,
-        1,
-        color,
-        1,
-        isSelected ? 3 : 2,
-      );
+      // Seal body
+      const R = 12;
+      g.fillStyle(INK.ink, 0.18);
+      g.fillCircle(tower.x + 1.5, tower.y + 2, R); // soft ink shadow
+      g.fillStyle(INK.parchment, 1);
+      g.fillCircle(tower.x, tower.y, R);
+      g.fillStyle(browned ? mix(pigment, INK.sepia, 0.6) : pigment, browned ? 0.35 : 0.55);
+      g.fillCircle(tower.x, tower.y, R);
+      g.lineStyle(isSelected ? 2.6 : 1.8, INK.ink, 0.95);
+      g.strokeCircle(tower.x, tower.y, R);
+      towerGlyph(g, primaryKey, tower.x, tower.y, 13, INK.ink, browned ? 0.5 : 0.95);
 
-      // Inner core dot
-      this.dynamicGraphics.fillStyle(color, 0.95);
-      this.dynamicGraphics.fillCircle(tower.x, tower.y, 5);
-
-      // Pools: second rig colour as an outer double ring
-      if (tower.poolTypes && tower.poolTypes.length >= 2) {
-        const c2 = ATTACK_MODIFIERS[tower.poolTypes[1]].color;
-        this.dynamicGraphics.lineStyle(2, c2, 1);
-        this.dynamicGraphics.strokeCircle(tower.x, tower.y, 15);
-        this.dynamicGraphics.lineStyle(1.5, color, 0.9);
-        this.dynamicGraphics.strokeCircle(tower.x, tower.y, 18);
+      // Tier notches: one ink tick per tier around the rim
+      g.lineStyle(2, INK.ink, 0.9);
+      for (let n = 0; n < tier; n++) {
+        const a = -Math.PI / 2 + (n - (tier - 1) / 2) * 0.42;
+        g.lineBetween(tower.x + Math.cos(a) * (R + 1.5), tower.y + Math.sin(a) * (R + 1.5), tower.x + Math.cos(a) * (R + 5), tower.y + Math.sin(a) * (R + 5));
       }
 
-      // Modifier indicator ring if upgraded
-      const totalModLevels = Object.values(tower.attackModifiers).reduce(
-        (acc, v) => acc + (v ?? 0),
-        0,
-      );
-      if (totalModLevels > 0) {
-        this.dynamicGraphics.lineStyle(1.5, 0xffffff, 0.7);
-        this.dynamicGraphics.strokeCircle(tower.x, tower.y, 8);
+      // Brownout: cross-hatch over the seal and a vermilion mark
+      if (browned) {
+        hatchHex(g, tower.x, tower.y, R - 1, 45, 3.5, INK.ink, 0.35, 0.8);
+        g.fillStyle(INK.vermilion, 1);
+        g.fillCircle(tower.x + R - 1, tower.y + R - 2, 3.2);
       }
 
-      // Golden level-up pip if tower gained enough EXP to level up
+      // Firing glint in the effect color while it has a target
+      if (tower.cooldown > 0 && tower.cooldown < 0.08) {
+        g.lineStyle(1.5, effect, 0.8);
+        g.strokeCircle(tower.x, tower.y, R + 3);
+      }
+
+      // Banner waiting: gold-leaf ring and pip
       if (tower.pendingLevelUps > 0) {
-        this.dynamicGraphics.lineStyle(2, 0xfbbf24, 0.95);
-        this.dynamicGraphics.strokeCircle(tower.x, tower.y, 14);
-        this.dynamicGraphics.fillStyle(0xfbbf24, 1);
-        this.dynamicGraphics.fillCircle(tower.x + 9, tower.y - 9, 3.5);
+        g.lineStyle(2, INK.gold, 0.95);
+        g.strokeCircle(tower.x, tower.y, R + 7);
+        g.fillStyle(INK.gold, 1);
+        g.fillCircle(tower.x + 10, tower.y - 10, 3.5);
+        g.lineStyle(1, INK.ink, 0.9);
+        g.strokeCircle(tower.x + 10, tower.y - 10, 3.5);
       }
     }
 
-    // 3. Draw enemies
+    // 3. Draw enemies (muted pigment, ink outline), with hit flashes and burn embers
+    const now = this.clock;
+    const seen = new Set<string>();
     for (const enemy of state.enemies) {
       if (!enemy.alive) continue;
+      seen.add(enemy.id);
       const def = ENEMY_DEFINITIONS[enemy.type];
       const r = def.radius;
 
-      // Regulator debuff aura ring
+      // Hit tracking (render only): hp drop starts a flash and adds to a damage number
+      const prev = this.lastHp.get(enemy.id);
+      if (prev !== undefined && enemy.hp < prev - 0.01) {
+        this.flashUntil.set(enemy.id, now + 0.09);
+        const pd = this.pendingDamage.get(enemy.id) ?? { amount: 0, x: enemy.x, y: enemy.y, t: now };
+        pd.amount += prev - enemy.hp;
+        pd.x = enemy.x;
+        pd.y = enemy.y;
+        this.pendingDamage.set(enemy.id, pd);
+      }
+      this.lastHp.set(enemy.id, enemy.hp);
+
       if (def.flags.slowsTowers) {
         const auraPx = (def.auraRadiusHex ?? 2) * HEX_SIZE * Math.sqrt(3);
-        this.dynamicGraphics.lineStyle(1, 0x94a3b8, 0.25);
-        this.dynamicGraphics.strokeCircle(enemy.x, enemy.y, auraPx);
+        g.lineStyle(1, INK.sepiaDark, 0.3);
+        g.strokeCircle(enemy.x, enemy.y, auraPx);
       }
-
-      // Market Maker heal aura ring
       if (def.flags.heals) {
         const healPx = (def.healRadiusHex ?? 2.2) * HEX_SIZE * Math.sqrt(3);
-        this.dynamicGraphics.lineStyle(1, 0x10b981, 0.25);
-        this.dynamicGraphics.strokeCircle(enemy.x, enemy.y, healPx);
+        g.lineStyle(1, INK.verdigris, 0.35);
+        g.strokeCircle(enemy.x, enemy.y, healPx);
       }
-
-      // Slow status ring
       if (getEffectiveSlow(enemy.slows) > 0.05) {
-        this.dynamicGraphics.lineStyle(2, 0x38bdf8, 0.8);
-        this.dynamicGraphics.strokeCircle(enemy.x, enemy.y, r + 3);
+        g.lineStyle(2, INK.cyan, 0.85);
+        g.strokeCircle(enemy.x, enemy.y, r + 3);
       }
-
-      // DoT burn glow
       if (enemy.dot) {
-        this.dynamicGraphics.lineStyle(2, 0x10b981, 0.9);
-        this.dynamicGraphics.strokeCircle(enemy.x, enemy.y, r + 5);
+        g.lineStyle(1.5, INK.vermilion, 0.7);
+        g.strokeCircle(enemy.x, enemy.y, r + 4.5);
+        if (Math.random() < 0.35) {
+          this.embers.push({ x: enemy.x + (Math.random() - 0.5) * r * 1.6, y: enemy.y - r * 0.3, vx: (Math.random() - 0.5) * 14, vy: -18 - Math.random() * 22, ttl: 0.55, max: 0.55 });
+        }
       }
-
-      // Leaked from another pool: ring in that pool's color
       if (enemy.fromPool !== undefined) {
         const c = hexColor(state.consensus.pools[enemy.fromPool]?.color ?? '#ffffff');
-        this.dynamicGraphics.lineStyle(2.5, c, 1);
-        this.dynamicGraphics.strokeCircle(enemy.x, enemy.y, r + 4);
+        g.lineStyle(2.5, c, 1);
+        g.strokeCircle(enemy.x, enemy.y, r + 4);
       }
 
-      // Enemy body shape
-      this.dynamicGraphics.fillStyle(def.color, 1);
-      this.dynamicGraphics.lineStyle(1.5, 0x090d16, 1);
+      const flashing = (this.flashUntil.get(enemy.id) ?? 0) > now;
+      const body = flashing ? 0xfff6dc : mix(def.color, INK.sepiaDark, 0.3);
+      g.fillStyle(INK.ink, 0.16);
+      g.fillCircle(enemy.x + 1.2, enemy.y + 1.6, r); // ink shadow
+      g.fillStyle(body, 1);
+      g.lineStyle(1.5, INK.ink, 0.95);
       if (def.shape === 'circle') {
-        this.dynamicGraphics.fillCircle(enemy.x, enemy.y, r);
-        this.dynamicGraphics.strokeCircle(enemy.x, enemy.y, r);
+        g.fillCircle(enemy.x, enemy.y, r);
+        g.strokeCircle(enemy.x, enemy.y, r);
       } else if (def.shape === 'square') {
-        this.dynamicGraphics.fillRect(enemy.x - r, enemy.y - r, r * 2, r * 2);
-        this.dynamicGraphics.strokeRect(enemy.x - r, enemy.y - r, r * 2, r * 2);
+        g.fillRect(enemy.x - r, enemy.y - r, r * 2, r * 2);
+        g.strokeRect(enemy.x - r, enemy.y - r, r * 2, r * 2);
       } else if (def.shape === 'diamond') {
-        this.dynamicGraphics.beginPath();
-        this.dynamicGraphics.moveTo(enemy.x, enemy.y - r * 1.2);
-        this.dynamicGraphics.lineTo(enemy.x + r * 1.1, enemy.y);
-        this.dynamicGraphics.lineTo(enemy.x, enemy.y + r * 1.2);
-        this.dynamicGraphics.lineTo(enemy.x - r * 1.1, enemy.y);
-        this.dynamicGraphics.closePath();
-        this.dynamicGraphics.fillPath();
-        this.dynamicGraphics.strokePath();
+        g.beginPath();
+        g.moveTo(enemy.x, enemy.y - r * 1.2);
+        g.lineTo(enemy.x + r * 1.1, enemy.y);
+        g.lineTo(enemy.x, enemy.y + r * 1.2);
+        g.lineTo(enemy.x - r * 1.1, enemy.y);
+        g.closePath();
+        g.fillPath();
+        g.strokePath();
       } else if (def.shape === 'triangle') {
-        this.dynamicGraphics.beginPath();
-        this.dynamicGraphics.moveTo(enemy.x, enemy.y - r * 1.2);
-        this.dynamicGraphics.lineTo(enemy.x + r * 1.1, enemy.y + r);
-        this.dynamicGraphics.lineTo(enemy.x - r * 1.1, enemy.y + r);
-        this.dynamicGraphics.closePath();
-        this.dynamicGraphics.fillPath();
-        this.dynamicGraphics.strokePath();
+        g.beginPath();
+        g.moveTo(enemy.x, enemy.y - r * 1.2);
+        g.lineTo(enemy.x + r * 1.1, enemy.y + r);
+        g.lineTo(enemy.x - r * 1.1, enemy.y + r);
+        g.closePath();
+        g.fillPath();
+        g.strokePath();
       } else {
-        this.drawHexPoly(this.dynamicGraphics, enemy.x, enemy.y, r * 1.1, def.color, 1, 0x090d16, 1, 1.5);
+        inkHex(g, enemy.x, enemy.y, r * 1.1, body, 1, INK.ink, 0.95, 1.5, 0.4);
+      }
+      if (flashing) {
+        g.lineStyle(2, INK.vermilion, 0.9);
+        g.strokeCircle(enemy.x, enemy.y, r + 2);
       }
 
-      // HP bar
+      // HP bar: ink trough, pigment fill
       const barW = Math.max(14, r * 2.4);
-      const barH = 3;
       const pct = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
-      this.dynamicGraphics.fillStyle(0x0f172a, 0.9);
-      this.dynamicGraphics.fillRect(enemy.x - barW / 2, enemy.y - r - 7, barW, barH);
-      this.dynamicGraphics.fillStyle(pct > 0.5 ? 0x4ade80 : pct > 0.25 ? 0xfbbf24 : 0xf87171, 1);
-      this.dynamicGraphics.fillRect(enemy.x - barW / 2, enemy.y - r - 7, barW * pct, barH);
+      g.fillStyle(INK.ink, 0.8);
+      g.fillRect(enemy.x - barW / 2 - 1, enemy.y - r - 8, barW + 2, 5);
+      g.fillStyle(pct > 0.5 ? INK.verdigris : pct > 0.25 ? INK.ochre : INK.madder, 1);
+      g.fillRect(enemy.x - barW / 2, enemy.y - r - 7, barW * pct, 3);
 
-      // Armor shred pip
       if (enemy.armorShred && enemy.armorShred.stacks > 0) {
-        this.dynamicGraphics.fillStyle(0xfacc15, 1);
-        this.dynamicGraphics.fillCircle(enemy.x + barW / 2 + 2, enemy.y - r - 5, 2.5);
+        g.fillStyle(0xd98cff, 1);
+        g.fillCircle(enemy.x + barW / 2 + 3, enemy.y - r - 5.5, 2.5);
+        g.lineStyle(1, INK.ink, 0.9);
+        g.strokeCircle(enemy.x + barW / 2 + 3, enemy.y - r - 5.5, 2.5);
       }
     }
+
+    // Flush damage numbers every 0.25 s per creep (so fast towers don't flood the screen)
+    for (const [id, pd] of this.pendingDamage) {
+      const gone = !seen.has(id);
+      if (gone || now - pd.t >= 0.25) {
+        if (pd.amount >= 1) this.spawnFloatText(pd.x, pd.y - 14, `${Math.round(pd.amount)}`, INK_CSS.ink, 13, 0.6);
+        this.pendingDamage.delete(id);
+      }
+    }
+    for (const id of [...this.lastHp.keys()]) if (!seen.has(id)) { this.lastHp.delete(id); this.flashUntil.delete(id); }
+  }
+
+  /** Floating text (damage numbers, MISS, level-ups) from a small reusable pool. */
+  private spawnFloatText(x: number, y: number, text: string, color: string, size: number, ttl: number): void {
+    let t = this.floatTexts.find((f) => !f.visible);
+    if (!t) {
+      if (this.floatTexts.length >= 48) return;
+      t = this.add.text(0, 0, '', { fontFamily: SERIF, fontStyle: 'bold', stroke: INK_CSS.parchment, strokeThickness: 3 }).setOrigin(0.5).setDepth(30);
+      this.floatTexts.push(t);
+    }
+    t.setText(text).setColor(color).setFontSize(size).setPosition(x + (Math.random() - 0.5) * 6, y).setAlpha(1).setVisible(true);
+    this.floatLife.set(t, { ttl, max: ttl, vy: -26 });
   }
 
   private drawVfxLayer(dt: number): void {
     this.vfxGraphics.clear();
+    const g = this.vfxGraphics;
+
+    // Floating texts drift up and fade
+    for (const t of this.floatTexts) {
+      if (!t.visible) continue;
+      const life = this.floatLife.get(t);
+      if (!life) { t.setVisible(false); continue; }
+      life.ttl -= dt;
+      if (life.ttl <= 0) { t.setVisible(false); continue; }
+      t.y += life.vy * dt;
+      t.setAlpha(Math.min(1, life.ttl / (life.max * 0.5)));
+    }
+
+    // Burn embers
+    for (let i = this.embers.length - 1; i >= 0; i--) {
+      const e = this.embers[i];
+      e.ttl -= dt;
+      if (e.ttl <= 0) { this.embers.splice(i, 1); continue; }
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      const a = e.ttl / e.max;
+      g.fillStyle(a > 0.5 ? INK.gold : INK.vermilion, a);
+      g.fillCircle(e.x, e.y, 1.2 + a * 1.3);
+    }
+    if (this.embers.length > 300) this.embers.splice(0, this.embers.length - 300);
 
     for (let i = this.vfxList.length - 1; i >= 0; i--) {
       const fx = this.vfxList[i];
@@ -804,53 +924,73 @@ export class MapScene extends Phaser.Scene {
       const progress = 1 - alpha;
 
       if (fx.kind === 'shot') {
-        this.vfxGraphics.lineStyle(2, fx.color, alpha);
-        this.vfxGraphics.lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
-      } else if (fx.kind === 'chain') {
-        // Jagged lightning segments for Chain Lightning
-        this.vfxGraphics.lineStyle(fx.forked ? 3 : 2.5, fx.color, alpha);
-        for (let p = 0; p < fx.points.length - 1; p++) {
-          const a = fx.points[p];
-          const b = fx.points[p + 1];
-          const mx = (a.x + b.x) / 2 + (Math.sin(p * 17 + fx.ttl * 60) * 6);
-          const my = (a.y + b.y) / 2 + (Math.cos(p * 13 + fx.ttl * 60) * 6);
-          this.vfxGraphics.lineBetween(a.x, a.y, mx, my);
-          this.vfxGraphics.lineBetween(mx, my, b.x, b.y);
+        // Ink stroke for a basic shot; misses are faint sepia
+        const miss = fx.color === 0x94a3b8;
+        g.lineStyle(miss ? 1 : 2, miss ? INK.sepia : INK.ink, alpha * (miss ? 0.6 : 0.85));
+        g.lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
+        if (!miss) {
+          g.fillStyle(INK.gold, alpha);
+          g.fillCircle(fx.to.x, fx.to.y, 2.5 * alpha + 1);
         }
-        // Bright white core bolt
-        this.vfxGraphics.lineStyle(1, 0xffffff, alpha * 0.9);
+      } else if (fx.kind === 'chain') {
+        // Arc bounces: jagged gold-leaf lightning with an ink edge and a bright core
+        const jag = (a: { x: number; y: number }, b: { x: number; y: number }, p: number) => {
+          const pts = [a];
+          const n = 4;
+          for (let s = 1; s < n; s++) {
+            const t = s / n;
+            const nx = -(b.y - a.y), ny = b.x - a.x;
+            const len = Math.hypot(nx, ny) || 1;
+            const off = Math.sin(p * 17 + s * 5.3 + fx.ttl * 70) * 7;
+            pts.push({ x: a.x + (b.x - a.x) * t + (nx / len) * off, y: a.y + (b.y - a.y) * t + (ny / len) * off });
+          }
+          pts.push(b);
+          return pts;
+        };
         for (let p = 0; p < fx.points.length - 1; p++) {
-          this.vfxGraphics.lineBetween(
-            fx.points[p].x,
-            fx.points[p].y,
-            fx.points[p + 1].x,
-            fx.points[p + 1].y,
-          );
+          const pts = jag(fx.points[p], fx.points[p + 1], p);
+          for (const [w, c, al] of [[fx.forked ? 5 : 4.5, INK.ink, 0.55], [fx.forked ? 3 : 2.5, INK.gold, 1], [1, 0xffffff, 0.9]] as const) {
+            g.lineStyle(w, c, alpha * al);
+            g.beginPath();
+            g.moveTo(pts[0].x, pts[0].y);
+            for (let q = 1; q < pts.length; q++) g.lineTo(pts[q].x, pts[q].y);
+            g.strokePath();
+          }
+          g.fillStyle(INK.gold, alpha);
+          g.fillCircle(fx.points[p + 1].x, fx.points[p + 1].y, 3.5 * alpha + 1);
         }
       } else if (fx.kind === 'penetration') {
-        // High-energy railgun piercing beam
-        this.vfxGraphics.lineStyle(5, fx.color, alpha * 0.45);
-        this.vfxGraphics.lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
-        this.vfxGraphics.lineStyle(2, 0xffffff, alpha);
-        this.vfxGraphics.lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
+        // Rail: straight luminous cyan beam with an ink edge
+        g.lineStyle(7, INK.ink, alpha * 0.35);
+        g.lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
+        g.lineStyle(4, INK.cyan, alpha * 0.9);
+        g.lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
+        g.lineStyle(1.5, 0xffffff, alpha);
+        g.lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
       } else if (fx.kind === 'splash') {
-        // Expanding thermal blast circle
-        const curRadius = fx.radiusPx * (0.35 + 0.65 * progress);
-        this.vfxGraphics.fillStyle(fx.color, alpha * 0.28);
-        this.vfxGraphics.fillCircle(fx.center.x, fx.center.y, curRadius);
-        this.vfxGraphics.lineStyle(2.5, fx.color, alpha * 0.95);
-        this.vfxGraphics.strokeCircle(fx.center.x, fx.center.y, curRadius);
+        // Thermal blast: vermilion wash with an ink ring and rays
+        const cur = fx.radiusPx * (0.35 + 0.65 * progress);
+        g.fillStyle(INK.vermilion, alpha * 0.25);
+        g.fillCircle(fx.center.x, fx.center.y, cur);
+        g.lineStyle(2.5, INK.vermilion, alpha * 0.95);
+        g.strokeCircle(fx.center.x, fx.center.y, cur);
+        g.lineStyle(1, INK.ink, alpha * 0.6);
+        g.strokeCircle(fx.center.x, fx.center.y, cur + 2);
+        for (let r = 0; r < 10; r++) {
+          const a = (r / 10) * Math.PI * 2 + fx.center.x;
+          g.lineBetween(fx.center.x + Math.cos(a) * cur * 0.6, fx.center.y + Math.sin(a) * cur * 0.6, fx.center.x + Math.cos(a) * cur * 1.05, fx.center.y + Math.sin(a) * cur * 1.05);
+        }
       } else if (fx.kind === 'aura') {
-        // Expanding consensus aura pulse ring
-        const curRadius = fx.radiusPx * (0.2 + 0.8 * progress);
-        this.vfxGraphics.fillStyle(fx.color, alpha * (fx.freeze ? 0.22 : 0.1));
-        this.vfxGraphics.fillCircle(fx.center.x, fx.center.y, curRadius);
-        this.vfxGraphics.lineStyle(fx.freeze ? 3.5 : 2, fx.color, alpha * 0.9);
-        this.vfxGraphics.strokeCircle(fx.center.x, fx.center.y, curRadius);
+        const cur = fx.radiusPx * (0.2 + 0.8 * progress);
+        const c = fx.freeze ? INK.cyan : INK.gold;
+        g.fillStyle(c, alpha * (fx.freeze ? 0.18 : 0.08));
+        g.fillCircle(fx.center.x, fx.center.y, cur);
+        g.lineStyle(fx.freeze ? 3 : 1.8, c, alpha * 0.9);
+        g.strokeCircle(fx.center.x, fx.center.y, cur);
       } else if (fx.kind === 'blink') {
-        this.vfxGraphics.lineStyle(2, fx.color, alpha * 0.8);
-        this.vfxGraphics.lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
-        this.vfxGraphics.strokeCircle(fx.to.x, fx.to.y, 12 * alpha);
+        g.lineStyle(1.5, INK.aubergine, alpha * 0.8);
+        g.lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
+        g.strokeCircle(fx.to.x, fx.to.y, 12 * alpha);
       }
     }
   }

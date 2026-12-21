@@ -20,7 +20,7 @@ export function DebugSaveModal({ engine, onClose }: { engine: GameEngine; onClos
 
   return (
     <ModalShell testid="modal-save" onClose={onClose} width={640}>
-      <div className="text-[18px] font-bold tracking-[.1em]">STATE SNAPSHOT</div>
+      <div className="serif text-[20px] font-bold tracking-[.1em]">STATE SNAPSHOT</div>
       <div className="label mt-3 mb-1">Current state ({(json.length / 1024).toFixed(1)} KB)</div>
       <textarea readOnly value={json} className="w-full h-28 mono text-[10px] bg-[#060a12] border border-[var(--line)] p-2 resize-none" data-testid="text-save-json" />
       <div className="flex flex-wrap gap-1.5 mt-2">
