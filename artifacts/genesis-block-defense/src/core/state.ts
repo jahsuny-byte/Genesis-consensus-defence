@@ -398,6 +398,7 @@ export class GameEngine {
     const cost = powerBuildCost(pick);
     const econ = this.state.economy;
     if (econ.fiat < cost) {
+      this.events.emit('sfx', { cue: 'error' });
       this.events.emit('toast', { message: `Need $${cost} Fiat for ${powerBuildingName(pick)}`, tone: 'warn' });
       return null;
     }
@@ -416,6 +417,7 @@ export class GameEngine {
     econ.powerBuildings = [...(econ.powerBuildings ?? []), b];
     if (!sel) this.state.powerPlacement = null;
     this.rerouteAll();
+    this.events.emit('sfx', { cue: 'place_plant' });
     this.events.emit('toast', { message: `Built ${powerBuildingName(b)} (-$${cost})`, tone: 'success' });
     this.notify();
     return b;
@@ -432,6 +434,7 @@ export class GameEngine {
     // Stored energy can't exceed the smaller capacity.
     econ.energy = Math.min(econ.energy, getPowerTotals(econ).capacity);
     this.rerouteAll();
+    this.events.emit('sfx', { cue: 'sell' });
     this.events.emit('toast', { message: `Demolished ${powerBuildingName(b)} (+$${refund})`, tone: 'info' });
     this.notify();
     return refund;
@@ -598,6 +601,7 @@ export class GameEngine {
     const cost = this.getNextTowerCost(towerType);
     // Towers are rigs: they cost fiat to build.
     if (this.state.economy.fiat < cost) {
+      this.events.emit('sfx', { cue: 'error' });
       this.events.emit('toast', {
         message: `Need $${cost} fiat to build ${ATTACK_MODIFIERS[towerType].name}`,
         tone: 'warn',
@@ -646,6 +650,7 @@ export class GameEngine {
     this.state.towers.push(tower);
     this.rerouteAll();
     this.state.selectedTowerId = tower.id;
+    this.events.emit('sfx', { cue: 'place_tower' });
     this.events.emit('toast', {
       message: `Placed ${ATTACK_MODIFIERS[towerType].name} (-$${cost})`,
       tone: 'success',
@@ -828,6 +833,7 @@ export class GameEngine {
       if (!target) continue;
 
       tower.cooldown = 1 / Math.max(COMBAT_CONFIG.minAttackSpeed, stats.attackSpeed);
+      this.events.emit('sfx', { cue: 'fire', towerType: this.getTowerAttackModifier(tower) ?? undefined });
       resolveTowerAttack(tower, stats, target, this.state.enemies, this.rng, {
         onVfx: (fx) => this.events.emit('vfx', fx),
         onEnemyDamaged: () => {},
@@ -888,6 +894,7 @@ export class GameEngine {
 
   private handleEnemyLeak(enemy: CombatEnemy): void {
     const def = ENEMY_DEFINITIONS[enemy.type];
+    this.events.emit('sfx', { cue: 'leak' });
     // Leaks don't damage the Genesis Block. An unsigned transaction that leaks goes
     // back to the mempool and respawns on another pool's board (see Match.onLeak).
     if (!enemy.isClone) {
@@ -918,6 +925,7 @@ export class GameEngine {
     bountyMult: number,
   ): void {
     const def = ENEMY_DEFINITIONS[enemy.type];
+    this.events.emit('sfx', { cue: 'sign' });
     const activeTile = this.state.activeWaveTileId
       ? this.tileMap.get(this.state.activeWaveTileId)
       : null;
@@ -1004,6 +1012,7 @@ export class GameEngine {
     if (cost === null) return false;
     const econ = this.state.economy;
     if (econ.fiat < cost) {
+      this.events.emit('sfx', { cue: 'error' });
       this.events.emit('toast', { message: `Need $${cost} fiat to upgrade`, tone: 'warn' });
       return false;
     }
@@ -1023,6 +1032,7 @@ export class GameEngine {
     tower.assignedBanners.push(token);
     tower.pendingLevelUps = tower.assignedBanners.length;
     this.tryAutoPickBanner(tower, token);
+    this.events.emit('sfx', { cue: 'upgrade' });
     this.events.emit('toast', { message: `${this.getTowerDisplayName(tower)} upgraded to ${getTierName(tower.tier)} (-$${cost}) and earned a ${rarity} banner`, tone: 'success' });
     this.notify();
     return true;
@@ -1049,7 +1059,13 @@ export class GameEngine {
       needs.push({ id: t.id, q: t.q, r: t.r, tileId: tile?.id ?? '', draw: this.getTowerEnergyUse(t) });
     }
     const shares = computeTowerPowerShares(this.state.economy, needs, base);
-    for (const t of this.state.towers) t.powerShare = shares.get(t.id) ?? 1;
+    let newBrownout = false;
+    for (const t of this.state.towers) {
+      const next = shares.get(t.id) ?? 1;
+      if (next < 1 && (t.powerShare ?? 1) >= 1) newBrownout = true;
+      t.powerShare = next;
+    }
+    if (newBrownout) this.events.emit('sfx', { cue: 'brownout' });
   }
 
   /** Energy draw and hash of all towers for the next wave. */
@@ -1466,6 +1482,7 @@ export class GameEngine {
     // Banked banners are unaffected
     this.state.towers.splice(idx, 1);
     this.rerouteAll();
+    this.events.emit('sfx', { cue: 'sell' });
     this.events.emit('toast', {
       message: `Sold ${this.getTowerDisplayName(tower)} (+$${refund}). Banked banners preserved.`,
       tone: 'info',
@@ -1836,6 +1853,7 @@ export class GameEngine {
     if (!tower) return false;
 
     this.applyOfferCard(tower, banner.token, card);
+    this.events.emit('sfx', { cue: 'banner_pick' });
     this.events.emit('toast', {
       message: `${card.action === 'new_slot' ? 'Slotted' : 'Boosted'} ${card.name} (+${card.boostDelta})`,
       tone: 'success',
@@ -2144,6 +2162,7 @@ export class GameEngine {
       this.events.emit('toast', { message: 'No coin available to sell', tone: 'warn' });
       return;
     }
+    this.events.emit('sfx', { cue: 'sell' });
     this.state.summary.totalFiatEarned = Number(
       (this.state.summary.totalFiatEarned + res.fiatReceived).toFixed(2),
     );

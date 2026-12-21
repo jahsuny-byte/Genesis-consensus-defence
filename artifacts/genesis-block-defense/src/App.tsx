@@ -9,6 +9,7 @@ import { BaseOverlay } from '@/scenes/BaseOverlay';
 import { GameOverModal } from '@/scenes/GameOverModal';
 import { DebugSaveModal } from '@/scenes/DebugSaveModal';
 import { TuningPage } from '@/scenes/TuningPage';
+import { sound } from '@/audio/sound';
 
 type Tone = 'info' | 'success' | 'warn' | 'danger';
 interface Toast { id: number; message: string; tone: Tone }
@@ -32,6 +33,7 @@ function App() {
     if (!hostRef.current) return;
     const h = mountPhaserGame(hostRef.current, engine);
     setHandle(h);
+    const offSound = sound.attach(engine);
     let raf = 0;
     const offState = engine.events.on('stateChanged', () => {
       if (raf) return;
@@ -55,6 +57,7 @@ function App() {
     return () => {
       offState();
       offToast();
+      offSound();
       clearInterval(iv);
       window.removeEventListener('keydown', onKeyDown);
       cancelAnimationFrame(raf);

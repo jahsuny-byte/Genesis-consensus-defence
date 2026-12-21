@@ -5,6 +5,7 @@ import type { GameEngine, GameState } from '@/core/state';
 import { ATTACK_MODIFIERS, IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
 import type { MountedGameHandle } from './gameInstance';
 import { fmt } from './ui';
+import { AudioControl } from './AudioControl';
 
 interface Props {
   engine: GameEngine;
@@ -70,6 +71,7 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
         <button className={`btn btn-sm !px-1.5 ${state.paused ? 'btn-amber' : ''}`} onClick={() => engine.togglePause()} data-testid="button-pause" title={state.paused ? 'Resume' : 'Pause'}>
           {state.paused ? <Play size={13} /> : <Pause size={13} />}{state.paused ? 'RESUME' : ''}
         </button>
+        <AudioControl />
         <span className="w-px h-5 bg-[var(--line)] mx-0.5" />
         <button className="btn btn-sm !px-1.5" onClick={() => handle?.zoomIn()} data-testid="button-zoom-in" title="Zoom in"><ZoomIn size={13} /></button>
         <button className="btn btn-sm !px-1.5" onClick={() => handle?.zoomOut()} data-testid="button-zoom-out" title="Zoom out"><ZoomOut size={13} /></button>

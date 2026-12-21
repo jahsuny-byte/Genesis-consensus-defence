@@ -60,6 +60,18 @@ export type VisualEffect =
       maxTtl: number;
     };
 
+export type SfxCue =
+  | 'fire'
+  | 'sign'
+  | 'leak'
+  | 'place_tower'
+  | 'place_plant'
+  | 'upgrade'
+  | 'sell'
+  | 'banner_pick'
+  | 'brownout'
+  | 'error';
+
 export interface GameEventMap {
   stateChanged: void;
   vfx: VisualEffect;
@@ -69,6 +81,8 @@ export interface GameEventMap {
   gameOver: { wave: number };
   toast: { message: string; tone?: 'info' | 'success' | 'warn' | 'danger' };
   focusTile: { q: number; r: number };
+  /** Sound cue for the audio layer. `towerType` is set for 'fire'. */
+  sfx: { cue: SfxCue; towerType?: string };
 }
 
 type Listener<T> = (payload: T) => void;
