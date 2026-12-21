@@ -58,7 +58,7 @@ export const POWER_SOURCES: Record<PowerSourceId, PowerSourceDef> = {
     name: 'Coal Plant',
     production: 210,
     efficiency: 1.0,
-    upgradeCostFiat: 460,
+    upgradeCostFiat: 150,
     pollutionPerWave: 18,
     description: 'Cheap raw megawatts with heavy pollution.',
   },
