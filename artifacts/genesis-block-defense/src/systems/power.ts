@@ -51,7 +51,6 @@ export interface PowerTotals {
   production: number;
   /** Production-weighted efficiency. */
   efficiency: number;
-  billFiat: number;
   pollution: number;
   capacity: number;
   maxDischarge: number;
@@ -67,7 +66,6 @@ export function getPowerTotals(econ: {
   const store = STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, econ.storageLevel - 1))];
   let production = starter.production;
   let weighted = starter.production * starter.efficiency;
-  let billFiat = starter.fiatCostPerWave;
   let pollution = starter.pollutionPerWave;
   let capacity = store.capacity;
   let maxDischarge = store.maxDischargePerWave;
@@ -76,7 +74,6 @@ export function getPowerTotals(econ: {
       const d = POWER_SOURCES[b.plant ?? 'solar'];
       production += d.production;
       weighted += d.production * d.efficiency;
-      billFiat += d.fiatCostPerWave;
       pollution += d.pollutionPerWave;
     } else {
       const t = STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, (b.batteryLevel ?? 1) - 1))];
@@ -87,7 +84,6 @@ export function getPowerTotals(econ: {
   return {
     production,
     efficiency: production > 0 ? Number((weighted / production).toFixed(3)) : 1,
-    billFiat,
     pollution,
     capacity,
     maxDischarge,

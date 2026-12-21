@@ -266,7 +266,6 @@ for (const id of POWER_SOURCE_ORDER) {
   const src = POWER_SOURCES[id];
   PARAMS.push(
     { id: `power.${id}.production`, label: `${src.name}: energy per wave`, section: S[9], min: 0, max: 1000, step: 1, int: true, advanced: true, ...field(src, 'production') },
-    { id: `power.${id}.upkeep`, label: `${src.name}: upkeep (fiat)`, section: S[9], min: 0, max: 500, step: 1, advanced: true, ...field(src, 'fiatCostPerWave') },
     { id: `power.${id}.cost`, label: `${src.name}: upgrade cost`, section: S[9], min: 0, max: 5000, step: 5, advanced: true, ...field(src, 'upgradeCostFiat') },
   );
 }

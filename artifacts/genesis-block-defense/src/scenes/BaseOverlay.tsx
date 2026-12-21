@@ -21,7 +21,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
       <Section title="Power Plants" icon={<Factory size={12} />}>
         <div className="grid grid-cols-2 gap-x-4">
           <Stat k="Production" v={`${power.production} E/w`} /><Stat k="Efficiency" v={`x${power.efficiency}`} />
-          <Stat k="Upkeep" v={`$${power.billFiat}/w`} color="var(--danger)" /><Stat k="Pollution" v={e.pollutionTotal} />
+          <Stat k="Pollution" v={e.pollutionTotal} />
         </div>
         <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">Mempool grid: {POWER_SOURCES[e.powerSource].name}. Build more on your tiles; demolish refunds 80%.</div>
         <div className="grid gap-1 mt-2">
@@ -29,7 +29,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
             const d = POWER_SOURCES[id];
             const cost = powerBuildCost({ kind: 'plant', plant: id });
             return <button key={id} className={`btn btn-sm !justify-between ${state.powerPlacement?.plant === id ? 'btn-on' : ''}`} disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'plant', plant: id }); }} data-testid={`button-power-${id}`}>
-              <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production}E x{d.efficiency} ${d.fiatCostPerWave}/w</span></span><span className="mono">${cost}</span></button>;
+              <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production}E x{d.efficiency}</span></span><span className="mono">${cost}</span></button>;
           })}
         </div>
       </Section>
@@ -65,7 +65,6 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
           <div className="label !text-[9px] mb-1">Next wave preview</div>
           <Stat k="Energy draw" v={`${prev.energyAllocated} / ${prev.energyDraw} E`} color={prev.energyAllocated + 1e-6 < prev.energyDraw ? 'var(--danger)' : undefined} />
           <Stat k="Hash mined" v={prev.hashProduced} color="var(--amber)" />
-          <Stat k="Energy bill" v={`-$${prev.energyBillFiat}`} color="var(--danger)" />
         </div>
       </Section>
 

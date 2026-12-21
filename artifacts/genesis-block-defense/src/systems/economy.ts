@@ -181,7 +181,6 @@ export function computeWaveProductionPreview(
   energyAfter: number;
   storageCapacity: number;
   hashProduced: number;
-  energyBillFiat: number;
 } {
   const power = getPowerTotals(econ);
   const energyGenerated = power.production;
@@ -202,7 +201,6 @@ export function computeWaveProductionPreview(
     energyAfter,
     storageCapacity: power.capacity,
     hashProduced,
-    energyBillFiat: power.billFiat,
   };
 }
 
@@ -210,8 +208,6 @@ export interface WaveEconomySettlement {
   energyGenerated: number;
   energyAllocated: number;
   hashProduced: number;
-  energyBillFiat: number;
-  billPaid: boolean;
   blocks: BlockShareResult;
   /** Present when the wave was settled by signatures and confirmations. */
   consensus?: ConsensusWaveResult;
@@ -245,14 +241,8 @@ export function settleWaveEconomy(
   // Pollution stub tracking
   econ.pollutionTotal += getPowerTotals(econ).pollution;
 
-  // Fiat bill
-  const billPaid = econ.fiat >= preview.energyBillFiat;
-  econ.fiat = Math.max(0, Number((econ.fiat - preview.energyBillFiat).toFixed(2)));
-
-  // If bill wasn't fully paid, hash output is halved as a penalty
-  const effectiveHashProduced = billPaid
-    ? preview.hashProduced
-    : Math.round(preview.hashProduced * 0.5);
+  // Plants have no running cost: you pay once to build them (no energy bill).
+  const effectiveHashProduced = preview.hashProduced;
 
   // Add produced hash to spendable hash AND use total mining hash power for block share
   // Active skills use hash first; only what is left mines blocks and is banked.
@@ -308,8 +298,6 @@ export function settleWaveEconomy(
     energyGenerated: preview.energyGenerated,
     energyAllocated: preview.energyAllocated,
     hashProduced: effectiveHashProduced,
-    energyBillFiat: preview.energyBillFiat,
-    billPaid,
     blocks: { ...blocks, coinEarned: adjustedCoinEarned },
     consensus: consensusResult,
     priceBefore,

@@ -11,7 +11,6 @@ export interface PowerSourceDef {
   name: string;
   production: number; // energy generated per wave
   efficiency: number; // multiplier on energy -> hash conversion
-  fiatCostPerWave: number; // upkeep bill per wave
   upgradeCostFiat: number;
   pollutionPerWave: number; // stub tracked metric
   description: string;
@@ -23,17 +22,15 @@ export const POWER_SOURCES: Record<PowerSourceId, PowerSourceDef> = {
     name: 'Solar Array',
     production: 45,
     efficiency: 1.0,
-    fiatCostPerWave: 8,
     upgradeCostFiat: 0,
     pollutionPerWave: 1,
-    description: 'Clean starter array with low upkeep.',
+    description: 'Clean starter array.',
   },
   wind: {
     id: 'wind',
     name: 'Wind Farm',
     production: 70,
     efficiency: 1.05,
-    fiatCostPerWave: 14,
     upgradeCostFiat: 90,
     pollutionPerWave: 1,
     description: 'Steady mid-tier renewable output.',
@@ -43,7 +40,6 @@ export const POWER_SOURCES: Record<PowerSourceId, PowerSourceDef> = {
     name: 'Hydro Dam',
     production: 105,
     efficiency: 1.15,
-    fiatCostPerWave: 22,
     upgradeCostFiat: 190,
     pollutionPerWave: 2,
     description: 'High efficiency baseload hydro power.',
@@ -53,7 +49,6 @@ export const POWER_SOURCES: Record<PowerSourceId, PowerSourceDef> = {
     name: 'Gas Turbine',
     production: 150,
     efficiency: 1.1,
-    fiatCostPerWave: 38,
     upgradeCostFiat: 320,
     pollutionPerWave: 8,
     description: 'High output with moderate carbon footprint.',
@@ -63,7 +58,6 @@ export const POWER_SOURCES: Record<PowerSourceId, PowerSourceDef> = {
     name: 'Coal Plant',
     production: 210,
     efficiency: 1.0,
-    fiatCostPerWave: 50,
     upgradeCostFiat: 460,
     pollutionPerWave: 18,
     description: 'Cheap raw megawatts with heavy pollution.',
@@ -73,7 +67,6 @@ export const POWER_SOURCES: Record<PowerSourceId, PowerSourceDef> = {
     name: 'Nuclear Reactor',
     production: 340,
     efficiency: 1.35,
-    fiatCostPerWave: 85,
     upgradeCostFiat: 780,
     pollutionPerWave: 2,
     description: 'Massive clean energy output for endgame mining.',

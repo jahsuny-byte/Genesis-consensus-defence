@@ -213,8 +213,7 @@ export function computeMaxHashBudget(
         o.apply(trial);
         maxCap(trial);
         const gain = computeWaveProductionPreview(trial).hashProduced - base;
-        const bill = POWER_SOURCES[trial.powerSource].fiatCostPerWave - POWER_SOURCES[econ.powerSource].fiatCostPerWave;
-        if (gain <= 0 || bill > econ.fiat - o.cost) continue;
+        if (gain <= 0) continue;
         const score = gain / Math.max(1, o.cost);
         if (!best || score > best.gain / Math.max(1, best.cost)) best = { gain, apply: o.apply, cost: o.cost };
       }
@@ -227,7 +226,7 @@ export function computeMaxHashBudget(
     const prev = computeWaveProductionPreview(econ);
     const generated = Math.min(prev.storageCapacity, econ.energy + prev.energyGenerated);
     econ.energy = Math.max(0, generated - prev.energyAllocated);
-    econ.fiat = Math.max(0, econ.fiat + (fiatPerWave[w - 1] ?? 0) - prev.energyBillFiat);
+    econ.fiat = Math.max(0, econ.fiat + (fiatPerWave[w - 1] ?? 0));
 
     // Towers for this wave are bought with the hash held before it starts.
     const pot = getPotentialDpsFromHash(hashTotal, others, maxTowersPerWave[w - 1] ?? Infinity);
