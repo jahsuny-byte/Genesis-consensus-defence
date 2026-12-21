@@ -55,7 +55,7 @@ function getSkillEffect(
   skillId: SkillEffectKey,
   difficulty: DifficultyConfig,
 ): number {
-  const slot = tower.slots?.find((s) => s.kind === 'skill' && s.entryId === skillId);
+  const slot = tower.slots?.find((s) => s.kind === 'skill' && s.entryId === skillId && !s.inactive);
   if (!slot || isSkillRetired(skillId)) return 0;
   return evaluateTowerSkill(skillId, slot.boostTotal, difficulty).effectiveValue;
 }

@@ -45,7 +45,7 @@ import {
   type BannerToken,
   type EventBannerRouting,
 } from '@/data/banners';
-import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getTowerSkillHashDraw, isCompoundEntry } from '@/systems/bannerSystem';
+import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getPickHashCheck, getTowerSkillHashDraw, isCompoundEntry } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
@@ -1038,11 +1038,19 @@ export class GameEngine {
   public getRigLoad(): RigLoad {
     let draw = 0;
     let hash = 0;
+    let skillHash = 0;
     for (const t of this.state.towers) {
       draw += this.getTowerEnergyUse(t);
       hash += this.getTowerHashRate(t);
+      skillHash += this.getTowerSkillHashDraw(t);
     }
-    return { draw, hash: Math.round(hash) };
+    return { draw, hash: Math.round(hash), skillHash: Math.round(skillHash * 10) / 10 };
+  }
+
+  /** Spare hash per wave: hash all towers mine minus hash used by active skills. */
+  public getSpareHash(): number {
+    const load = this.getRigLoad();
+    return Math.round((load.hash - (load.skillHash ?? 0)) * 10) / 10;
   }
 
   private completeWave(): void {
@@ -1682,6 +1690,7 @@ export class GameEngine {
   }
 
   private applyOfferCard(tower: CombatTower, token: BannerToken, card: BannerOfferCard): void {
+    const hashCheck = getPickHashCheck(card, tower.slots, this.getSpareHash());
     if (card.action === 'new_slot') {
       if (tower.slots.length < getSlotsForTier(tower.tier)) {
         tower.slots.push({
@@ -1691,6 +1700,7 @@ export class GameEngine {
           ...(isCompoundEntry(card.entryId) ? { value: compoundStatValue(getCompoundBase(card.entryId) ?? 0, card.boostDelta, getCompoundPerUnit(card.entryId)) } : {}),
           picks: 1,
           lastPick: this.state.nextEntitySeq++,
+          ...(card.entryKind === 'skill' && !hashCheck.activates ? { inactive: true } : {}),
         });
       }
     } else {
@@ -1702,6 +1712,7 @@ export class GameEngine {
         slot.boostTotal = Number((slot.boostTotal + card.boostDelta).toFixed(4));
         slot.picks = (slot.picks ?? 1) + 1;
         slot.lastPick = this.state.nextEntitySeq++;
+        if (slot.kind === 'skill') slot.inactive = !hashCheck.activates;
       }
     }
 

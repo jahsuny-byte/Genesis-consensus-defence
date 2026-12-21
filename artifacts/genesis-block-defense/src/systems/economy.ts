@@ -160,8 +160,10 @@ export function calculateBlockShare(
 export interface RigLoad {
   /** Energy all towers draw per wave. */
   draw: number;
-  /** Hash all towers mine per wave when fully powered (sum of damage per second). */
+  /** Hash all towers mine per wave when fully powered (set by rig tier). */
   hash: number;
+  /** Hash active skills use per wave from the player's shared pool. */
+  skillHash?: number;
 }
 
 /**
@@ -251,8 +253,10 @@ export function settleWaveEconomy(
     : Math.round(preview.hashProduced * 0.5);
 
   // Add produced hash to spendable hash AND use total mining hash power for block share
-  const miningHashPower = effectiveHashProduced + Math.round(econ.hash * 0.35);
-  econ.hash += effectiveHashProduced;
+  // Active skills use hash first; only what is left mines blocks and is banked.
+  const netHash = Math.max(0, effectiveHashProduced - (load.skillHash ?? 0));
+  const miningHashPower = netHash + Math.round(econ.hash * 0.35);
+  econ.hash += netHash;
 
   let blocks: BlockShareResult;
   let consensusResult: ConsensusWaveResult | undefined;

@@ -152,9 +152,14 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
                   <div className="mono text-[11px] text-[var(--cyan)] font-semibold">
                     Total: {c.resultingEffectText}
                   </div>
-                  <div className="mono text-[11px] text-[var(--amber)]" data-testid="text-card-hash">
-                    {getCardHashText(c, tower?.slots)}
-                  </div>
+                  {(() => {
+                    const h = getCardHashText(c, tower?.slots, engine.getSpareHash());
+                    return (
+                      <div className={`mono text-[11px] ${h.short ? 'text-[#fca5a5]' : 'text-[var(--amber)]'}`} data-testid="text-card-hash">
+                        {h.text}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {c.wastesBeyondCap && c.capWarningText && (

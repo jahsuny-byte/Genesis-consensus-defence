@@ -144,7 +144,7 @@ function getSlotSkillEval(
   skillId: SkillEffectKey,
   difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
 ) {
-  const slot = tower.slots?.find((s) => s.kind === 'skill' && s.entryId === skillId);
+  const slot = tower.slots?.find((s) => s.kind === 'skill' && s.entryId === skillId && !s.inactive);
   if (!slot || isSkillRetired(skillId)) return null;
   return evaluateTowerSkill(skillId, slot.boostTotal, difficulty);
 }
@@ -386,10 +386,10 @@ export function resolveTowerAttack(
 
     // Bounces (A6) and bounce damage (A7) are compounding stats: 1.5 and 0.75 before banners.
     // Whole bounces are guaranteed; the fraction is the chance of one more.
-    const bounceValue = getCompoundValue(tower.slots, 'chain_bounces');
+    const bounceValue = getCompoundValue(tower.slots?.filter((s) => !s.inactive), 'chain_bounces');
     const wholeBounces = Math.floor(bounceValue);
     const bounceCount = wholeBounces + (rng.chance(bounceValue - wholeBounces) ? 1 : 0);
-    const bounceRatio = Math.max(0, getCompoundValue(tower.slots, 'chain_decay_reduction'));
+    const bounceRatio = Math.max(0, getCompoundValue(tower.slots?.filter((s) => !s.inactive), 'chain_decay_reduction'));
     const jumpRangePx = stats.rangePx + (jumpSkill?.effectiveValue ?? 0) * HEX_SIZE * Math.sqrt(3);
 
     const visited = new Set<string>([primaryTarget.id]);

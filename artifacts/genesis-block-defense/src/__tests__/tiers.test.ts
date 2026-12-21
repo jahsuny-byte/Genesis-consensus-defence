@@ -1,3 +1,4 @@
+import { getPickHashCheck, getTowerSkillHashDraw } from '@/systems/bannerSystem';
 import { SKILL_HASH_CONFIG } from '@/data/bannerRules';
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '@/core/state';
@@ -63,5 +64,18 @@ describe('hash efficiency', () => {
       { kind: 'stat', entryId: 'hash_efficiency', boostTotal: 5, value: 1.5 } as never,
     ];
     expect(engine.getTowerSkillHashDraw(t)).toBeCloseTo((2 * SKILL_HASH_CONFIG.costPerUnit) / 1.5, 1);
+  });
+});
+
+describe('skill activation by spare hash', () => {
+  const card = (total: number, delta: number) => ({ entryId: 'chain_bounces', entryKind: 'skill', resultingTotal: total, boostDelta: delta } as never);
+  it('turns on only if the extra hash fits in the spare hash', () => {
+    const per = SKILL_HASH_CONFIG.costPerUnit;
+    expect(getPickHashCheck(card(1, 1), [], per).activates).toBe(true);
+    expect(getPickHashCheck(card(1, 1), [], per - 1).activates).toBe(false);
+  });
+  it('an inactive skill costs no hash', () => {
+    const slots = [{ kind: 'skill', entryId: 'chain_bounces', boostTotal: 3, inactive: true }] as never;
+    expect(getTowerSkillHashDraw(slots)).toBe(0);
   });
 });

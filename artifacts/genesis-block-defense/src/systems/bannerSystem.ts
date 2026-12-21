@@ -32,6 +32,8 @@ export interface TowerSlotEntry {
   value?: number;
   /** Sequence number of the latest pick (merge tie-break: most recent wins). */
   lastPick?: number;
+  /** Skill picked without enough spare hash: it has no effect and costs no hash. */
+  inactive?: boolean;
 }
 
 export interface StatEvalResult {
@@ -248,24 +250,42 @@ export function getSkillHashCost(boostTotal: number, efficiency: number): number
 export function getTowerSkillHashDraw(slots: TowerSlotEntry[] | undefined): number {
   const eff = getTowerHashEfficiency(slots);
   let total = 0;
-  for (const s of slots ?? []) if (s.kind === 'skill') total += getSkillHashCost(s.boostTotal, eff);
+  for (const s of slots ?? []) if (s.kind === 'skill' && !s.inactive) total += getSkillHashCost(s.boostTotal, eff);
   return Math.round(total * 10) / 10;
 }
 
-/** Card line showing the tower's skill hash draw before and after this pick. */
-export function getCardHashText(card: BannerOfferCard, slots: TowerSlotEntry[] | undefined): string {
-  const before = getTowerSkillHashDraw(slots);
+/** Slots after a card is picked, with the pick applied (used for hash previews). */
+function slotsAfterPick(card: BannerOfferCard, slots: TowerSlotEntry[] | undefined): TowerSlotEntry[] {
   const next: TowerSlotEntry[] = (slots ?? []).map((s) => ({ ...s }));
   const existing = next.find((s) => s.entryId === card.entryId);
   if (existing) {
     existing.boostTotal = card.resultingTotal;
+    existing.inactive = false;
     if (card.entryId === 'hash_efficiency') existing.value = compoundStatValue(getTowerHashEfficiency(slots), card.boostDelta, getCompoundPerUnit(card.entryId));
   } else {
     next.push({ kind: card.entryKind, entryId: card.entryId, boostTotal: card.boostDelta,
       ...(card.entryId === 'hash_efficiency' ? { value: compoundStatValue(1, card.boostDelta, getCompoundPerUnit(card.entryId)) } : {}) } as TowerSlotEntry);
   }
-  const after = getTowerSkillHashDraw(next);
-  return `Hash cost ${before} → ${after} H/w`;
+  return next;
+}
+
+/**
+ * Hash check for a pick. The picked skill turns on only if the extra hash it needs fits in the
+ * player's spare hash per wave (hash mined minus hash used by active skills).
+ */
+export function getPickHashCheck(card: BannerOfferCard, slots: TowerSlotEntry[] | undefined, spareHash: number): { before: number; after: number; extra: number; activates: boolean } {
+  const before = getTowerSkillHashDraw(slots);
+  const after = getTowerSkillHashDraw(slotsAfterPick(card, slots));
+  const extra = Math.round((after - before) * 10) / 10;
+  const activates = card.entryKind !== 'skill' || extra <= spareHash + 1e-6;
+  return { before, after, extra, activates };
+}
+
+/** Card line: the hash this pick costs, and a warning if the skill would stay off. */
+export function getCardHashText(card: BannerOfferCard, slots: TowerSlotEntry[] | undefined, spareHash: number): { text: string; short: boolean } {
+  const c = getPickHashCheck(card, slots, spareHash);
+  if (!c.activates) return { text: `Needs ${c.extra} H/w, spare ${Math.round(spareHash)}. Skill stays off.`, short: true };
+  return { text: `Hash cost ${c.before} → ${c.after} H/w`, short: false };
 }
 
 /** A tower's Hash Efficiency (1 with no picks). */
