@@ -43,6 +43,7 @@ export function botPrepareRound(engine: GameEngine, p: BotPersonality, rng: Seed
   resolveEventBanners(engine, rng);
   manageEconomy(engine, p);
   buildTowers(engine, p, rng);
+  powerBrownedTiles(engine);
   upgradeTiers(engine, p);
   resolveEventBanners(engine, rng);
 }
@@ -105,7 +106,24 @@ function resolveEventBanners(engine: GameEngine, rng: SeededRng): void {
   }
 }
 
+/** Every tile needs its own power: put the cheapest plant on any tile with browned-out towers. */
+function powerBrownedTiles(engine: GameEngine): void {
+  engine.updatePowerShares();
+  const econ = engine.state.economy;
+  const done = new Set<string>();
+  for (const t of engine.state.towers) {
+    if ((t.powerShare ?? 1) >= 1) continue;
+    const tile = engine.state.tiles.find((x) => !x.isBase && getTileCellsOf(x).some((c) => c.q === t.q && c.r === t.r));
+    if (!tile || done.has(tile.id)) continue;
+    done.add(tile.id);
+    if (econ.fiat < powerBuildCost({ kind: 'plant', plant: 'solar' })) return;
+    const cell = pickPowerCell(engine, tile.id);
+    if (cell) engine.placePowerBuilding(cell, { kind: 'plant', plant: 'solar' });
+  }
+}
+
 function manageEconomy(engine: GameEngine, p: BotPersonality): void {
+  powerBrownedTiles(engine);
   const econ = engine.state.economy;
   // Sell into strength, hold through weakness, unless fiat is short.
   const phase = getCyclePhase(engine.getSendWave());
@@ -132,13 +150,14 @@ function manageEconomy(engine: GameEngine, p: BotPersonality): void {
 }
 
 /** Power goes on the open cell farthest from the creep routes (worst tower cell). */
-function pickPowerCell(engine: GameEngine): HexCoord | null {
+function pickPowerCell(engine: GameEngine, onlyTileId?: string): HexCoord | null {
   const pathCells: HexCoord[] = [];
   for (const t of engine.state.tiles) if (!t.isBase) for (const path of t.paths) pathCells.push(...path);
   let best: HexCoord | null = null;
   let bestD = -1;
   for (const t of engine.state.tiles) {
     if (t.isBase) continue;
+    if (onlyTileId && t.id !== onlyTileId) continue;
     for (const cell of getTileCellsOf(t)) {
       if (!engine.canPlacePowerAt(cell)) continue;
       let d = Infinity;

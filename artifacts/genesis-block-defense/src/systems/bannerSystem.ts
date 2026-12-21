@@ -294,6 +294,17 @@ export function getCardHashText(card: BannerOfferCard, slots: TowerSlotEntry[] |
   return { text: `Hash cost ${c.before} → ${c.after} H/w`, short: false };
 }
 
+/** Brownout: the tower's tile can't meet its full energy draw. */
+export function isBrownedOut(tower: { powerShare?: number }): boolean {
+  return tower.powerShare !== undefined && tower.powerShare < 1 - 1e-9;
+}
+
+/** Slots whose banners apply: none in a brownout, and skills that are off are left out. */
+export function getWorkingSlots(tower: { slots?: TowerSlotEntry[]; powerShare?: number }): TowerSlotEntry[] {
+  if (isBrownedOut(tower)) return [];
+  return (tower.slots ?? []).filter((s) => !(s.kind === 'skill' && s.inactive));
+}
+
 /** A tower's Hash Production multiplier (1 with no picks). */
 export function getTowerHashProduction(slots: TowerSlotEntry[] | undefined): number {
   return getCompoundValue(slots, 'hash_production');

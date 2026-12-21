@@ -11,7 +11,7 @@ import {
 } from '@/data/bannerRules';
 import type { AutoPickFallback } from '@/data/banners';
 import { COMBAT_CONFIG } from '@/data/simulation';
-import { evaluateGenericStat, evaluateTowerSkill, getCritMultiplier } from './bannerSystem';
+import { evaluateGenericStat, evaluateTowerSkill, getCritMultiplier, getWorkingSlots } from './bannerSystem';
 import {
   distancePx,
   type CombatEnemy,
@@ -46,7 +46,7 @@ export function getPrimaryModifierKey(tower: CombatTower): AttackModifierId | 'b
 
 function getStatBoost(tower: CombatTower, statId: GenericStatId): number {
   if (RETIRED_GENERIC_STATS.includes(statId)) return 0;
-  const slot = tower.slots?.find((s) => s.kind === 'stat' && s.entryId === statId);
+  const slot = getWorkingSlots(tower).find((s) => s.kind === 'stat' && s.entryId === statId);
   return slot ? slot.boostTotal : 0;
 }
 
@@ -55,7 +55,7 @@ function getSkillEffect(
   skillId: SkillEffectKey,
   difficulty: DifficultyConfig,
 ): number {
-  const slot = tower.slots?.find((s) => s.kind === 'skill' && s.entryId === skillId && !s.inactive);
+  const slot = getWorkingSlots(tower).find((s) => s.kind === 'skill' && s.entryId === skillId);
   if (!slot || isSkillRetired(skillId)) return 0;
   return evaluateTowerSkill(skillId, slot.boostTotal, difficulty).effectiveValue;
 }

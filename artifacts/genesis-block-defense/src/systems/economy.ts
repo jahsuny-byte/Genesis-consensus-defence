@@ -191,7 +191,9 @@ export function computeWaveProductionPreview(
   const surplus = energyGenerated - fromGeneration;
   const energyAfter = Math.min(power.capacity, econ.energy - fromBattery + surplus);
   const powered = load.draw > 0 ? energyAllocated / load.draw : 1;
-  const hashProduced = Math.round(load.hash * powered * power.efficiency);
+  // load.hash already reflects each tower's brownout share (per-tile power), so it isn't scaled by the pooled share again.
+  void powered;
+  const hashProduced = Math.round(load.hash * power.efficiency);
 
   return {
     energyGenerated,

@@ -45,7 +45,7 @@ import {
   type BannerToken,
   type EventBannerRouting,
 } from '@/data/banners';
-import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getPickHashCheck, getSkillHashCost, getTowerHashEfficiency, getTowerHashProduction, getTowerSkillHashDraw, isCompoundEntry } from '@/systems/bannerSystem';
+import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getPickHashCheck, getSkillHashCost, getTowerHashEfficiency, getTowerHashProduction, getTowerSkillHashDraw, getWorkingSlots, isBrownedOut, isCompoundEntry } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
@@ -96,7 +96,7 @@ import type { TowerSlotEntry } from '@/systems/bannerSystem';
 import { planSend, type SendPlan } from '@/systems/sends';
 import { applyRoutesToTiles, computeRoutes, creepHexRoute, goalTile, hexRouteToPixels, keepsBoardOpen, repathEnemy, rollDetourSeed } from '@/systems/board';
 import { MAZE_CONFIG } from '@/data/tileBias';
-import { POWER_BUILD_CONFIG, getPowerTotals, powerBuildCost, powerBuildingName, type PowerBuilding, type PowerSelection } from '@/systems/power';
+import { POWER_BUILD_CONFIG, computeTowerPowerShares, getPowerTotals, powerBuildCost, powerBuildingName, type PowerBuilding, type PowerSelection } from '@/systems/power';
 import { advanceMarketRound, createInitialMarket, getAdoptionCountMult, quoteSale, refreshReserves } from '@/systems/market';
 import {
   MERGE_CONFIG,
@@ -455,6 +455,7 @@ export class GameEngine {
   }
 
   private notify(): void {
+    this.updatePowerShares();
     this.activateSkillsWithSpareHash();
     this.syncRng();
     this.events.emit('stateChanged');
@@ -985,7 +986,9 @@ export class GameEngine {
   /** Hash a tower mines per wave: its rated damage per second (full uptime, no banners). */
   /** Hash a tower mines per wave: set by its rig tier only, not by damage. */
   public getTowerHashRate(tower: CombatTower): number {
-    return Math.round(getTowerHashOutput(tower.tier ?? 1) * getTowerHashProduction(tower.slots) * 10) / 10;
+    // A browned-out tower mines only the share of its draw that is met, and Hash Production doesn't apply.
+    const share = tower.powerShare ?? 1;
+    return Math.round(getTowerHashOutput(tower.tier ?? 1) * share * getTowerHashProduction(getWorkingSlots(tower)) * 10) / 10;
   }
 
   /** Fiat to upgrade this tower to the next rig tier, or null at max tier. */
@@ -1032,7 +1035,21 @@ export class GameEngine {
 
   /** Skill hash this tower draws from the player's shared pool each wave (Hash Efficiency divides it). */
   public getTowerSkillHashDraw(tower: CombatTower): number {
+    // Skills don't work in a brownout, so they cost no hash.
+    if (isBrownedOut(tower)) return 0;
     return getTowerSkillHashDraw(tower.slots);
+  }
+
+  /** Works out each tower's power share from its own tile's plants and batteries. */
+  public updatePowerShares(): void {
+    const base = this.state.tiles.find((t) => t.isBase)?.id ?? null;
+    const needs = [];
+    for (const t of this.state.towers) {
+      const tile = findTileAt({ q: t.q, r: t.r }, this.state.tiles);
+      needs.push({ id: t.id, q: t.q, r: t.r, tileId: tile?.id ?? '', draw: this.getTowerEnergyUse(t) });
+    }
+    const shares = computeTowerPowerShares(this.state.economy, needs, base);
+    for (const t of this.state.towers) t.powerShare = shares.get(t.id) ?? 1;
   }
 
   /** Energy draw and hash of all towers for the next wave. */
@@ -1061,6 +1078,7 @@ export class GameEngine {
     const active: Entry[] = [];
     const waiting: Entry[] = [];
     for (const t of this.state.towers) {
+      if (isBrownedOut(t)) continue; // skills there don't work and cost nothing; their settings are kept
       const eff = getTowerHashEfficiency(t.slots);
       for (const s of t.slots ?? []) {
         if (s.kind !== 'skill') continue;

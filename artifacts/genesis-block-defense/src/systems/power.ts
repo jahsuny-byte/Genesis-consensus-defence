@@ -100,3 +100,63 @@ export function highestPlantIdx(buildings: PowerBuilding[] | undefined, starter:
   for (const b of buildings ?? []) if (b.kind === 'plant') best = Math.max(best, POWER_SOURCE_ORDER.indexOf(b.plant ?? 'solar'));
   return best;
 }
+
+/** A tower's place and energy draw, for working out tile brownouts. */
+export interface TowerPowerNeed {
+  id: string;
+  q: number;
+  r: number;
+  tileId: string;
+  draw: number;
+}
+
+/**
+ * Per-tile power. A tile is supplied only by its own plants, then its own batteries
+ * (battery output is limited by each battery's discharge rate and by stored energy).
+ * The mempool tile also gets the starter grid. Within a tile, towers nearest a plant
+ * are served first. Returns the share of each tower's draw that is met (1 = fully powered).
+ * A tower with a share below 1 is browned out.
+ */
+export function computeTowerPowerShares(
+  econ: { powerSource: PowerSourceId; storageLevel: number; energy: number; powerBuildings?: PowerBuilding[] },
+  towers: TowerPowerNeed[],
+  baseTileId: string | null,
+): Map<string, number> {
+  const shares = new Map<string, number>();
+  const byTile = new Map<string, TowerPowerNeed[]>();
+  for (const t of towers) {
+    const list = byTile.get(t.tileId) ?? [];
+    list.push(t);
+    byTile.set(t.tileId, list);
+  }
+  let stored = Math.max(0, econ.energy);
+  const tileIds = [...byTile.keys()].sort();
+  for (const tileId of tileIds) {
+    const list = byTile.get(tileId)!;
+    const plants = (econ.powerBuildings ?? []).filter((b) => b.tileId === tileId && b.kind === 'plant');
+    const batteries = (econ.powerBuildings ?? []).filter((b) => b.tileId === tileId && b.kind === 'battery');
+    let generation = plants.reduce((n, b) => n + POWER_SOURCES[b.plant ?? 'solar'].production, 0);
+    let discharge = batteries.reduce((n, b) => n + STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, (b.batteryLevel ?? 1) - 1))].maxDischargePerWave, 0);
+    if (tileId === baseTileId) {
+      generation += POWER_SOURCES[econ.powerSource].production;
+      discharge += STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, econ.storageLevel - 1))].maxDischargePerWave;
+    }
+    const sources = [...plants, ...batteries];
+    const dist = (t: TowerPowerNeed) =>
+      sources.length === 0
+        ? 0
+        : Math.min(...sources.map((b) => (Math.abs(b.q - t.q) + Math.abs(b.r - t.r) + Math.abs(b.q + b.r - t.q - t.r)) / 2));
+    list.sort((a, b) => dist(a) - dist(b) || (a.id < b.id ? -1 : 1));
+    const fromBattery = Math.min(discharge, stored);
+    let supply = generation + fromBattery;
+    let usedBattery = 0;
+    for (const t of list) {
+      const got = Math.min(t.draw, supply);
+      shares.set(t.id, t.draw > 0 ? got / t.draw : 1);
+      supply -= got;
+    }
+    usedBattery = Math.max(0, Math.min(fromBattery, generation + fromBattery - supply - generation));
+    stored -= usedBattery;
+  }
+  return shares;
+}

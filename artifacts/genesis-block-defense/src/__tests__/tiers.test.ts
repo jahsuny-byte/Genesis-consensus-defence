@@ -7,8 +7,18 @@ import { getTierStatPoints } from '@/data/towers';
 import { getSlotsForTier } from '@/data/pools';
 import { compoundStatValue } from '@/systems/bannerSystem';
 
+/** Places a tower on the first build tile, with a solar plant there so the tile has power. */
 function place(engine: GameEngine) {
-  for (const tile of engine.state.tiles) for (const c of getTileCellsOf(tile)) if (engine.canPlaceTowerAt(c)) return engine.placeTower(c)!;
+  engine.state.economy.fiat += 1000;
+  for (const tile of engine.state.tiles) {
+    if (tile.isBase) continue;
+    const cells = getTileCellsOf(tile);
+    if (!(engine.state.economy.powerBuildings ?? []).some((b) => b.tileId === tile.id)) {
+      const pc = cells.find((c) => engine.canPlacePowerAt(c));
+      if (pc) engine.placePowerBuilding(pc, { kind: 'plant', plant: 'solar' });
+    }
+    for (const c of cells) if (engine.canPlaceTowerAt(c)) { const t = engine.placeTower(c)!; engine.updatePowerShares(); return t; }
+  }
   throw new Error('no cell');
 }
 
@@ -36,6 +46,10 @@ describe('rig tiers', () => {
     }
     expect(engine.getTierUpgradeCost(t)).toBeNull();
     expect(hash1).toBe(20);
+    // One solar plant (45) can't meet an ASIC's draw (90), so it browns out and mines half.
+    expect(t.powerShare).toBeCloseTo(0.5, 3);
+    expect(engine.getTowerHashRate(t)).toBe(250);
+    t.powerShare = 1;
     expect(engine.getTowerHashRate(t)).toBe(500);
     expect(seen).toEqual(['common', 'rare', 'epic']);
   });

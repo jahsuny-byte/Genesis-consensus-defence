@@ -15,7 +15,7 @@ import {
 } from '@/data/bannerRules';
 import type { AutoPickFallback, BannerToken } from '@/data/banners';
 import { COMBAT_CONFIG } from '@/data/simulation';
-import { evaluateTowerSkill, getCompoundValue, type TowerSlotEntry } from './bannerSystem';
+import { evaluateTowerSkill, getCompoundValue, getWorkingSlots, type TowerSlotEntry } from './bannerSystem';
 import { POOL_AURA_CONFIG, getPoolAura, poolHasNonce } from '@/data/pools';
 
 export interface ActiveDot {
@@ -105,6 +105,8 @@ export interface CombatTower {
   statModifiers: Partial<Record<StatModifierId, number>>;
   /** Exactly up to 3 slots holding unique skills or generic stats with boost totals */
   slots: TowerSlotEntry[];
+  /** Share of this tower's energy draw that its tile meets (1 = powered). Below 1 = brownout. */
+  powerShare?: number;
   /** Banners assigned to this tower (rarity always visible before spending) */
   assignedBanners: BannerToken[];
   /** Optional ordered priority list of up to 3 entry IDs */
@@ -144,7 +146,7 @@ function getSlotSkillEval(
   skillId: SkillEffectKey,
   difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
 ) {
-  const slot = tower.slots?.find((s) => s.kind === 'skill' && s.entryId === skillId && !s.inactive);
+  const slot = getWorkingSlots(tower).find((s) => s.kind === 'skill' && s.entryId === skillId);
   if (!slot || isSkillRetired(skillId)) return null;
   return evaluateTowerSkill(skillId, slot.boostTotal, difficulty);
 }
@@ -386,10 +388,10 @@ export function resolveTowerAttack(
 
     // Bounces (A6) and bounce damage (A7) are compounding stats: 1.5 and 0.75 before banners.
     // Whole bounces are guaranteed; the fraction is the chance of one more.
-    const bounceValue = getCompoundValue(tower.slots?.filter((s) => !s.inactive), 'chain_bounces');
+    const bounceValue = getCompoundValue(getWorkingSlots(tower), 'chain_bounces');
     const wholeBounces = Math.floor(bounceValue);
     const bounceCount = wholeBounces + (rng.chance(bounceValue - wholeBounces) ? 1 : 0);
-    const bounceRatio = Math.max(0, getCompoundValue(tower.slots?.filter((s) => !s.inactive), 'chain_decay_reduction'));
+    const bounceRatio = Math.max(0, getCompoundValue(getWorkingSlots(tower), 'chain_decay_reduction'));
     const jumpRangePx = stats.rangePx + (jumpSkill?.effectiveValue ?? 0) * HEX_SIZE * Math.sqrt(3);
 
     const visited = new Set<string>([primaryTarget.id]);
