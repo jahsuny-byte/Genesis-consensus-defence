@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Archive,
   ArrowDown,
   ArrowUp,
   Copy,
@@ -228,15 +227,6 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                             {rd.shortLabel} ({rd.multiplier}×)
                           </span>
                           <span className="mono text-[9px] opacity-80">OPEN</span>
-                        </button>
-                        <button
-                          className="btn btn-sm !px-2"
-                          onClick={() => engine.bankBanner(tok.id)}
-                          disabled={state.bankedBanners.length >= state.difficultyConfig.bankingCap}
-                          title="Bank this banner"
-                          data-testid={`button-bank-assigned-${tok.id}`}
-                        >
-                          <Archive size={11} />
                         </button>
                       </div>
                     );

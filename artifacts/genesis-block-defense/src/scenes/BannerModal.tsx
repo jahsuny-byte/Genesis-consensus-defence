@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { AlertTriangle, Archive, Dices, Gift, GripHorizontal, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Dices, Gift, GripHorizontal } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
 import { BANNER_RARITIES } from '@/data/banners';
 import { getCardHashText } from '@/systems/bannerSystem';
@@ -13,10 +13,12 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
   const r = BANNER_RARITIES[b.token.rarity];
   const tower = state.towers.find((t) => t.id === b.targetTowerId);
   const towerLabel = tower ? engine.getTowerDisplayName(tower) : b.targetTowerId;
+  const eligible = b.token.assignedTowerId ? [] : engine.getEligibleBannerTowers(b.token);
+  const eligibleIdx = eligible.findIndex((t) => t.id === b.targetTowerId);
   const width = 760;
 
   const currentX = pos ? pos.x : Math.max(16, Math.round((window.innerWidth - width) / 2));
-  const currentY = pos ? pos.y : Math.max(84, Math.round((window.innerHeight - 400) / 2));
+  const currentY = pos ? pos.y : Math.max(84, window.innerHeight - 470);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button')) return;
@@ -90,14 +92,6 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
             </div>
           </div>
         </div>
-        <button
-          className="text-[hsl(var(--muted-foreground))] hover:text-white p-1"
-          onClick={() => engine.dismissBanner()}
-          title="Dismiss (keeps this offer)"
-          data-testid="button-dismiss-banner-x"
-        >
-          <X size={16} />
-        </button>
       </div>
 
       <div className="p-4">
@@ -189,26 +183,17 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
               <Dices size={13} />
               {b.isFullSlots ? 'Luck Reroll' : 'Reroll'} ({state.rerollsRemaining})
             </button>
-            <button
-              className="btn"
-              onClick={() => engine.bankBanner(b.token.id)}
-              disabled={state.bankedBanners.length >= state.difficultyConfig.bankingCap}
-              data-testid="button-bank-banner"
-              title="Store this banner in your bank for later exchange"
-            >
-              <Archive size={13} />
-              Bank ({state.bankedBanners.length}/{state.difficultyConfig.bankingCap})
-            </button>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="mono text-[10px] text-[hsl(var(--muted-foreground))] hidden sm:inline">
-              <Sparkles size={10} className="inline mr-1" />
-              Dismiss keeps this exact offer
-            </span>
-            <button className="btn" onClick={() => engine.dismissBanner()} data-testid="button-dismiss-banner">
-              Dismiss
-            </button>
-          </div>
+          {!b.token.assignedTowerId && eligible.length > 1 && (
+            <div className="flex items-center gap-2" data-testid="banner-tower-switch">
+              <button className="btn btn-sm !px-2" onClick={() => engine.cycleActiveBannerTower(-1)} data-testid="button-banner-prev-tower" title="Previous tower"><ChevronLeft size={13} /></button>
+              <span className="mono text-[11px]">{towerLabel} <span className="text-[hsl(var(--muted-foreground))]">({eligibleIdx + 1}/{eligible.length})</span></span>
+              <button className="btn btn-sm !px-2" onClick={() => engine.cycleActiveBannerTower(1)} data-testid="button-banner-next-tower" title="Next tower"><ChevronRight size={13} /></button>
+            </div>
+          )}
+          {b.cards.length === 0 && (
+            <button className="btn" onClick={() => engine.dismissBanner()} data-testid="button-dismiss-banner">Skip</button>
+          )}
         </div>
       </div>
     </div>

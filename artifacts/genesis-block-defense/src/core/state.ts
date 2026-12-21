@@ -36,7 +36,6 @@ import {
 import {
   BANNER_CONFIG,
   BANNER_RARITY_ORDER,
-  promoteBannerRarity,
   rollBannerRarity,
   type ActiveBanner,
   type AutoPickFallback,
@@ -194,7 +193,6 @@ export interface GameState {
   activeBanner: ActiveBanner | null;
   pendingBannerOffersByTokenId: Record<string, ActiveBanner>;
   unassignedBanners: BannerToken[];
-  bankedBanners: BannerToken[];
   eventBannerRouting: EventBannerRouting;
   nextBannerEventWave: number;
   codex: CodexEntry[];
@@ -265,7 +263,6 @@ export function createInitialGameState(seed: number = SIMULATION_CONFIG.defaultS
     activeBanner: null,
     pendingBannerOffersByTokenId: {},
     unassignedBanners: [],
-    bankedBanners: [],
     eventBannerRouting: 'ask',
     nextBannerEventWave: rng.int(
       DIFFICULTY_PRESETS.standard.bannerEventMinWaves,
@@ -338,6 +335,8 @@ export interface MatchHooks {
 export class GameEngine {
   /** Set when this board is part of a six-pool match. */
   public match: MatchHooks | null = null;
+  /** Player's board only: banners pop up one by one when a wave ends (bots pick their own). */
+  public autoOpenBanners = false;
   /**
    * Cells past this board's wedge edge held by other players' tiles, in this board's frame.
    * Set by the match. Sides touching them are a hard boundary: creeps never leak there.
@@ -520,7 +519,7 @@ export class GameEngine {
       loaded.pendingBannerOffersByTokenId = {};
     }
     if (!Array.isArray(loaded.unassignedBanners)) loaded.unassignedBanners = [];
-    if (!Array.isArray(loaded.bankedBanners)) loaded.bankedBanners = [];
+    delete (loaded as { bankedBanners?: unknown }).bankedBanners;
     if (!loaded.eventBannerRouting) loaded.eventBannerRouting = 'ask';
     if (typeof loaded.nextBannerEventWave !== 'number') loaded.nextBannerEventWave = 3;
     if (!Array.isArray(loaded.codex)) loaded.codex = [];
@@ -663,6 +662,10 @@ export class GameEngine {
    * Reveals one of the 3 frontier tiles and starts the next wave immediately.
    */
   public revealFrontierTile(frontierId: string): boolean {
+    if (this.autoOpenBanners && this.state.activeBanner) {
+      this.events.emit('toast', { message: 'Choose your banner before the next wave', tone: 'warn' });
+      return false;
+    }
     if (this.state.phase !== 'between_waves') {
       this.events.emit('toast', {
         message: 'Finish the current wave before revealing another tile',
@@ -1034,6 +1037,7 @@ export class GameEngine {
     tower.assignedBanners.push(token);
     tower.pendingLevelUps = tower.assignedBanners.length;
     this.tryAutoPickBanner(tower, token);
+    this.openNextPendingBanner();
     this.events.emit('sfx', { cue: 'upgrade' });
     this.events.emit('toast', { message: `${this.getTowerDisplayName(tower)} upgraded to ${getTierName(tower.tier)} (-$${cost}) and earned a ${rarity} banner`, tone: 'success' });
     this.notify();
@@ -1172,6 +1176,7 @@ export class GameEngine {
       if (this.state.wave >= this.state.nextBannerEventWave) {
         this.triggerWaveBannerEvent();
       }
+      this.openNextPendingBanner();
       this.notify();
       return;
     }
@@ -1249,6 +1254,7 @@ export class GameEngine {
     if (this.state.wave >= this.state.nextBannerEventWave) {
       this.triggerWaveBannerEvent();
     }
+    this.openNextPendingBanner();
 
     this.notify();
   }
@@ -1396,7 +1402,7 @@ export class GameEngine {
     this.state.economy.hash -= cost;
     const kept = this.previewMergeSlots(a, b, 2);
     for (const t of [a, b]) {
-      for (const tok of t.assignedBanners) delete this.state.pendingBannerOffersByTokenId[tok.id];
+      for (const tok of t.assignedBanners) this.clearOffers(tok.id);
       if (this.state.activeBanner?.targetTowerId === t.id) this.state.activeBanner = null;
     }
     a.tier = 2;
@@ -1472,7 +1478,7 @@ export class GameEngine {
 
     // Remove any cached offers for banners assigned to this tower
     for (const b of tower.assignedBanners) {
-      delete this.state.pendingBannerOffersByTokenId[b.id];
+      this.clearOffers(b.id);
     }
     if (this.state.activeBanner?.targetTowerId === tower.id) {
       this.state.activeBanner = null;
@@ -1481,12 +1487,11 @@ export class GameEngine {
       this.state.selectedTowerId = null;
     }
 
-    // Banked banners are unaffected
     this.state.towers.splice(idx, 1);
     this.rerouteAll();
     this.events.emit('sfx', { cue: 'sell' });
     this.events.emit('toast', {
-      message: `Sold ${this.getTowerDisplayName(tower)} (+$${refund}). Banked banners preserved.`,
+      message: `Sold ${this.getTowerDisplayName(tower)} (+$${refund}).`,
       tone: 'info',
     });
     this.notify();
@@ -1646,7 +1651,8 @@ export class GameEngine {
   }
 
   private getOrCreateOfferForToken(tower: CombatTower, token: BannerToken): ActiveBanner {
-    const existing = this.state.pendingBannerOffersByTokenId[token.id];
+    const key = this.offerKey(token, tower.id);
+    const existing = this.state.pendingBannerOffersByTokenId[key];
     if (existing && existing.targetTowerId === tower.id) {
       return existing;
     }
@@ -1663,8 +1669,63 @@ export class GameEngine {
       false,
       getSlotsForTier(tower.tier),
     );
-    this.state.pendingBannerOffersByTokenId[token.id] = offer;
+    this.state.pendingBannerOffersByTokenId[key] = offer;
     return offer;
+  }
+
+  /**
+   * Cache key for an offer. A tower's own banner has one offer; an unassigned event banner
+   * keeps one offer per tower it is previewed on, so switching towers is never a free reroll.
+   */
+  private offerKey(token: BannerToken, towerId: string): string {
+    return token.assignedTowerId ? token.id : `${token.id}@${towerId}`;
+  }
+
+  private clearOffers(tokenId: string): void {
+    const offers = this.state.pendingBannerOffersByTokenId;
+    delete offers[tokenId];
+    for (const k of Object.keys(offers)) if (k.startsWith(`${tokenId}@`)) delete offers[k];
+  }
+
+  /** Towers an unassigned event banner can go on, lowest level first. */
+  public getEligibleBannerTowers(token: BannerToken): CombatTower[] {
+    return this.state.towers
+      .filter((t) => !token.allowedTowerTypes || token.allowedTowerTypes.includes(t.towerType))
+      .sort((a, b) => a.level - b.level || a.slots.length - b.slots.length);
+  }
+
+  /**
+   * Opens the next banner that still needs a choice. Only between waves, only one at a time,
+   * and only on the player's own board (autoOpenBanners). Tower banners first, then event banners.
+   */
+  public openNextPendingBanner(): boolean {
+    if (!this.autoOpenBanners || this.state.activeBanner || this.state.phase !== 'between_waves') return false;
+    for (const t of this.state.towers) {
+      if (t.assignedBanners.length === 0) continue;
+      const offer = this.openBannerToken(t.assignedBanners[0].id, t.id);
+      if (offer && offer.cards.length > 0) return true;
+      if (offer) this.state.activeBanner = null;
+    }
+    for (const tok of this.state.unassignedBanners) {
+      const target = this.getEligibleBannerTowers(tok)[0];
+      if (!target) continue;
+      if (this.openBannerToken(tok.id, target.id)) return true;
+    }
+    return false;
+  }
+
+  /** Moves the open event banner to the next or previous eligible tower. */
+  public cycleActiveBannerTower(dir: 1 | -1): boolean {
+    const b = this.state.activeBanner;
+    if (!b || b.token.assignedTowerId) return false;
+    const list = this.getEligibleBannerTowers(b.token);
+    if (list.length < 2) return false;
+    const i = list.findIndex((t) => t.id === b.targetTowerId);
+    const next = list[(i + dir + list.length) % list.length];
+    this.state.activeBanner = this.getOrCreateOfferForToken(next, b.token);
+    this.events.emit('focusTower', { q: next.q, r: next.r });
+    this.notify();
+    return true;
   }
 
   private tryAutoPickBanner(tower: CombatTower, token: BannerToken): boolean {
@@ -1741,6 +1802,7 @@ export class GameEngine {
     const offer = this.getOrCreateOfferForToken(tower, token);
     this.state.activeBanner = offer;
     this.events.emit('bannerOpened', { rarity: token.rarity });
+    this.events.emit('focusTower', { q: tower.q, r: tower.r });
     this.notify();
     return offer;
   }
@@ -1778,7 +1840,7 @@ export class GameEngine {
       banner.isFullSlots, // Full-slot boost offers roll random rarities based on luck!
       getSlotsForTier(tower.tier),
     );
-    this.state.pendingBannerOffersByTokenId[banner.token.id] = redrawn;
+    this.state.pendingBannerOffersByTokenId[this.offerKey(banner.token, tower.id)] = redrawn;
     this.state.activeBanner = redrawn;
     this.notify();
     return true;
@@ -1820,7 +1882,7 @@ export class GameEngine {
     tower.assignedBanners = tower.assignedBanners.filter((b) => b.id !== token.id);
     tower.pendingLevelUps = tower.assignedBanners.length;
     this.state.unassignedBanners = this.state.unassignedBanners.filter((b) => b.id !== token.id);
-    delete this.state.pendingBannerOffersByTokenId[token.id];
+    this.clearOffers(token.id);
 
     if (this.state.activeBanner?.token.id === token.id) {
       this.state.activeBanner = null;
@@ -1860,6 +1922,7 @@ export class GameEngine {
       message: `${card.action === 'new_slot' ? 'Slotted' : 'Boosted'} ${card.name} (+${card.boostDelta})`,
       tone: 'success',
     });
+    this.openNextPendingBanner();
     this.notify();
     return true;
   }
@@ -1869,96 +1932,6 @@ export class GameEngine {
     this.state.activeBanner = null;
     this.notify();
   }
-
-  public bankBanner(tokenId: string): boolean {
-    if (this.state.bankedBanners.length >= this.state.difficultyConfig.bankingCap) {
-      this.events.emit('toast', {
-        message: `Banner bank is full (${this.state.difficultyConfig.bankingCap} max)`,
-        tone: 'warn',
-      });
-      return false;
-    }
-
-    let token: BannerToken | undefined;
-    for (const t of this.state.towers) {
-      const idx = t.assignedBanners.findIndex((b) => b.id === tokenId);
-      if (idx >= 0) {
-        token = t.assignedBanners.splice(idx, 1)[0];
-        t.pendingLevelUps = t.assignedBanners.length;
-        break;
-      }
-    }
-    if (!token) {
-      const idx = this.state.unassignedBanners.findIndex((b) => b.id === tokenId);
-      if (idx >= 0) {
-        token = this.state.unassignedBanners.splice(idx, 1)[0];
-      }
-    }
-    if (!token) return false;
-
-    delete this.state.pendingBannerOffersByTokenId[token.id];
-    if (this.state.activeBanner?.token.id === token.id) {
-      this.state.activeBanner = null;
-    }
-
-    token.assignedTowerId = null;
-    this.state.bankedBanners.push(token);
-    this.events.emit('toast', {
-      message: `Banked ${token.rarity.toUpperCase()} banner (${this.state.bankedBanners.length}/${this.state.difficultyConfig.bankingCap})`,
-      tone: 'info',
-    });
-    this.notify();
-    return true;
-  }
-
-  public exchangeBankedBanners(tokenIds: string[], targetTowerId: string): BannerToken | null {
-    const required = this.state.difficultyConfig.bankExchangeCost;
-    if (tokenIds.length !== required) {
-      this.events.emit('toast', {
-        message: `Select exactly ${required} banked banners to exchange`,
-        tone: 'warn',
-      });
-      return null;
-    }
-    const tower = this.state.towers.find((t) => t.id === targetTowerId);
-    if (!tower) return null;
-
-    const uniqueIds = new Set(tokenIds);
-    if (uniqueIds.size !== required) return null;
-
-    const found = this.state.bankedBanners.filter((b) => uniqueIds.has(b.id));
-    if (found.length !== required) return null;
-
-    this.state.bankedBanners = this.state.bankedBanners.filter((b) => !uniqueIds.has(b.id));
-
-    // Highest rarity among exchanged tokens; if all share the same rarity, promote by 1 tier
-    const maxIdx = Math.max(...found.map((b) => BANNER_RARITY_ORDER.indexOf(b.rarity)));
-    const allSame = found.every((b) => b.rarity === found[0].rarity);
-    const resultRarity = allSame
-      ? promoteBannerRarity(found[0].rarity)
-      : BANNER_RARITY_ORDER[maxIdx];
-
-    const exchanged: BannerToken = {
-      id: `tok-${this.state.nextEntitySeq++}`,
-      rarity: resultRarity,
-      source: 'bank_exchange',
-      assignedTowerId: tower.id,
-      allowedTowerTypes: null,
-      label: 'Bank Exchange',
-      waveEarned: this.state.wave,
-    };
-    tower.assignedBanners.push(exchanged);
-    tower.pendingLevelUps = tower.assignedBanners.length;
-
-    this.events.emit('toast', {
-      message: `Exchanged ${required} banked banners for 1 ${resultRarity.toUpperCase()} banner on ${this.getTowerDisplayName(tower)}`,
-      tone: 'success',
-    });
-    this.notify();
-    return exchanged;
-  }
-
-  // ==================== PRIORITY LISTS & AUTOMATION ====================
 
   public setTowerPriorityList(towerId: string, entryIds: string[]): void {
     const tower = this.state.towers.find((t) => t.id === towerId);

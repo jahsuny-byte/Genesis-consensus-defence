@@ -65,13 +65,13 @@ export const BANNER_RARITY_ORDER: BannerRarity[] = [
   'legendary',
 ];
 
-export type BannerSource = 'level_up' | 'event' | 'bank_exchange' | 'debug' | 'tier_up';
+export type BannerSource = 'level_up' | 'event' | 'debug' | 'tier_up';
 
 export interface BannerToken {
   id: string;
   rarity: BannerRarity;
   source: BannerSource;
-  /** Non-null when bound to a specific tower (e.g. level-up or bank exchange). Null for unassigned event banners. */
+  /** Non-null when bound to a specific tower (e.g. level-up or tier-up). Null for unassigned event banners. */
   assignedTowerId: string | null;
   /** Optional restriction for tower-specific event banners. Null/undefined means any tower. */
   allowedTowerTypes?: AttackModifierId[] | null;
@@ -156,14 +156,6 @@ export function rollBannerRarity(
 ): BannerRarity {
   const weights = getRarityWeights(levelTier, wave, difficulty);
   return rng.weightedPick(BANNER_RARITY_ORDER, weights);
-}
-
-/**
- * Promotes a rarity by one tier (capped at legendary) when exchanging multiple banked banners.
- */
-export function promoteBannerRarity(rarity: BannerRarity): BannerRarity {
-  const idx = BANNER_RARITY_ORDER.indexOf(rarity);
-  return BANNER_RARITY_ORDER[Math.min(BANNER_RARITY_ORDER.length - 1, Math.max(0, idx + 1))];
 }
 
 export function getInflatedUpgradeCost(

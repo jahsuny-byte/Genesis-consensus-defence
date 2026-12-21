@@ -1102,10 +1102,6 @@ export interface DifficultyConfig {
   skillMagnitudeScale: number;
   /** Starting reroll supply */
   startingRerolls: number;
-  /** Maximum number of banners that can be banked at once */
-  bankingCap: number;
-  /** How many banked banners are exchanged for 1 player-targeted banner */
-  bankExchangeCost: number;
   /**
    * Wave pressure target: wave EHP / damage the max hash budget can deal at base stats.
    * 1.0 = towers bought with all max hash only just clear the wave; levels and banners are the edge.
@@ -1128,8 +1124,6 @@ export const DIFFICULTY_PRESETS: Record<DifficultyPresetId, DifficultyConfig> = 
     enableDiminishingReturns: true,
     skillMagnitudeScale: 1.0,
     startingRerolls: 3,
-    bankingCap: 12,
-    bankExchangeCost: 2,
     wavePressure: 0.8,
   },
   hardcore: {
@@ -1146,8 +1140,6 @@ export const DIFFICULTY_PRESETS: Record<DifficultyPresetId, DifficultyConfig> = 
     enableDiminishingReturns: true,
     skillMagnitudeScale: 0.9,
     startingRerolls: 1,
-    bankingCap: 8,
-    bankExchangeCost: 3,
     wavePressure: 1.0,
   },
   sandbox: {
@@ -1164,8 +1156,6 @@ export const DIFFICULTY_PRESETS: Record<DifficultyPresetId, DifficultyConfig> = 
     enableDiminishingReturns: false,
     skillMagnitudeScale: 1.15,
     startingRerolls: 10,
-    bankingCap: 24,
-    bankExchangeCost: 2,
     wavePressure: 0.55,
   },
 };

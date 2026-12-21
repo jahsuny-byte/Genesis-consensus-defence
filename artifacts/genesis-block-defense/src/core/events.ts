@@ -83,6 +83,8 @@ export interface GameEventMap {
   gameOver: { wave: number };
   toast: { message: string; tone?: 'info' | 'success' | 'warn' | 'danger' };
   focusTile: { q: number; r: number };
+  /** Glide the camera to a tower, leaving room below it for the banner popup. */
+  focusTower: { q: number; r: number };
   /** Sound cue for the audio layer. `towerType` is set for 'fire'. */
   sfx: { cue: SfxCue; towerType?: string };
 }

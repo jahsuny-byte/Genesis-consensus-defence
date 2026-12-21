@@ -119,7 +119,8 @@ describe('Banner Rules — Sections 1 to 5', () => {
           ),
       );
       expect(hasTagMatch).toBe(true);
-      engine.bankBanner(offer.token.id);
+      engine.dismissBanner();
+      tower.assignedBanners = [];
     }
 
     // Fill all 3 slots -> full-slot offer is strictly 3 boost cards, one per slot
@@ -144,36 +145,41 @@ describe('Banner Rules — Sections 1 to 5', () => {
     expect(engine.state.activeBanner!.cards.length).toBe(3);
   });
 
-  it('supports banking, multi-banner exchange, and selling towers without losing banked banners', () => {
+  it('pops banners up one at a time between waves; event banners switch towers without a free reroll', () => {
     const engine = new GameEngine(303);
+    engine.autoOpenBanners = true;
     engine.state.economy.hash = 500;
     const t1 = placeTestTower(engine, 'chain', 0);
     const t2 = placeTestTower(engine, 'splash', 1);
+    engine.state.phase = 'between_waves';
 
-    const b1 = engine.debugOpenBanner('common')!;
-    expect(engine.bankBanner(b1.token.id)).toBe(true);
-    const b2 = engine.debugOpenBanner('common')!;
-    expect(engine.bankBanner(b2.token.id)).toBe(true);
-    expect(engine.state.bankedBanners.length).toBe(2);
+    // Two tower banners waiting: the first opens, picking it opens the next.
+    for (const t of [t1, t2]) {
+      t.assignedBanners.push({ id: `tok-x-${t.id}`, rarity: 'common', source: 'level_up', assignedTowerId: t.id, allowedTowerTypes: null, label: 'test', waveEarned: 1 });
+      t.pendingLevelUps = t.assignedBanners.length;
+    }
+    expect(engine.openNextPendingBanner()).toBe(true);
+    expect(engine.state.activeBanner!.targetTowerId).toBe(t1.id);
+    // Can't start the next wave while a banner is open.
+    expect(engine.revealFrontierTile(engine.state.frontier[0]?.id ?? 'none')).toBe(false);
+    engine.selectBannerCard(engine.state.activeBanner!.cards[0].id);
+    expect(engine.state.activeBanner!.targetTowerId).toBe(t2.id);
+    engine.selectBannerCard(engine.state.activeBanner!.cards[0].id);
+    expect(engine.state.activeBanner).toBeNull();
 
-    // Selling t1 removes t1 and its assigned banners, but preserves banked banners
-    engine.selectTower(t1.id);
-    engine.debugOpenBanner('rare');
-    engine.dismissBanner();
-    expect(t1.assignedBanners.length).toBe(1);
-
-    const refund = engine.sellTower(t1.id);
-    expect(refund).toBeGreaterThan(0);
-    expect(engine.state.towers.find((t) => t.id === t1.id)).toBeUndefined();
-    expect(engine.state.bankedBanners.length).toBe(2);
-
-    // Exchange 2 common banked banners -> 1 rare banner on t2
-    const ids = engine.state.bankedBanners.map((b) => b.id);
-    const exchanged = engine.exchangeBankedBanners(ids, t2.id);
-    expect(exchanged).not.toBeNull();
-    expect(exchanged!.rarity).toBe('rare');
-    expect(t2.assignedBanners.some((b) => b.id === exchanged!.id)).toBe(true);
-    expect(engine.state.bankedBanners.length).toBe(0);
+    // An event banner opens on an eligible tower and can be moved; moving back shows the same cards.
+    engine.state.unassignedBanners.push({ id: 'tok-ev', rarity: 'rare', source: 'event', assignedTowerId: null, allowedTowerTypes: null, label: 'event', waveEarned: 1 });
+    expect(engine.openNextPendingBanner()).toBe(true);
+    const first = engine.state.activeBanner!;
+    const firstCards = first.cards.map((c) => c.id);
+    expect(engine.cycleActiveBannerTower(1)).toBe(true);
+    expect(engine.state.activeBanner!.targetTowerId).not.toBe(first.targetTowerId);
+    expect(engine.cycleActiveBannerTower(1)).toBe(true);
+    expect(engine.state.activeBanner!.targetTowerId).toBe(first.targetTowerId);
+    expect(engine.state.activeBanner!.cards.map((c) => c.id)).toEqual(firstCards);
+    engine.selectBannerCard(engine.state.activeBanner!.cards[0].id);
+    expect(engine.state.unassignedBanners.length).toBe(0);
+    expect(Object.keys(engine.state.pendingBannerOffersByTokenId).some((k) => k.startsWith('tok-ev'))).toBe(false);
   });
 
   it('auto-picks from priority list, copies priorities to groups, and routes event banners', () => {

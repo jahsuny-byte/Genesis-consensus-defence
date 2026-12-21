@@ -203,6 +203,14 @@ export class MapScene extends Phaser.Scene {
         const pt = hexToPixel({ q, r }, HEX_SIZE);
         this.cameras.main.pan(pt.x, pt.y, 450, 'Sine.easeInOut');
       }),
+      this.engine.events.on('focusTower', ({ q, r }) => {
+        // Put the tower in the upper third of the screen; the banner popup sits at the bottom.
+        const cam = this.cameras.main;
+        const zoom = Math.max(cam.zoom, 0.9);
+        const pt = hexToPixel({ q, r }, HEX_SIZE);
+        cam.pan(pt.x, pt.y + (cam.height * 0.2) / zoom, 500, 'Sine.easeInOut');
+        if (cam.zoom < 0.9) cam.zoomTo(0.9, 500);
+      }),
     );
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {

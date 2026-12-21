@@ -34,6 +34,7 @@ function App() {
     const h = mountPhaserGame(hostRef.current, engine);
     setHandle(h);
     const offSound = sound.attach(engine);
+    engine.autoOpenBanners = true;
     let raf = 0;
     const offState = engine.events.on('stateChanged', () => {
       if (raf) return;

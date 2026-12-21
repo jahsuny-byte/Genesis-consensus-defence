@@ -18,22 +18,9 @@ export function BannerHubPanel({
   state: GameState;
   onClose: () => void;
 }) {
-  const [selectedBankIds, setSelectedBankIds] = useState<string[]>([]);
   const [tab, setTab] = useState<'banners' | 'codex' | 'difficulty'>('banners');
 
   const selectedTower = state.towers.find((t) => t.id === state.selectedTowerId) ?? state.towers[0] ?? null;
-  const exchangeCost = state.difficultyConfig.bankExchangeCost;
-
-  const toggleBankSelect = (id: string) => {
-    setSelectedBankIds((prev) =>
-      prev.includes(id)
-        ? prev.filter((x) => x !== id)
-        : prev.length < exchangeCost
-          ? [...prev, id]
-          : [...prev.slice(1), id],
-    );
-  };
-
   return (
     <div
       className="!fixed right-2 top-[76px] z-30 panel pointer-events-auto w-[360px] max-h-[calc(100dvh-160px)] overflow-y-auto p-4 rise shadow-2xl"
@@ -105,14 +92,6 @@ export function BannerHubPanel({
                           {selectedTower ? `→ ${engine.getTowerDisplayName(selectedTower).slice(0, 12)}` : 'Select Tower'}
                         </span>
                       </button>
-                      <button
-                        className="btn btn-sm !px-2"
-                        onClick={() => engine.bankBanner(tok.id)}
-                        disabled={state.bankedBanners.length >= state.difficultyConfig.bankingCap}
-                        title="Bank"
-                      >
-                        <Archive size={11} />
-                      </button>
                     </div>
                   );
                 })}
@@ -120,52 +99,6 @@ export function BannerHubPanel({
             )}
           </Section>
 
-          <Section title={`Banked Banners (${state.bankedBanners.length}/${state.difficultyConfig.bankingCap})`} icon={<Archive size={12} />}>
-            <div className="text-[11px] text-[hsl(var(--muted-foreground))] mb-2">
-              Select {exchangeCost} banked banners to exchange for 1 targeted banner on{' '}
-              <b className="text-white">{selectedTower ? engine.getTowerDisplayName(selectedTower) : 'a selected tower'}</b>.
-            </div>
-
-            {state.bankedBanners.length === 0 ? (
-              <div className="text-[11px] text-[hsl(var(--muted-foreground))]">No banked banners yet.</div>
-            ) : (
-              <>
-                <div className="flex flex-wrap gap-1.5 mb-2">
-                  {state.bankedBanners.map((tok) => {
-                    const rd = BANNER_RARITIES[tok.rarity];
-                    const chosen = selectedBankIds.includes(tok.id);
-                    return (
-                      <button
-                        key={tok.id}
-                        onClick={() => toggleBankSelect(tok.id)}
-                        className={`btn btn-sm mono text-[10px] ${chosen ? 'btn-on' : ''}`}
-                        style={{
-                          borderColor: rd.borderHex,
-                          color: rd.colorHex,
-                          boxShadow: chosen ? `0 0 0 1px ${rd.colorHex}` : undefined,
-                        }}
-                        data-testid={`button-select-banked-${tok.id}`}
-                      >
-                        {rd.shortLabel} ({rd.multiplier}×)
-                      </button>
-                    );
-                  })}
-                </div>
-                <button
-                  className="btn btn-amber w-full"
-                  disabled={!selectedTower || selectedBankIds.length !== exchangeCost}
-                  onClick={() => {
-                    if (!selectedTower) return;
-                    const res = engine.exchangeBankedBanners(selectedBankIds, selectedTower.id);
-                    if (res) setSelectedBankIds([]);
-                  }}
-                  data-testid="button-exchange-banked"
-                >
-                  Exchange {selectedBankIds.length}/{exchangeCost} → 1 Targeted Banner
-                </button>
-              </>
-            )}
-          </Section>
         </>
       )}
 
@@ -212,7 +145,6 @@ export function BannerHubPanel({
             <div>Event cadence: every {state.difficultyConfig.bannerEventMinWaves}–{state.difficultyConfig.bannerEventMaxWaves} waves ({state.difficultyConfig.picksPerEvent} pick/event)</div>
             <div>Diminishing returns: {state.difficultyConfig.enableDiminishingReturns ? 'ON' : 'OFF'}</div>
             <div>Skill magnitude scale: {Math.round(state.difficultyConfig.skillMagnitudeScale * 100)}%</div>
-            <div>Banking cap: {state.difficultyConfig.bankingCap} · Exchange cost: {state.difficultyConfig.bankExchangeCost}</div>
             <div>Starting rerolls: {state.difficultyConfig.startingRerolls} · Current: {state.rerollsRemaining}</div>
           </div>
         </Section>

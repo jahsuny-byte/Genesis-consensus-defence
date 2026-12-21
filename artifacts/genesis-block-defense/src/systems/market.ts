@@ -27,6 +27,8 @@ export interface MarketState {
   fiatReserve: number;
   /** Float when the market opened; demand is measured against it. */
   refFloat: number;
+  /** Whole table's pollution each round, oldest first (source of the AQI reading). */
+  pollutionHistory?: number[];
 }
 
 export function createInitialMarket(price: number = M.basePrice): MarketState {
@@ -156,5 +158,21 @@ export function noteSalePrice(m: MarketState, price: number): void {
 }
 
 export function cloneMarket(m: MarketState): MarketState {
-  return { ...m, history: [...m.history] };
+  return { ...m, history: [...m.history], pollutionHistory: [...(m.pollutionHistory ?? [])] };
+}
+
+/** AQI: rounds averaged, and how many rounds late the reading is published. */
+export const AQI_CONFIG = { averageRounds: 3, lagRounds: 1 };
+
+/**
+ * The public AQI reading: the table's pollution averaged over 3 rounds, reported one round late.
+ * Returns the value and the round it describes (0 = no reading yet).
+ */
+export function getAqiReading(m: MarketState, currentRound: number): { value: number; asOfRound: number } {
+  const h = m.pollutionHistory ?? [];
+  const end = h.length - AQI_CONFIG.lagRounds;
+  if (end <= 0) return { value: 0, asOfRound: 0 };
+  const window = h.slice(Math.max(0, end - AQI_CONFIG.averageRounds), end);
+  const value = window.reduce((a, b) => a + b, 0) / window.length;
+  return { value: Math.round(value * 10) / 10, asOfRound: Math.max(0, currentRound - AQI_CONFIG.lagRounds) };
 }

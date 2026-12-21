@@ -6,6 +6,7 @@ import { ATTACK_MODIFIERS, IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifi
 import type { MountedGameHandle } from './gameInstance';
 import { fmt } from './ui';
 import { AudioControl } from './AudioControl';
+import { OscillatorStrip } from './OscillatorStrip';
 
 interface Props {
   engine: GameEngine;
@@ -35,10 +36,7 @@ function Res({ icon, label, value, color, sub, id }: { icon: React.ReactNode; la
 
 export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen, onToggleBase, onToggleTower, onToggleBanners }: Props) {
   const e = state.economy;
-  const myShare = getRollingShare(state.consensus, 0);
-  const hpPct = Math.min(100, (myShare / 0.51) * 100);
-  const hpColor = myShare >= 0.4 ? 'var(--danger)' : myShare >= 0.2 ? 'var(--emerald)' : 'var(--amber)';
-  const bannerBadge = state.unassignedBanners.length + state.bankedBanners.length;
+  const bannerBadge = state.unassignedBanners.length;
   return (
     <div className="absolute top-0 inset-x-0 p-2 flex flex-wrap gap-2 items-stretch pointer-events-none z-20">
       <div className="panel pointer-events-auto flex items-center gap-2.5 px-2.5 py-2">
@@ -51,20 +49,18 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
           <div className="label !text-[9px]">Wave</div>
           <div className="mono text-[18px] font-bold text-[var(--cyan)]" data-testid="text-wave">{String(state.wave).padStart(2, '0')}</div>
         </div>
-        <div className="border-l border-[var(--line)] pl-2.5 w-[92px]">
-          <div className="flex justify-between items-center"><span className="label !text-[9px] flex gap-1 items-center"><Shield size={10} />Share</span><span className="mono text-[11px] font-bold" style={{ color: hpColor }} data-testid="text-share">{(myShare * 100).toFixed(1)}%</span></div>
-          <div className="bar mt-1"><i style={{ width: `${hpPct}%`, background: hpColor }} /></div>
-        </div>
       </div>
 
-      <div className="panel pointer-events-auto flex items-center justify-between py-2 flex-1 min-w-0 overflow-x-auto">
-        <Res id="energy" icon={<Zap size={15} />} label="Energy" value={fmt(e.energy)} color="var(--cyan)" />
-        <Res id="hash" icon={<Cpu size={15} />} label="Hash" value={fmt(e.hash)} color="var(--amber)" />
-        <Res id="coin" icon={<Coins size={15} />} label="Coin" value={fmt(e.coin, 2)} color="var(--emerald)" sub={`$${fmt(e.coinPrice, 2)}`} />
-        <Res id="fiat" icon={<DollarSign size={15} />} label="Fiat" value={`$${fmt(e.fiat, 2)}`} color="var(--fiat)" sub={`build $${engine.getNextTowerCost()}`} />
+      <OscillatorStrip state={state} />
+
+      <div className="panel pointer-events-auto flex items-center py-2" data-testid="panel-private">
+        <Res id="energy" icon={<Zap size={13} />} label="Energy" value={fmt(e.energy)} color="var(--cyan)" />
+        <Res id="hash" icon={<Cpu size={13} />} label="Hash" value={fmt(e.hash)} color="var(--amber)" />
+        <Res id="coin" icon={<Coins size={13} />} label="Coin" value={fmt(e.coin, 2)} color="var(--emerald)" />
+        <Res id="fiat" icon={<DollarSign size={13} />} label="Fiat" value={`$${fmt(e.fiat, 2)}`} color="var(--fiat)" sub={`build $${engine.getNextTowerCost()}`} />
       </div>
 
-      <div className="panel pointer-events-auto flex items-center gap-1 px-1.5 py-2">
+      <div className="panel pointer-events-auto flex items-center gap-1 px-1.5 py-2 max-[1560px]:ml-[308px]" data-testid="panel-controls">
         {([1, 2, 3] as const).map((s) => (
           <button key={s} className={`btn btn-sm mono !px-1.5 ${state.gameSpeed === s ? 'btn-on' : ''}`} onClick={() => engine.setGameSpeed(s)} data-testid={`button-speed-${s}`}>{s}x</button>
         ))}
@@ -73,16 +69,17 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
         </button>
         <AudioControl />
         <span className="w-px h-5 bg-[var(--line)] mx-0.5" />
-        <button className="btn btn-sm !px-1.5" onClick={() => handle?.zoomIn()} data-testid="button-zoom-in" title="Zoom in"><ZoomIn size={13} /></button>
-        <button className="btn btn-sm !px-1.5" onClick={() => handle?.zoomOut()} data-testid="button-zoom-out" title="Zoom out"><ZoomOut size={13} /></button>
-        <button className="btn btn-sm !px-1.5" onClick={() => handle?.resetCamera()} data-testid="button-reset-camera" title="Reset camera"><RotateCcw size={13} /></button>
-        <button className="btn btn-sm !px-1.5" onClick={() => handle?.showWholeMap()} data-testid="button-whole-map" title="Show all six boards"><Hexagon size={13} /></button>
-        <span className="w-px h-5 bg-[var(--line)] mx-0.5" />
         <button className={`btn btn-sm !px-2 ${bannersOpen ? 'btn-on' : ''}`} onClick={onToggleBanners} data-testid="button-toggle-banners">
           <Gift size={13} />BANNERS{bannerBadge > 0 ? ` (${bannerBadge})` : ''}
         </button>
         <button className={`btn btn-sm !px-2 ${towerOpen ? 'btn-on' : ''}`} onClick={onToggleTower} data-testid="button-toggle-towers"><Crosshair size={13} />SQUADS</button>
         <button className={`btn !px-2.5 ${baseOpen ? 'btn-on' : 'btn-amber'}`} onClick={onToggleBase} data-testid="button-toggle-base"><Home size={14} />BASE</button>
+      </div>
+      <div className="!fixed left-[552px] bottom-[56px] panel pointer-events-auto flex items-center gap-1 px-1.5 py-1.5" data-testid="panel-map-controls">
+          <button className="btn btn-sm !px-1.5" onClick={() => handle?.zoomIn()} data-testid="button-zoom-in" title="Zoom in"><ZoomIn size={13} /></button>
+          <button className="btn btn-sm !px-1.5" onClick={() => handle?.zoomOut()} data-testid="button-zoom-out" title="Zoom out"><ZoomOut size={13} /></button>
+          <button className="btn btn-sm !px-1.5" onClick={() => handle?.resetCamera()} data-testid="button-reset-camera" title="Reset camera"><RotateCcw size={13} /></button>
+          <button className="btn btn-sm !px-1.5" onClick={() => handle?.showWholeMap()} data-testid="button-whole-map" title="Show all six boards"><Hexagon size={13} /></button>
       </div>
     </div>
   );
