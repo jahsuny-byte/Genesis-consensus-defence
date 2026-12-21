@@ -62,7 +62,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
     : [];
 
   return (
-    <div className="panel pointer-events-auto w-[340px] max-h-[calc(100dvh-180px)] overflow-y-auto p-4 rise" data-testid="panel-tower">
+    <div className="panel pointer-events-auto w-[340px] min-h-0 !shrink overflow-y-auto p-4 rise" data-testid="panel-tower">
       <button className="absolute top-3 right-3 text-[hsl(var(--muted-foreground))] hover:text-white" onClick={onClose} data-testid="button-close-tower"><X size={15} /></button>
 
       {tower && stats ? (

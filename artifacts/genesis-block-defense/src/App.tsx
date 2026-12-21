@@ -80,7 +80,7 @@ function App() {
           onToggleTower={() => { if (showTower) { setTowerOpen(false); engine.selectTower(null); } else setTowerOpen(true); }}
           onToggleBanners={() => { setBannersOpen((v) => !v); if (!bannersOpen) setBaseOpen(false); }}
           onOpenSave={() => setSaveOpen(true)} />
-        <div className="absolute left-2 top-[76px] flex flex-col gap-2 max-sm:top-[150px]">
+        <div className="absolute left-2 top-[76px] bottom-[112px] flex flex-col gap-2 max-sm:top-[150px] [&>*]:shrink-0">
           <WavePanel engine={engine} state={state} />
           <PoolsPanel state={state} />
           {showTower && <TowerPanel engine={engine} state={state} onClose={() => { setTowerOpen(false); engine.selectTower(null); }} />}
