@@ -95,3 +95,45 @@ describe('auto turn-on', () => {
     SKILL_HASH_CONFIG.costPerUnit = 25;
   });
 });
+
+describe('turn-off order, modes and hash production', () => {
+  const setup = () => {
+    const engine = new GameEngine(7);
+    const t = place(engine);
+    const income = engine.getRigLoad().hash;
+    SKILL_HASH_CONFIG.costPerUnit = income / 2;
+    t.slots = [
+      { kind: 'skill', entryId: 'chain_bounces', boostTotal: 1, lastPick: 1, activeSeq: 1 },
+      { kind: 'skill', entryId: 'chain_jump_range', boostTotal: 1, lastPick: 2, activeSeq: 2 },
+    ] as never;
+    return { engine, t, income };
+  };
+  it('turns off the newest active skill first when hash runs short', () => {
+    const { engine, t, income } = setup();
+    SKILL_HASH_CONFIG.costPerUnit = income * 0.6;
+    engine.activateSkillsWithSpareHash();
+    expect(t.slots[0].inactive).toBeFalsy();
+    expect(t.slots[1].inactive).toBe(true);
+    SKILL_HASH_CONFIG.costPerUnit = 25;
+  });
+  it('always on goes first and always off stays off', () => {
+    const { engine, t, income } = setup();
+    SKILL_HASH_CONFIG.costPerUnit = income * 0.6;
+    t.slots[1].mode = 'always_on';
+    engine.activateSkillsWithSpareHash();
+    expect(t.slots[1].inactive).toBeFalsy();
+    expect(t.slots[0].inactive).toBe(true);
+    t.slots[1].mode = 'always_off';
+    engine.activateSkillsWithSpareHash();
+    expect(t.slots[1].inactive).toBe(true);
+    expect(t.slots[0].inactive).toBe(false);
+    SKILL_HASH_CONFIG.costPerUnit = 25;
+  });
+  it('Hash Production multiplies the hash a tower mines', () => {
+    const engine = new GameEngine(7);
+    const t = place(engine);
+    const base = engine.getTowerHashRate(t);
+    t.slots = [{ kind: 'stat', entryId: 'hash_production', boostTotal: 5, value: 1.5 } as never];
+    expect(engine.getTowerHashRate(t)).toBeCloseTo(base * 1.5, 1);
+  });
+});

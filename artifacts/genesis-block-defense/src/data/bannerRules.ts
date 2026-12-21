@@ -18,7 +18,8 @@ export type GenericStatId =
   | 'crit'
   | 'accuracy'
   | 'corruption'
-  | 'hash_efficiency';
+  | 'hash_efficiency'
+  | 'hash_production';
 
 export interface GenericStatDef {
   id: GenericStatId;
@@ -115,6 +116,16 @@ export const GENERIC_STATS: Record<GenericStatId, GenericStatDef> = {
     shortLabel: 'HEFF',
     description: 'Tower stat that starts at 1. Each pick raises it by 10% of its current value per boost unit. The tower\'s skill hash cost is divided by it.',
     accentHex: '#2dd4bf',
+    perBoostUnit: 0.1,
+    diminishingReturns: false,
+    unit: 'pct',
+  },
+  hash_production: {
+    id: 'hash_production',
+    name: 'Hash Production',
+    shortLabel: 'HPRD',
+    description: 'Tower stat that starts at 1. Each pick raises it by 10% of its current value per boost unit. The hash this tower mines is multiplied by it.',
+    accentHex: '#f59e0b',
     perBoostUnit: 0.1,
     diminishingReturns: false,
     unit: 'pct',

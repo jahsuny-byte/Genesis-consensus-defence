@@ -32,7 +32,7 @@ function placeTestTower(engine: GameEngine, type: 'chain' | 'penetration' | 'spl
 
 describe('Banner Rules — Sections 1 to 5', () => {
   it('offers 2 generic stats (Corruption, Hash Efficiency), 10+ unique skills per tower type, and 1/2/3/5 rarity multipliers', () => {
-    expect(GENERIC_STAT_IDS).toEqual(['corruption', 'hash_efficiency']);
+    expect(GENERIC_STAT_IDS).toEqual(['corruption', 'hash_efficiency', 'hash_production']);
     expect(DEFAULT_RARITY_MULTIPLIERS).toEqual({
       common: 1,
       rare: 2,

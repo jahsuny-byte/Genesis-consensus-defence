@@ -45,7 +45,7 @@ import {
   type BannerToken,
   type EventBannerRouting,
 } from '@/data/banners';
-import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getPickHashCheck, getSkillHashCost, getTowerHashEfficiency, getTowerSkillHashDraw, isCompoundEntry } from '@/systems/bannerSystem';
+import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getPickHashCheck, getSkillHashCost, getTowerHashEfficiency, getTowerHashProduction, getTowerSkillHashDraw, isCompoundEntry } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
@@ -985,7 +985,7 @@ export class GameEngine {
   /** Hash a tower mines per wave: its rated damage per second (full uptime, no banners). */
   /** Hash a tower mines per wave: set by its rig tier only, not by damage. */
   public getTowerHashRate(tower: CombatTower): number {
-    return getTowerHashOutput(tower.tier ?? 1);
+    return Math.round(getTowerHashOutput(tower.tier ?? 1) * getTowerHashProduction(tower.slots) * 10) / 10;
   }
 
   /** Fiat to upgrade this tower to the next rig tier, or null at max tier. */
@@ -1049,22 +1049,60 @@ export class GameEngine {
   }
 
   /**
-   * Skills that are off turn on by themselves once spare hash covers them.
-   * Oldest picks go first; a skill that doesn't fit is skipped so smaller ones can still turn on.
+   * Keeps active skills within the hash the player mines each wave.
+   * 1. Always-off skills stay off.
+   * 2. If active skills cost more than is mined, they turn off in reverse order of turning on
+   *    (auto skills first, newest first; always-on skills last).
+   * 3. Waiting skills turn on when spare hash covers them: always-on first, then auto, oldest pick
+   *    first. A waiting always-on skill may turn off auto skills (newest first) to make room.
    */
   public activateSkillsWithSpareHash(): void {
-    const off: { tower: CombatTower; slot: TowerSlotEntry }[] = [];
-    for (const t of this.state.towers) for (const s of t.slots ?? []) if (s.kind === 'skill' && s.inactive) off.push({ tower: t, slot: s });
-    if (off.length === 0) return;
-    off.sort((a, b) => (a.slot.lastPick ?? 0) - (b.slot.lastPick ?? 0));
-    let spare = this.getSpareHash();
-    for (const { tower, slot } of off) {
-      const cost = getSkillHashCost(slot.boostTotal, getTowerHashEfficiency(tower.slots));
-      if (cost <= spare + 1e-6) {
-        slot.inactive = false;
-        spare -= cost;
+    type Entry = { tower: CombatTower; slot: TowerSlotEntry; cost: number };
+    const active: Entry[] = [];
+    const waiting: Entry[] = [];
+    for (const t of this.state.towers) {
+      const eff = getTowerHashEfficiency(t.slots);
+      for (const s of t.slots ?? []) {
+        if (s.kind !== 'skill') continue;
+        if (s.mode === 'always_off') { s.inactive = true; s.activeSeq = undefined; continue; }
+        const e = { tower: t, slot: s, cost: getSkillHashCost(s.boostTotal, eff) };
+        (s.inactive ? waiting : active).push(e);
       }
     }
+    const pri = (e: Entry) => (e.slot.mode === 'always_on' ? 0 : 1);
+    active.sort((a, b) => pri(a) - pri(b) || (a.slot.activeSeq ?? 0) - (b.slot.activeSeq ?? 0));
+    waiting.sort((a, b) => pri(a) - pri(b) || (a.slot.lastPick ?? 0) - (b.slot.lastPick ?? 0));
+    const income = this.getRigLoad().hash;
+    let used = active.reduce((n, e) => n + e.cost, 0);
+    const turnOff = (e: Entry) => { e.slot.inactive = true; e.slot.activeSeq = undefined; used -= e.cost; };
+    while (used > income + 1e-6 && active.length > 0) turnOff(active.pop()!);
+    for (const e of waiting) {
+      if (e.slot.mode === 'always_on' && e.cost > income - used + 1e-6) {
+        const freeable = active.filter((a) => a.slot.mode !== 'always_on').reduce((n, a) => n + a.cost, 0);
+        if (e.cost <= income - used + freeable + 1e-6) {
+          while (e.cost > income - used + 1e-6) {
+            const idx = active.map((a) => a.slot.mode !== 'always_on').lastIndexOf(true);
+            turnOff(active.splice(idx, 1)[0]);
+          }
+        }
+      }
+      if (e.cost <= income - used + 1e-6) {
+        e.slot.inactive = false;
+        e.slot.activeSeq = this.state.nextEntitySeq++;
+        used += e.cost;
+        active.push(e);
+      }
+    }
+  }
+
+  /** Sets a skill to auto, always on, or always off. */
+  public setSkillMode(towerId: string, slotIndex: number, mode: 'auto' | 'always_on' | 'always_off'): void {
+    const tower = this.state.towers.find((t) => t.id === towerId);
+    const slot = tower?.slots[slotIndex];
+    if (!slot || slot.kind !== 'skill') return;
+    slot.mode = mode;
+    if (mode !== 'always_off' && slot.inactive) slot.activeSeq = undefined;
+    this.notify();
   }
 
   /** Spare hash per wave: hash all towers mine minus hash used by active skills. */
@@ -1720,7 +1758,7 @@ export class GameEngine {
           ...(isCompoundEntry(card.entryId) ? { value: compoundStatValue(getCompoundBase(card.entryId) ?? 0, card.boostDelta, getCompoundPerUnit(card.entryId)) } : {}),
           picks: 1,
           lastPick: this.state.nextEntitySeq++,
-          ...(card.entryKind === 'skill' && !hashCheck.activates ? { inactive: true } : {}),
+          ...(card.entryKind === 'skill' ? (hashCheck.activates ? { activeSeq: this.state.nextEntitySeq++ } : { inactive: true }) : {}),
         });
       }
     } else {
@@ -1732,7 +1770,12 @@ export class GameEngine {
         slot.boostTotal = Number((slot.boostTotal + card.boostDelta).toFixed(4));
         slot.picks = (slot.picks ?? 1) + 1;
         slot.lastPick = this.state.nextEntitySeq++;
-        if (slot.kind === 'skill') slot.inactive = !hashCheck.activates;
+        if (slot.kind === 'skill' && slot.mode !== 'always_off') {
+          const wasOff = !!slot.inactive;
+          slot.inactive = !hashCheck.activates;
+          if (slot.inactive) slot.activeSeq = undefined;
+          else if (wasOff) slot.activeSeq = this.state.nextEntitySeq++;
+        }
       }
     }
 

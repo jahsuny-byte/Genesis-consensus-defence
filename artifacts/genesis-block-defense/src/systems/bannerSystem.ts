@@ -32,8 +32,12 @@ export interface TowerSlotEntry {
   value?: number;
   /** Sequence number of the latest pick (merge tie-break: most recent wins). */
   lastPick?: number;
-  /** Skill picked without enough spare hash: it has no effect and costs no hash. */
+  /** Skill that is off (not enough spare hash, or set to always off): no effect and no hash cost. */
   inactive?: boolean;
+  /** Player setting for a skill: auto (default), always on (goes first for hash), or always off. */
+  mode?: 'auto' | 'always_on' | 'always_off';
+  /** Order the skill last turned on in; skills turn off newest first. */
+  activeSeq?: number;
 }
 
 export interface StatEvalResult {
@@ -118,7 +122,8 @@ export function evaluateGenericStat(
       const clamped = Math.min(ceiling, raw);
       return { effectiveValue: clamped, rawUncappedValue: raw, cap: ceiling, atCap: raw >= ceiling - 1e-6 };
     }
-    case 'hash_efficiency': {
+    case 'hash_efficiency':
+    case 'hash_production': {
       // Approximation from the total alone (one pick). Real value lives on the slot (slot.value).
       const raw = 1 + boostTotal * def.perBoostUnit;
       return { effectiveValue: raw, rawUncappedValue: raw, cap: null, atCap: false };
@@ -211,6 +216,7 @@ export function compoundStatValue(current: number, units: number, perUnit: numbe
 export function getCompoundBase(entryId: string): number | undefined {
   switch (entryId) {
     case 'hash_efficiency':
+    case 'hash_production':
       return 1;
     case 'chain_bounces':
       return ATTACK_MODIFIERS.chain.params.baseBounces ?? 1.5;
@@ -229,7 +235,7 @@ export function isCompoundEntry(entryId: string): boolean {
 
 /** Per-unit % of a compounding entry. */
 export function getCompoundPerUnit(entryId: string): number {
-  if (entryId === 'hash_efficiency') return GENERIC_STATS.hash_efficiency.perBoostUnit;
+  if (entryId === 'hash_efficiency' || entryId === 'hash_production') return GENERIC_STATS[entryId].perBoostUnit;
   return TOWER_SKILLS[entryId as SkillEffectKey]?.perBoostUnit ?? 0.1;
 }
 
@@ -288,6 +294,11 @@ export function getCardHashText(card: BannerOfferCard, slots: TowerSlotEntry[] |
   return { text: `Hash cost ${c.before} → ${c.after} H/w`, short: false };
 }
 
+/** A tower's Hash Production multiplier (1 with no picks). */
+export function getTowerHashProduction(slots: TowerSlotEntry[] | undefined): number {
+  return getCompoundValue(slots, 'hash_production');
+}
+
 /** A tower's Hash Efficiency (1 with no picks). */
 export function getTowerHashEfficiency(slots: TowerSlotEntry[] | undefined): number {
   return getCompoundValue(slots, 'hash_efficiency');
@@ -310,6 +321,7 @@ function formatStatValue(statId: GenericStatId, val: number): string {
     case 'corruption':
       return `${Math.round(val * 100)}%`;
     case 'hash_efficiency':
+    case 'hash_production':
       return `x${val.toFixed(2)}`;
   }
 }
@@ -370,6 +382,8 @@ export function buildOfferCard(
       effectDeltaText = `+${Math.round(deltaVal * 100)}% armor ignored`;
     } else if (statId === 'hash_efficiency') {
       effectDeltaText = `+${Math.round((resultingTotal - currentTotal) * def.perBoostUnit * 100)}% efficiency`;
+    } else if (statId === 'hash_production') {
+      effectDeltaText = `+${Math.round((resultingTotal - currentTotal) * def.perBoostUnit * 100)}% hash mined`;
     } else if (statId === 'attack_speed') {
       effectDeltaText = `+${deltaVal.toFixed(2)}/s`;
     } else if (statId === 'range') {

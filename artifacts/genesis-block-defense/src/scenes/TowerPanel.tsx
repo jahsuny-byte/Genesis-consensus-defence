@@ -170,12 +170,30 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                           {getEntryName(slot.entryId, slot.kind)}
                         </div>
                         <div className="mono text-[9px] text-[hsl(var(--muted-foreground))]">
-                          {slot.kind === 'skill' ? (slot.inactive ? 'SKILL (OFF: waiting for hash)' : 'SKILL') : 'STAT'} · Boost {slot.boostTotal}
+                          {slot.kind === 'skill' ? (slot.mode === 'always_off' ? 'SKILL (OFF: set by you)' : slot.inactive ? 'SKILL (OFF: waiting for hash)' : 'SKILL (ON)') : 'STAT'} · Boost {slot.boostTotal}
                           {isCompoundEntry(slot.entryId) ? ` · ${getCompoundValue([slot], slot.entryId).toFixed(2)}` : ''}
                           {skillDef?.fractional && skillEval
                             ? ` · +${skillEval.wholeSteps} (${skillEval.effectiveValue.toFixed(2)})`
                             : ''}
                         </div>
+                        {slot.kind === 'skill' && (
+                          <div className="flex gap-1 mt-1" data-testid={`skill-mode-${idx}`}>
+                            {([['auto', 'Auto'], ['always_on', 'Always on'], ['always_off', 'Always off']] as const).map(([m, label]) => {
+                              const sel = (slot.mode ?? 'auto') === m;
+                              return (
+                                <button
+                                  key={m}
+                                  type="button"
+                                  onClick={() => engine.setSkillMode(tower.id, idx, m)}
+                                  className={`mono text-[9px] px-1.5 py-0.5 border ${sel ? 'border-[var(--amber)] text-[var(--amber)] bg-white/[.06]' : 'border-white/15 text-[hsl(var(--muted-foreground))]'}`}
+                                  data-testid={`button-skill-mode-${m}-${idx}`}
+                                >
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                       <span className="mono text-[10px] font-bold" style={{ color: accent }}>
                         {getEntryShortLabel(slot.entryId, slot.kind)}
