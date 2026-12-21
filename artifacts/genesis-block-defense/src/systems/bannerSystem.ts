@@ -284,7 +284,7 @@ export function getPickHashCheck(card: BannerOfferCard, slots: TowerSlotEntry[] 
 /** Card line: the hash this pick costs, and a warning if the skill would stay off. */
 export function getCardHashText(card: BannerOfferCard, slots: TowerSlotEntry[] | undefined, spareHash: number): { text: string; short: boolean } {
   const c = getPickHashCheck(card, slots, spareHash);
-  if (!c.activates) return { text: `Needs ${c.extra} H/w, spare ${Math.round(spareHash)}. Skill stays off.`, short: true };
+  if (!c.activates) return { text: `Needs ${c.extra} H/w, spare ${Math.round(spareHash)}. Stays off until spare hash covers it.`, short: true };
   return { text: `Hash cost ${c.before} → ${c.after} H/w`, short: false };
 }
 

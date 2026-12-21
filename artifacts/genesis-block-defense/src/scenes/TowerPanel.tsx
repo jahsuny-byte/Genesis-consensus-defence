@@ -170,7 +170,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                           {getEntryName(slot.entryId, slot.kind)}
                         </div>
                         <div className="mono text-[9px] text-[hsl(var(--muted-foreground))]">
-                          {slot.kind === 'skill' ? (slot.inactive ? 'SKILL (OFF: not enough hash)' : 'SKILL') : 'STAT'} · Boost {slot.boostTotal}
+                          {slot.kind === 'skill' ? (slot.inactive ? 'SKILL (OFF: waiting for hash)' : 'SKILL') : 'STAT'} · Boost {slot.boostTotal}
                           {isCompoundEntry(slot.entryId) ? ` · ${getCompoundValue([slot], slot.entryId).toFixed(2)}` : ''}
                           {skillDef?.fractional && skillEval
                             ? ` · +${skillEval.wholeSteps} (${skillEval.effectiveValue.toFixed(2)})`

@@ -45,7 +45,7 @@ import {
   type BannerToken,
   type EventBannerRouting,
 } from '@/data/banners';
-import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getPickHashCheck, getTowerSkillHashDraw, isCompoundEntry } from '@/systems/bannerSystem';
+import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getPickHashCheck, getSkillHashCost, getTowerHashEfficiency, getTowerSkillHashDraw, isCompoundEntry } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
@@ -455,6 +455,7 @@ export class GameEngine {
   }
 
   private notify(): void {
+    this.activateSkillsWithSpareHash();
     this.syncRng();
     this.events.emit('stateChanged');
   }
@@ -1045,6 +1046,25 @@ export class GameEngine {
       skillHash += this.getTowerSkillHashDraw(t);
     }
     return { draw, hash: Math.round(hash), skillHash: Math.round(skillHash * 10) / 10 };
+  }
+
+  /**
+   * Skills that are off turn on by themselves once spare hash covers them.
+   * Oldest picks go first; a skill that doesn't fit is skipped so smaller ones can still turn on.
+   */
+  public activateSkillsWithSpareHash(): void {
+    const off: { tower: CombatTower; slot: TowerSlotEntry }[] = [];
+    for (const t of this.state.towers) for (const s of t.slots ?? []) if (s.kind === 'skill' && s.inactive) off.push({ tower: t, slot: s });
+    if (off.length === 0) return;
+    off.sort((a, b) => (a.slot.lastPick ?? 0) - (b.slot.lastPick ?? 0));
+    let spare = this.getSpareHash();
+    for (const { tower, slot } of off) {
+      const cost = getSkillHashCost(slot.boostTotal, getTowerHashEfficiency(tower.slots));
+      if (cost <= spare + 1e-6) {
+        slot.inactive = false;
+        spare -= cost;
+      }
+    }
   }
 
   /** Spare hash per wave: hash all towers mine minus hash used by active skills. */

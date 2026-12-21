@@ -79,3 +79,19 @@ describe('skill activation by spare hash', () => {
     expect(getTowerSkillHashDraw(slots)).toBe(0);
   });
 });
+
+describe('auto turn-on', () => {
+  it('a skill that is off turns on once spare hash covers it', () => {
+    const engine = new GameEngine(7);
+    const t = place(engine);
+    t.slots = [{ kind: 'skill', entryId: 'chain_bounces', boostTotal: 1, inactive: true, lastPick: 1 } as never];
+    const spare = engine.getSpareHash();
+    SKILL_HASH_CONFIG.costPerUnit = spare + 1;
+    engine.activateSkillsWithSpareHash();
+    expect(t.slots[0].inactive).toBe(true);
+    SKILL_HASH_CONFIG.costPerUnit = Math.max(0, spare);
+    engine.activateSkillsWithSpareHash();
+    expect(t.slots[0].inactive).toBe(false);
+    SKILL_HASH_CONFIG.costPerUnit = 25;
+  });
+});
