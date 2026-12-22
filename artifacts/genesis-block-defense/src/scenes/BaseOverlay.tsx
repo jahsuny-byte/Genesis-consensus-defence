@@ -2,7 +2,7 @@ import { BatteryCharging, Coins, Cpu, Factory, X } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
 import { POWER_SOURCES, POWER_SOURCE_ORDER, STORAGE_TIERS } from '@/data/economy';
 import { computeWaveProductionPreview } from '@/systems/economy';
-import { POWER_BUILD_CONFIG, getPowerTotals, powerBuildCost, powerBuildingName } from '@/systems/power';
+import { PLANT_SWITCH, POWER_BUILD_CONFIG, getPowerTotals, powerBuildCost, powerBuildingName } from '@/systems/power';
 import { Section, Stat, fmt } from './ui';
 import { MarketDepth } from './MarketDepth';
 
@@ -21,7 +21,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
       <Section title="Power Plants" icon={<Factory size={12} />}>
         <div className="grid grid-cols-2 gap-x-4">
           <Stat k="Production" v={`${power.production} E/w`} /><Stat k="Efficiency" v={`x${power.efficiency}`} />
-          <Stat k="Pollution" v={e.pollutionTotal} />
+          <Stat k="Smog" v={`${power.pollution} AQI/w`} />
         </div>
         <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">Mempool grid: {POWER_SOURCES[e.powerSource].name}. Build more on your tiles; demolish refunds 80%.</div>
         <div className="grid gap-1 mt-2">
@@ -29,7 +29,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
             const d = POWER_SOURCES[id];
             const cost = powerBuildCost({ kind: 'plant', plant: id });
             return <button key={id} className={`btn btn-sm !justify-between ${state.powerPlacement?.plant === id ? 'btn-on' : ''}`} disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'plant', plant: id }); }} data-testid={`button-power-${id}`}>
-              <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production}E x{d.efficiency}</span></span><span className="mono">${cost}</span></button>;
+              <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production}E x{d.efficiency} · smog {d.pollutionPerWave}</span></span><span className="mono">${cost}</span></button>;
           })}
         </div>
       </Section>
@@ -52,6 +52,9 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
             {e.powerBuildings.map((b) => (
               <div key={b.id} className="flex items-center justify-between text-[12px]">
                 <span>{powerBuildingName(b)} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{b.tileId}</span></span>
+                {b.kind === 'plant' && PLANT_SWITCH[b.plant ?? 'solar'] && (
+                  <button className={`btn btn-sm !h-6 ml-auto mr-1 ${b.off ? '' : 'btn-on'}`} onClick={() => engine.togglePlant(b.id)} data-testid={`button-switch-${b.id}`}>{b.onFromWave !== undefined ? `On in W${b.onFromWave}` : b.off ? 'Off' : 'On'}</button>
+                )}
                 <button className="btn btn-sm !h-6" onClick={() => engine.demolishPowerBuilding(b.id)} data-testid={`button-demolish-${b.id}`}>Demolish +${fmt(b.costFiat * POWER_BUILD_CONFIG.demolishRefund, 0)}</button>
               </div>
             ))}

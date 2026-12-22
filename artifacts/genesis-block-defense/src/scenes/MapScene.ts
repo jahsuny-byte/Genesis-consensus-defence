@@ -254,8 +254,13 @@ export class MapScene extends Phaser.Scene {
   ): void {
     const pt = xf(hexToPixel({ q: b.q, r: b.r }, HEX_SIZE));
     const plant = b.kind === 'plant';
-    inkHex(g, pt.x, pt.y, HEX_SIZE - 1.5, plant ? INK.ochre : INK.verdigris, 0.55, INK.ink, 0.9, 1.6);
-    if (plant) {
+    inkHex(g, pt.x, pt.y, HEX_SIZE - 1.5, plant ? INK.ochre : INK.verdigris, b.off ? 0.12 : 0.55, INK.ink, 0.9, 1.6);
+    if (plant && b.off) {
+      // Struck-through circle: switched off
+      g.lineStyle(1.4, INK.ink, 0.5);
+      g.strokeCircle(pt.x, pt.y, 8);
+      g.lineBetween(pt.x - 6, pt.y + 6, pt.x + 6, pt.y - 6);
+    } else if (plant) {
       // Sun-wheel mark for a plant
       g.lineStyle(1.4, INK.ink, 0.85);
       g.strokeCircle(pt.x, pt.y, 5.5);

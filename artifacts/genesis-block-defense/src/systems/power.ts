@@ -19,6 +19,12 @@ export interface PowerBuilding {
   /** Tile the building stands on. Its energy reaches this tile only. */
   tileId: string;
   costFiat: number;
+  /** Switched off: makes no energy and no smog. A restarting plant is still off. */
+  off?: boolean;
+  /** Restarting: wave the plant is running again from. */
+  onFromWave?: number;
+  /** Ran at some point in the latest wave, so its smog counts even if switched off since. */
+  ranThisWave?: boolean;
 }
 
 export interface PowerSelection {
@@ -33,6 +39,21 @@ export const POWER_BUILD_CONFIG = {
   minPlantCostFiat: 40,
   minBatteryCostFiat: 30,
 };
+
+/** Plants with an on/off switch, and the full waves each needs to restart (0 = instant). */
+export const PLANT_SWITCH: Partial<Record<PowerSourceId, { restartWaves: number }>> = {
+  gas: { restartWaves: 0 },
+  coal: { restartWaves: 1 },
+};
+
+/** Smog a player made this wave: every plant that ran, even if it was switched off part-way. */
+export function getWavePollution(econ: { powerSource: PowerSourceId; powerBuildings?: PowerBuilding[]; demolishedPollution?: number }): number {
+  let sum = POWER_SOURCES[econ.powerSource].pollutionPerWave + (econ.demolishedPollution ?? 0);
+  for (const b of econ.powerBuildings ?? []) {
+    if (b.kind === 'plant' && (!b.off || b.ranThisWave)) sum += POWER_SOURCES[b.plant ?? 'solar'].pollutionPerWave;
+  }
+  return sum;
+}
 
 export function powerBuildCost(sel: PowerSelection): number {
   if (sel.kind === 'plant') {
@@ -71,6 +92,7 @@ export function getPowerTotals(econ: {
   let maxDischarge = store.maxDischargePerWave;
   for (const b of econ.powerBuildings ?? []) {
     if (b.kind === 'plant') {
+      if (b.off) continue;
       const d = POWER_SOURCES[b.plant ?? 'solar'];
       production += d.production;
       weighted += d.production * d.efficiency;
@@ -129,7 +151,7 @@ export function computeTowerPowerShares(
   const tileIds = [...byTile.keys()].sort();
   for (const tileId of tileIds) {
     const list = byTile.get(tileId)!;
-    const plants = (econ.powerBuildings ?? []).filter((b) => b.tileId === tileId && b.kind === 'plant');
+    const plants = (econ.powerBuildings ?? []).filter((b) => b.tileId === tileId && b.kind === 'plant' && !b.off);
     const batteries = (econ.powerBuildings ?? []).filter((b) => b.tileId === tileId && b.kind === 'battery');
     let generation = plants.reduce((n, b) => n + POWER_SOURCES[b.plant ?? 'solar'].production, 0);
     let discharge = batteries.reduce((n, b) => n + STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, (b.batteryLevel ?? 1) - 1))].maxDischargePerWave, 0);

@@ -1,6 +1,6 @@
 /**
  * Shared market: one visible price that drifts back toward a hidden fair value.
- * Fair value compounds as players sign transactions. Sales and leaks push the price down;
+ * Fair value compounds as players sign transactions. Sales, leaks and smog push the price down;
  * coin held off the market pushes it up; the bull/bear cycle swings it both ways.
  * All values are placeholders to tune.
  */
@@ -18,6 +18,17 @@ export const MARKET_CONFIG = {
   growthTaper: 0.8,
   /** Demand lost that round if every transaction leaked (scales with the leaked share). */
   leakPriceImpact: 0.1,
+
+  /** Smog: demand lost = haze, built each round from the public AQI reading above this level. */
+  smogSafeAqi: 20,
+  /** The safe level rises this much each wave, as the whole table builds bigger grids. */
+  smogSafePerWave: 7,
+  /** Haze added per AQI point above the safe level each round. */
+  smogPerAqi: 0.003,
+  /** Share of haze that hangs around each round. */
+  smogKeep: 0.5,
+  /** Most demand smog can ever take away. */
+  smogMax: 0.5,
 
   /** Price cycle: demand x e^(swing * sin). 0.9 = peak x2.5, trough x0.4. Length in waves, peak delay after a halving. */
   cycleAmplitude: 0.9,

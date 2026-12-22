@@ -98,7 +98,7 @@ import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { MARKET_CONFIG } from '@/data/market';
 import { getWaveCountMult } from '@/data/waves';
 import { MAZE_CONFIG } from '@/data/tileBias';
-import { POWER_BUILD_CONFIG, computeTowerPowerShares, getPowerTotals, powerBuildCost, powerBuildingName, type PowerBuilding, type PowerSelection } from '@/systems/power';
+import { PLANT_SWITCH, POWER_BUILD_CONFIG, getWavePollution, computeTowerPowerShares, getPowerTotals, powerBuildCost, powerBuildingName, type PowerBuilding, type PowerSelection } from '@/systems/power';
 import { advanceMarketRound, createInitialMarket, quoteSale, refreshReserves } from '@/systems/market';
 import {
   MERGE_CONFIG,
@@ -417,6 +417,7 @@ export class GameEngine {
       r: cell.r,
       tileId: tile.id,
       costFiat: cost,
+      ...(pick.kind === 'plant' && this.state.phase === 'wave_active' ? { ranThisWave: true } : {}),
     };
     econ.powerBuildings = [...(econ.powerBuildings ?? []), b];
     if (!sel) this.state.powerPlacement = null;
@@ -434,6 +435,10 @@ export class GameEngine {
     if (!b) return 0;
     const refund = Number((b.costFiat * POWER_BUILD_CONFIG.demolishRefund).toFixed(2));
     econ.powerBuildings = econ.powerBuildings.filter((x) => x.id !== id);
+    // Its smog this wave is already in the air.
+    if (this.state.phase === 'wave_active' && b.kind === 'plant' && b.ranThisWave) {
+      econ.demolishedPollution = (econ.demolishedPollution ?? 0) + POWER_SOURCES[b.plant ?? 'solar'].pollutionPerWave;
+    }
     econ.fiat = Number((econ.fiat + refund).toFixed(2));
     // Stored energy can't exceed the smaller capacity.
     econ.energy = Math.min(econ.energy, getPowerTotals(econ).capacity);
@@ -442,6 +447,30 @@ export class GameEngine {
     this.events.emit('toast', { message: `Demolished ${powerBuildingName(b)} (+$${refund})`, tone: 'info' });
     this.notify();
     return refund;
+  }
+
+  /** Turns a gas or coal plant on or off. Coal needs a full wave to restart; gas is instant. */
+  public togglePlant(id: string): void {
+    const b = (this.state.economy.powerBuildings ?? []).find((x) => x.id === id);
+    const sw = b?.kind === 'plant' ? PLANT_SWITCH[b.plant ?? 'solar'] : undefined;
+    if (!b || !sw || this.state.phase === 'game_over') return;
+    if (!b.off) {
+      b.off = true;
+    } else if (b.onFromWave !== undefined) {
+      b.onFromWave = undefined; // cancel the restart
+    } else if (sw.restartWaves > 0) {
+      b.onFromWave = this.state.wave + 1 + sw.restartWaves;
+    } else {
+      this.startPlant(b);
+    }
+    this.updatePowerShares();
+    this.notify();
+  }
+
+  private startPlant(b: PowerBuilding): void {
+    b.off = false;
+    b.onFromWave = undefined;
+    if (this.state.phase === 'wave_active') b.ranThisWave = true;
   }
 
   /** Recomputes all creep routes around buildings and moves live creeps onto them. */
@@ -718,6 +747,8 @@ export class GameEngine {
     this.state.waveOriginals = this.state.spawnQueue.length;
     this.state.waveSignatures = 0;
     this.state.waveLeaks = 0;
+    this.state.economy.demolishedPollution = 0;
+    for (const b of this.state.economy.powerBuildings ?? []) b.ranThisWave = b.kind === 'plant' && !b.off;
 
     this.events.emit('waveStarted', { wave: nextWave, tileId: revealed.id });
     this.match?.onWaveStarted?.(this);
@@ -1157,6 +1188,14 @@ export class GameEngine {
   }
 
   private completeWave(): void {
+    this.finishWave();
+    // Plants that finished warming up run from the next wave.
+    for (const b of this.state.economy.powerBuildings ?? []) {
+      if (b.onFromWave !== undefined && this.state.wave + 1 >= b.onFromWave) this.startPlant(b);
+    }
+  }
+
+  private finishWave(): void {
     this.state.phase = 'between_waves';
     this.state.summary.wavesCleared += 1;
 
@@ -1211,6 +1250,7 @@ export class GameEngine {
       econ.market.supply = getCirculatingCoin(getHeightAtWave(this.state.wave + 1));
       econ.coinPrice = refreshReserves(econ.market, this.getOutsideFloat(), econ.coinPrice);
       const tx = this.state.waveSignatures + this.state.waveLeaks;
+      econ.market.pollutionHistory = [...(econ.market.pollutionHistory ?? []), getWavePollution(econ)].slice(-20);
       econ.coinPrice = advanceMarketRound(econ.market, econ.coinPrice, this.state.wave + 1, {
         signedShare: tx > 0 ? this.state.waveSignatures / tx : 0,
         leakShare: tx > 0 ? this.state.waveLeaks / tx : 0,

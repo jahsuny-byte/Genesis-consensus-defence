@@ -27,6 +27,8 @@ export interface MarketState {
   refFloat: number;
   /** Whole table's pollution each round, oldest first (source of the AQI reading). */
   pollutionHistory?: number[];
+  /** Demand lost to smog right now (0..smogMax). Clears once the air does; fair value is untouched. */
+  haze?: number;
 }
 
 export function createInitialMarket(price: number = M.basePrice): MarketState {
@@ -123,18 +125,29 @@ export interface RoundActivity {
   leakShare: number;
 }
 
+/** AQI the market shrugs off in a given round. */
+export function getSafeAqi(round: number): number {
+  return M.smogSafeAqi + M.smogSafePerWave * Math.max(0, round - 1);
+}
+
+/** Haze for the coming round, from what is left of the old haze plus the public AQI reading. */
+export function getNextHaze(haze: number, aqi: number, round: number): number {
+  return Math.min(M.smogMax, Math.max(0, haze) * M.smogKeep + Math.max(0, aqi - getSafeAqi(round)) * M.smogPerAqi);
+}
+
 /**
  * Closes a round: signing raises fair value, then the price drifts toward it
- * for the next wave. Leaks scare some money away for that round. Returns the new price.
+ * for the next wave. Leaks and smog scare some money away for a while. Returns the new price.
  */
 export function advanceMarketRound(m: MarketState, price: number, nextWave: number, a: RoundActivity, rng: SeededRng): number {
   m.fairValue *= 1 + getFairGrowthRate(nextWave - 1) * Math.min(1, Math.max(0, a.signedShare));
+  m.haze = getNextHaze(m.haze ?? 0, getAqiReading(m, nextWave - 1).value, nextWave - 1);
   m.noise = (rng.next() * 2 - 1) * M.noise;
   // Fiat demand: what the target price would be worth over the opening float. Fiat flows
   // in or out toward it; the price is then demand over the coin actually on the market,
   // so hoarding (and fees) push the price up and dumping pushes it down.
   if (!(m.fiatReserve > 0) || !(m.refFloat > 0)) refreshReserves(m, m.coinReserve || 1, price);
-  const demand = getTargetPrice(m, nextWave) * (1 - M.leakPriceImpact * Math.min(1, Math.max(0, a.leakShare))) * m.refFloat;
+  const demand = getTargetPrice(m, nextWave) * (1 - M.leakPriceImpact * Math.min(1, Math.max(0, a.leakShare))) * (1 - m.haze) * m.refFloat;
   m.fiatReserve = Math.max(M.minPrice * getMarketDepth(m), m.fiatReserve + (demand - m.fiatReserve) * M.priceApproachRate);
   const next = Math.max(M.minPrice, m.fiatReserve / getMarketDepth(m));
   const rounded = Number(next.toFixed(2));

@@ -1,4 +1,4 @@
-import { getPowerTotals, type PowerBuilding } from './power';
+import { getPowerTotals, getWavePollution, type PowerBuilding } from './power';
 import { getHeightAtWave, getPlayerIssuance, getSubsidyBtc } from './chain';
 import { CHAIN_CONFIG } from '@/data/chain';
 import { SEND_CONFIG } from '@/data/sends';
@@ -46,6 +46,8 @@ export interface EconomyState {
   /** Price drops from this player's sales this round; sets how tough their sends are. */
   sendVolatility: number;
   pollutionTotal: number;
+  /** Smog from plants that ran this wave and were then demolished. */
+  demolishedPollution?: number;
 
   // Mining wave metrics
   lastWaveBlocksFound: number;
@@ -233,8 +235,7 @@ export function settleWaveEconomy(
   // Energy storage update
   econ.energy = Math.max(0, preview.energyAfter);
 
-  // Pollution stub tracking
-  econ.pollutionTotal += getPowerTotals(econ).pollution;
+  econ.pollutionTotal += getWavePollution(econ);
 
   // Plants have no running cost: you pay once to build them (no energy bill).
   const effectiveHashProduced = preview.hashProduced;

@@ -7,7 +7,7 @@ import type { CombatEnemy } from './combat';
 import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { SIMULATION_CONFIG } from '@/data/simulation';
 import { botPickFrontier, botPrepareRound, createBotPersonality, type BotPersonality } from './botAI';
-import { getPowerTotals } from './power';
+import { getWavePollution } from './power';
 import { createInitialConsensusState, settleRound, type RoundResult } from './consensus';
 import { getWaveBlockReward } from './economy';
 import { getCirculatingCoin, getHeightAtWave, getPlayerIssuance } from './chain';
@@ -295,10 +295,10 @@ export class Match {
     this.lastRound = round;
     boards.forEach((e, i) => e.applyRoundResult(round.pools[i], round.shares[i], round.totalSignatures));
 
-    // Table pollution this round, for the lagged AQI reading (not yet felt by the price).
+    // Table pollution this round, for the lagged AQI reading and the smog it puts on the price.
     this.market.pollutionHistory = [
       ...(this.market.pollutionHistory ?? []),
-      boards.reduce((sum, e) => sum + getPowerTotals(e.state.economy).pollution, 0),
+      boards.reduce((sum, e) => sum + getWavePollution(e.state.economy), 0),
     ].slice(-20);
     // Shared market closes the round: signing raises fair value, then the price drifts toward it.
     const leaks = boards.reduce((a, e) => a + e.state.waveLeaks, 0);
