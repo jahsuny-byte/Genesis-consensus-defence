@@ -7,6 +7,8 @@ import type { MountedGameHandle } from './gameInstance';
 import { fmt } from './ui';
 import { AudioControl } from './AudioControl';
 import { OscillatorStrip } from './OscillatorStrip';
+import { getMatch } from './gameInstance';
+import { CONSENSUS_CONFIG } from '@/data/consensus';
 
 interface Props {
   engine: GameEngine;
@@ -232,38 +234,43 @@ export function DebugBar({ engine, state, onOpenSave, onOpenTuning }: { engine: 
 
 export function PoolsPanel({ state }: { state: GameState }) {
   const c = state.consensus;
-  const last = c.history[c.history.length - 1] ?? [];
+  // Coin is public (fiat stays private). Pool 0 is the player; bots are keyed by pool id.
+  const bots = getMatch().bots;
+  const coinOf = (id: number) => (id === 0 ? state.economy.coin : bots.find((b) => b.poolId === id)?.engine.state.economy.coin ?? 0);
+  const hold = CONSENSUS_CONFIG.majorityHoldWaves;
+  const streak = c.majorityStreak;
   const rows = c.pools
-    .map((p) => ({ p, share: getRollingShare(c, p.id), last: last[p.id] ?? 0 }))
-    .sort((a, b) => b.p.totalSignatures - a.p.totalSignatures);
+    .map((p) => ({ p, share: getRollingShare(c, p.id), coin: coinOf(p.id) }))
+    .sort((a, b) => b.share - a.share);
   const [open, setOpen] = useState(true);
   const me = rows.find((r) => r.p.isPlayer);
   return (
     <div className="panel pointer-events-auto w-[300px] p-3 rise" data-testid="panel-pools">
       <div className="flex items-center justify-between">
         <CollapseToggle open={open} onClick={() => setOpen((v) => !v)} label="Network Pools" testId="toggle-pools" />
-        <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{open ? 'share / signed' : me ? `you ${(me.share * 100).toFixed(1)}% · #${rows.indexOf(me) + 1}` : ''}</span>
+        <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{open ? 'share / coin' : me ? `you ${(me.share * 100).toFixed(1)}% · #${rows.indexOf(me) + 1}` : ''}</span>
       </div>
       {open && (<>
       <div className="mt-2 flex flex-col gap-1.5">
-        {rows.map(({ p, share, last: l }, rank) => (
+        {rows.map(({ p, share, coin }, rank) => (
           <div key={p.id} data-testid={`row-pool-${p.id}`}>
             <div className="flex items-center justify-between text-[12px]">
               <span className="flex items-center gap-1.5">
                 <span className="mono text-[10px] text-[hsl(var(--muted-foreground))] w-3">{rank + 1}</span>
                 <span className="inline-block w-2.5 h-2.5" style={{ background: p.color }} />
                 <span className={p.isPlayer ? 'font-bold' : ''}>{p.name}</span>
+                {streak?.poolId === p.id && <span className="mono text-[10px]" style={{ color: 'var(--danger)' }} data-testid="text-majority-streak">51% {Math.min(streak.rounds, hold)}/{hold}</span>}
               </span>
               <span className="mono text-[11px]">
                 <b style={{ color: share >= 0.4 ? 'var(--danger)' : undefined }}>{(share * 100).toFixed(1)}%</b>
-                <span className="text-[hsl(var(--muted-foreground))]"> · {p.totalSignatures}{l ? ` (+${l})` : ''}</span>
+                <span className="inline-block w-[64px] text-right" style={{ color: 'var(--emerald)' }} data-testid={`text-pool-coin-${p.id}`}>{fmt(coin, 1)} C</span>
               </span>
             </div>
             <div className="bar mt-0.5"><i style={{ width: `${Math.min(100, (share / 0.51) * 100)}%`, background: p.color }} /></div>
           </div>
         ))}
       </div>
-      <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-2">Bar full = 51%. Most signatures wins.</div>
+      <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-2">Bar full = 51%. Hold it {hold} waves in a row to win.</div>
       </>)}
     </div>
   );

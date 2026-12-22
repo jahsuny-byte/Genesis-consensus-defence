@@ -17,6 +17,8 @@ export interface ConsensusState {
   pools: PoolState[];
   /** Signatures per pool for recent waves, newest last. history[w][poolId]. */
   history: number[][];
+  /** Pool holding 51% right now and for how many rounds in a row. */
+  majorityStreak?: { poolId: number; rounds: number } | null;
 }
 
 export interface ConsensusWaveInput {
@@ -41,6 +43,7 @@ export interface ConsensusWaveResult {
   confirmationCoin: number;
   /** Average signer bonus on confirmations the player collected. */
   avgSignerBonus: number;
+  /** Pool that has held 51% long enough to win, if any. */
   majorityPoolId: number | null;
 }
 
@@ -57,7 +60,23 @@ export function createInitialConsensusState(rng: SeededRng): ConsensusState {
       totalConfirmations: 0,
     });
   }
-  return { pools, history: [] };
+  return { pools, history: [], majorityStreak: null };
+}
+
+/**
+ * Call once per round after its signatures are recorded. Tracks how long a pool has held
+ * the majority and returns its id once it has held on long enough to win.
+ */
+function updateMajorityStreak(state: ConsensusState): number | null {
+  const holder = state.pools.find((p) => getRollingShare(state, p.id) >= C.majorityShare);
+  if (!holder) {
+    state.majorityStreak = null;
+    return null;
+  }
+  const prev = state.majorityStreak;
+  const rounds = prev?.poolId === holder.id ? prev.rounds + 1 : 1;
+  state.majorityStreak = { poolId: holder.id, rounds };
+  return rounds >= C.majorityHoldWaves ? holder.id : null;
 }
 
 /** Rolling share of signatures for a pool over the last N waves. */
@@ -154,10 +173,7 @@ export function settleConsensusWave(
   }
 
   const playerShare = getRollingShare(state, 0);
-  let majorityPoolId: number | null = null;
-  state.pools.forEach((p) => {
-    if (getRollingShare(state, p.id) >= C.majorityShare) majorityPoolId = p.id;
-  });
+  const majorityPoolId = updateMajorityStreak(state);
 
   return {
     signaturesByPool: sigs,
@@ -189,6 +205,7 @@ export interface RoundResult {
   pools: PoolRoundResult[];
   totalSignatures: number;
   shares: number[]; // rolling, after this round
+  /** Pool that has held 51% long enough to win, if any. */
   majorityPoolId: number | null;
 }
 
@@ -260,10 +277,7 @@ export function settleRound(
   results.forEach((r, i) => (state.pools[i].totalConfirmations += r.confirmations));
 
   const shares = state.pools.map((p) => getRollingShare(state, p.id));
-  let majorityPoolId: number | null = null;
-  shares.forEach((sh, i) => {
-    if (sh >= C.majorityShare) majorityPoolId = i;
-  });
+  const majorityPoolId = updateMajorityStreak(state);
   return {
     pools: results,
     totalSignatures: sigs.reduce((a, b) => a + b, 0),

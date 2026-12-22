@@ -1,14 +1,21 @@
 /**
  * Shared market: one visible price that drifts back toward a hidden fair value.
- * Fair value grows when players sign transactions. Sales and leaks push the price down;
+ * Fair value compounds as players sign transactions. Sales and leaks push the price down;
  * coin held off the market pushes it up; the bull/bear cycle swings it both ways.
  * All values are placeholders to tune.
  */
 export const MARKET_CONFIG = {
   /** Fair value at the start of a match, before the cycle. */
   basePrice: 10,
-  /** Dollars added to fair value per signature (averaged per board) each round. Never lost again. */
-  fairValuePerSignature: 2,
+  /**
+   * Fair value compounds every round, with no ceiling. Full growth needs every transaction
+   * signed; signing half of them gives half the growth. The rate starts high and tapers
+   * toward a mature rate it never drops below (the shape of Saylor's long-term model).
+   */
+  growthStart: 1,
+  growthMature: 0.21,
+  /** Share of the extra early growth kept each round. */
+  growthTaper: 0.8,
   /** Demand lost that round if every transaction leaked (scales with the leaked share). */
   leakPriceImpact: 0.1,
 

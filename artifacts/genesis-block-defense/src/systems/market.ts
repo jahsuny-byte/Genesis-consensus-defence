@@ -106,24 +106,29 @@ export function getCyclePhase(wave: number): CyclePhase {
   return next >= now ? 'Bull' : 'Bear';
 }
 
+/** Fair value growth for a round if every transaction gets signed. Tapers, never to zero. */
+export function getFairGrowthRate(wave: number): number {
+  return M.growthMature + (M.growthStart - M.growthMature) * Math.pow(M.growthTaper, Math.max(0, wave - 1));
+}
+
 /** Price the market drifts toward for a wave: fair value, swung by the cycle and a little noise. */
 export function getTargetPrice(m: MarketState, wave: number): number {
   return m.fairValue * getCycleFactor(wave) * (1 + m.noise);
 }
 
 export interface RoundActivity {
-  /** Average signatures per board this round. */
-  signaturesPerBoard: number;
+  /** Share of the round's transactions that got signed, by anyone (0..1). */
+  signedShare: number;
   /** Leaked transactions / all transactions this round (0..1). */
   leakShare: number;
 }
 
 /**
- * Closes a round: signatures raise fair value, then the price drifts toward it
+ * Closes a round: signing raises fair value, then the price drifts toward it
  * for the next wave. Leaks scare some money away for that round. Returns the new price.
  */
 export function advanceMarketRound(m: MarketState, price: number, nextWave: number, a: RoundActivity, rng: SeededRng): number {
-  m.fairValue += Math.max(0, a.signaturesPerBoard) * M.fairValuePerSignature;
+  m.fairValue *= 1 + getFairGrowthRate(nextWave - 1) * Math.min(1, Math.max(0, a.signedShare));
   m.noise = (rng.next() * 2 - 1) * M.noise;
   // Fiat demand: what the target price would be worth over the opening float. Fiat flows
   // in or out toward it; the price is then demand over the coin actually on the market,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceMarketRound, applySaleToPool, createInitialMarket, refreshReserves, getCycleFactor, getCyclePhase, getMarketDepth, getTargetPrice, quoteSale } from '@/systems/market';
+import { advanceMarketRound, applySaleToPool, createInitialMarket, refreshReserves, getCycleFactor, getCyclePhase, getFairGrowthRate, getMarketDepth, getTargetPrice, quoteSale } from '@/systems/market';
 import { MARKET_CONFIG } from '@/data/market';
 import { getWaveCreepTypes } from '@/systems/spawning';
 import { getWaveCountMult } from '@/data/waves';
@@ -44,10 +44,16 @@ describe('market', () => {
   it('signatures raise fair value; a round with none leaves it flat', () => {
     const busy = createInitialMarket(10);
     const idle = createInitialMarket(10);
-    advanceMarketRound(busy, 10, 2, { signaturesPerBoard: 10, leakShare: 0 }, new SeededRng(1));
-    advanceMarketRound(idle, 10, 2, { signaturesPerBoard: 0, leakShare: 0 }, new SeededRng(1));
-    expect(busy.fairValue).toBeCloseTo(MARKET_CONFIG.basePrice + 10 * MARKET_CONFIG.fairValuePerSignature, 6);
+    advanceMarketRound(busy, 10, 2, { signedShare: 1, leakShare: 0 }, new SeededRng(1));
+    advanceMarketRound(idle, 10, 2, { signedShare: 0, leakShare: 0 }, new SeededRng(1));
+    expect(busy.fairValue).toBeCloseTo(MARKET_CONFIG.basePrice * (1 + MARKET_CONFIG.growthStart), 6);
     expect(idle.fairValue).toBe(MARKET_CONFIG.basePrice);
+  });
+
+  it('fair value growth tapers but never stops', () => {
+    expect(getFairGrowthRate(1)).toBeCloseTo(MARKET_CONFIG.growthStart, 6);
+    expect(getFairGrowthRate(8)).toBeLessThan(getFairGrowthRate(4));
+    expect(getFairGrowthRate(200)).toBeGreaterThanOrEqual(MARKET_CONFIG.growthMature);
   });
 
   it('a crash recovers toward fair value, and leaks lower the price for a round', () => {
@@ -55,7 +61,7 @@ describe('market', () => {
       const m = createInitialMarket(10);
       refreshReserves(m, 50, 10);
       m.fiatReserve = startPrice * 50;
-      return { m, price: advanceMarketRound(m, startPrice, 2, { signaturesPerBoard: 0, leakShare }, new SeededRng(1)) };
+      return { m, price: advanceMarketRound(m, startPrice, 2, { signedShare: 0, leakShare }, new SeededRng(1)) };
     };
     const fair = run(10, 0);
     const target = getTargetPrice(fair.m, 2);

@@ -300,13 +300,13 @@ export class Match {
       ...(this.market.pollutionHistory ?? []),
       boards.reduce((sum, e) => sum + getPowerTotals(e.state.economy).pollution, 0),
     ].slice(-20);
-    // Shared market closes the round: signatures raise fair value, then the price drifts toward it.
+    // Shared market closes the round: signing raises fair value, then the price drifts toward it.
     const leaks = boards.reduce((a, e) => a + e.state.waveLeaks, 0);
     const tx = round.totalSignatures + leaks;
     // New coin went to the pools, not the market: resync the coin side before demand moves.
     this.marketPrice = refreshReserves(this.market, this.getOutsideFloat(), this.marketPrice);
     this.marketPrice = advanceMarketRound(this.market, this.marketPrice, this.player.state.wave + 1, {
-      signaturesPerBoard: round.totalSignatures / boards.length,
+      signedShare: round.totalSignatures / Math.max(1, round.totalSignatures + this.respawnsDropped),
       leakShare: tx > 0 ? leaks / tx : 0,
     }, this.rng);
     this.syncPrice();
@@ -315,8 +315,8 @@ export class Match {
       const pool = consensus.pools[round.majorityPoolId];
       this.player.endGame(
         pool.isPlayer
-          ? 'You reached 51% of the network. Your pool launched a 51% attack.'
-          : `${pool.name} reached 51% of the network and launched a 51% attack.`,
+          ? `You held 51% of the network for ${CONSENSUS_CONFIG.majorityHoldWaves} waves. Your pool launched a 51% attack.`
+          : `${pool.name} held 51% of the network for ${CONSENSUS_CONFIG.majorityHoldWaves} waves and launched a 51% attack.`,
       );
     }
   }

@@ -5,6 +5,7 @@ import {
   createInitialConsensusState,
   getRollingShare,
   settleConsensusWave,
+  settleRound,
   signerBonus,
 } from '@/systems/consensus';
 import { GameEngine, serializeGameState } from '@/core/state';
@@ -35,6 +36,22 @@ describe('consensus: signatures, confirmations, signer bonus', () => {
     expect(res.totalSignatures).toBeGreaterThan(10);
     expect(res.signatureCoin).toBeCloseTo(10, 3);
     expect(getRollingShare(st, 0)).toBeCloseTo(10 / res.totalSignatures, 6);
+  });
+
+  it('51% must be held three rounds in a row, and losing it resets the count', () => {
+    const st = createInitialConsensusState(new SeededRng(1));
+    const rng = new SeededRng(2);
+    const play = (sigs: number[]) => settleRound(st, sigs.map((signatures) => ({ signatures, leaks: 0 })), 1, rng).majorityPoolId;
+    const lead = [0, 20, 1, 1, 1, 1];
+    expect(play(lead)).toBeNull();
+    expect(play(lead)).toBeNull();
+    expect(st.majorityStreak).toEqual({ poolId: 1, rounds: 2 });
+    expect(play([100, 0, 0, 0, 0, 0])).toBeNull();
+    expect(st.majorityStreak).toEqual({ poolId: 0, rounds: 1 });
+    expect(play([20, 20, 20, 20, 20, 20])).toBeNull();
+    expect(st.majorityStreak).toBeNull();
+    const big = [900, 0, 0, 0, 0, 0];
+    expect([play(big), play(big), play(big)]).toEqual([null, null, 0]);
   });
 
   it('is deterministic for the same seed', () => {

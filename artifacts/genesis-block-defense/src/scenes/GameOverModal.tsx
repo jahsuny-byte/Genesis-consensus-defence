@@ -1,5 +1,6 @@
 import { RotateCcw, ShieldOff } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
+import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { ModalShell, fmt } from './ui';
 
 export function GameOverModal({ engine, state }: { engine: GameEngine; state: GameState }) {
@@ -8,7 +9,11 @@ export function GameOverModal({ engine, state }: { engine: GameEngine; state: Ga
   const standings = [...state.consensus.pools].sort(
     (a, b) => b.totalSignatures - a.totalSignatures || b.totalConfirmations - a.totalConfirmations,
   );
-  const winner = standings[0];
+  // A 51% win goes to the pool that held the majority, even if another signed more overall.
+  const streak = state.consensus.majorityStreak;
+  const majority = streak && streak.rounds >= CONSENSUS_CONFIG.majorityHoldWaves
+    ? standings.find((p) => p.id === streak.poolId) : undefined;
+  const winner = majority ?? standings[0];
   const youWon = winner?.isPlayer ?? false;
   const rows: [string, string, string?][] = [
     ['Waves cleared', String(s.wavesCleared), 'var(--cyan)'],

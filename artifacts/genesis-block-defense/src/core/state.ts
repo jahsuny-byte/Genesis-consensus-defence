@@ -94,6 +94,7 @@ import {
 import type { TowerSlotEntry } from '@/systems/bannerSystem';
 import { planSend, type SendPlan } from '@/systems/sends';
 import { applyRoutesToTiles, computeRoutes, creepHexRoute, goalTile, hexRouteToPixels, keepsBoardOpen, repathEnemy, rollDetourSeed } from '@/systems/board';
+import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { MARKET_CONFIG } from '@/data/market';
 import { getWaveCountMult } from '@/data/waves';
 import { MAZE_CONFIG } from '@/data/tileBias';
@@ -1211,7 +1212,7 @@ export class GameEngine {
       econ.coinPrice = refreshReserves(econ.market, this.getOutsideFloat(), econ.coinPrice);
       const tx = this.state.waveSignatures + this.state.waveLeaks;
       econ.coinPrice = advanceMarketRound(econ.market, econ.coinPrice, this.state.wave + 1, {
-        signaturesPerBoard: this.state.waveSignatures,
+        signedShare: tx > 0 ? this.state.waveSignatures / tx : 0,
         leakShare: tx > 0 ? this.state.waveLeaks / tx : 0,
       }, this.rng);
       settlement.priceAfter = econ.coinPrice;
@@ -1222,13 +1223,13 @@ export class GameEngine {
     this.state.waveOriginals = 0;
     this.state.lastSettlement = settlement;
 
-    // End trigger: any pool holding 51% of rolling signatures is a 51% attack.
+    // End trigger: a pool that holds 51% of rolling signatures long enough wins (see majorityHoldWaves).
     const majority = settlement.consensus?.majorityPoolId ?? null;
     if (majority !== null) {
       const pool = this.state.consensus.pools[majority];
       this.state.endReason = pool.isPlayer
-        ? 'You reached 51% of the network. Your pool launched a 51% attack.'
-        : `${pool.name} reached 51% of the network and launched a 51% attack.`;
+        ? `You held 51% of the network for ${CONSENSUS_CONFIG.majorityHoldWaves} waves. Your pool launched a 51% attack.`
+        : `${pool.name} held 51% of the network for ${CONSENSUS_CONFIG.majorityHoldWaves} waves and launched a 51% attack.`;
       this.state.phase = 'game_over';
       this.events.emit('gameOver', { wave: this.state.wave });
       this.notify();

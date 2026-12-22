@@ -106,7 +106,9 @@ export const PARAMS: TuneParam[] = [
   { id: 'send.interval', label: 'Seconds between sent creeps', section: 'Sends', min: 0.1, max: 3, step: 0.05, ...field(SEND_CONFIG, 'intervalSec') },
   // Shared market
   { id: 'market.basePrice', label: 'Fair value at start', section: 'Market', min: 0.5, max: 200, step: 0.5, ...field(MARKET_CONFIG, 'basePrice') },
-  { id: 'market.fairValuePerSignature', label: 'Fair value added per signature ($, per board)', section: 'Market', min: 0, max: 10, step: 0.05, ...field(MARKET_CONFIG, 'fairValuePerSignature') },
+  { id: 'market.growthStart', label: 'Fair value growth, wave 1 (all signed)', section: 'Market', min: 0, max: 3, step: 0.01, ...field(MARKET_CONFIG, 'growthStart') },
+  { id: 'market.growthMature', label: 'Fair value growth, late game (all signed)', section: 'Market', min: 0, max: 1, step: 0.01, ...field(MARKET_CONFIG, 'growthMature') },
+  { id: 'market.growthTaper', label: 'Early growth kept per wave', section: 'Market', min: 0, max: 1, step: 0.01, ...field(MARKET_CONFIG, 'growthTaper') },
   { id: 'market.leakPriceImpact', label: 'Demand lost if every creep leaks', section: 'Market', min: 0, max: 0.9, step: 0.01, ...field(MARKET_CONFIG, 'leakPriceImpact') },
   { id: 'chain.startBlock', label: 'Start block height', section: 'Coin supply', min: 0, max: 840000, step: 10, int: true, help: '97,230 = Satoshi\'s last forum post (12 Dec 2010).', ...field(CHAIN_CONFIG, 'startBlock') },
   { id: 'chain.btcPerCoin', label: 'BTC per game coin', section: 'Coin supply', min: 1000, max: 500000, step: 1000, int: true, help: 'Scales every wave\'s new coin and the circulating supply.', ...field(CHAIN_CONFIG, 'btcPerCoin') },
@@ -177,6 +179,7 @@ export const PARAMS: TuneParam[] = [
 
   // Consensus race
   { id: 'race.majority', label: 'Majority share to win', section: S[5], min: 0.2, max: 0.9, step: 0.01, ...field(CONSENSUS_CONFIG, 'majorityShare') },
+  { id: 'race.majorityHold', label: 'Waves in a row to hold it', section: S[5], min: 1, max: 10, step: 1, int: true, ...field(CONSENSUS_CONFIG, 'majorityHoldWaves') },
   { id: 'race.window', label: 'Rolling share window (waves)', section: S[5], min: 1, max: 20, step: 1, int: true, ...field(CONSENSUS_CONFIG, 'shareWindowWaves') },
   { id: 'race.bandLow', label: 'Signer bonus starts at share', section: S[5], min: 0, max: 0.5, step: 0.01, ...field(CONSENSUS_CONFIG, 'bonusBandLow') },
   { id: 'race.bandHigh', label: 'Signer bonus band top', section: S[5], min: 0.05, max: 0.6, step: 0.01, ...field(CONSENSUS_CONFIG, 'bonusBandHigh') },
