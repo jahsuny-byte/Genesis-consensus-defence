@@ -137,7 +137,7 @@ export const TOWER_TIER_CONFIG = {
   bannerRarity: ['', '', 'common', 'rare', 'epic'] as string[],
 };
 
-/** Kept for the tuning page: energy per wave by tier. */
+/** Kept for the tuning page: draw in MW by tier. */
 export const TOWER_POWER_CONFIG = { energyByTier: TOWER_TIER_CONFIG.energy };
 
 function tierIndex(tier: number | undefined): number {

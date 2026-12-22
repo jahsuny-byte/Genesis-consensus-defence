@@ -20,7 +20,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
 
       <Section title="Power Plants" icon={<Factory size={12} />}>
         <div className="grid grid-cols-2 gap-x-4">
-          <Stat k="Production" v={`${power.production} E/w`} /><Stat k="Efficiency" v={`x${power.efficiency}`} />
+          <Stat k="Production" v={`${power.production} MW`} /><Stat k="Efficiency" v={`x${power.efficiency}`} />
           <Stat k="Smog" v={`${power.pollution} AQI/w`} />
         </div>
         <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">Mempool grid: {POWER_SOURCES[e.powerSource].name}. Build more on your tiles; demolish refunds 80%.</div>
@@ -29,19 +29,19 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
             const d = POWER_SOURCES[id];
             const cost = powerBuildCost({ kind: 'plant', plant: id });
             return <button key={id} className={`btn btn-sm !justify-between ${state.powerPlacement?.plant === id ? 'btn-on' : ''}`} disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'plant', plant: id }); }} data-testid={`button-power-${id}`}>
-              <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production}E x{d.efficiency} · smog {d.pollutionPerWave}</span></span><span className="mono">${cost}</span></button>;
+              <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production} MW x{d.efficiency} · smog {d.pollutionPerWave}</span></span><span className="mono">${cost}</span></button>;
           })}
         </div>
       </Section>
 
       <Section title="Batteries" icon={<BatteryCharging size={12} />}>
-        <div className="flex justify-between"><span className="label !text-[9px]">Stored</span><span className="mono text-[12px]">{fmt(e.energy)}/{power.capacity}</span></div>
+        <div className="flex justify-between"><span className="label !text-[9px]">Stored</span><span className="mono text-[12px]">{fmt(e.energy)}/{power.capacity} MWh</span></div>
         <div className="bar !h-2 mt-1"><i style={{ width: `${(e.energy / Math.max(1, power.capacity)) * 100}%`, background: 'var(--cyan)' }} /></div>
         <div className="grid grid-cols-2 gap-1 mt-1">
           {STORAGE_TIERS.map((t) => {
             const cost = powerBuildCost({ kind: 'battery', batteryLevel: t.level });
             return <button key={t.level} className="btn btn-sm !h-auto py-1 flex-col !gap-0" disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'battery', batteryLevel: t.level }); }} data-testid={`button-battery-${t.level}`}>
-              <span className="text-[11px]">{t.name}</span><span className="mono text-[9px] font-normal">{t.capacity} cap · ${cost}</span></button>;
+              <span className="text-[11px]">{t.name}</span><span className="mono text-[9px] font-normal">{t.capacity} MWh · ${cost}</span></button>;
           })}
         </div>
       </Section>
@@ -66,7 +66,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
         <div className="mono text-[10px] text-[hsl(var(--muted-foreground))]">Towers are the rigs: they cost fiat to build, draw energy each wave, and mine a set amount of hash per tier.</div>
         <div className="mt-2 p-2 bg-white/[.02] border border-[var(--line)]">
           <div className="label !text-[9px] mb-1">Next wave preview</div>
-          <Stat k="Energy draw" v={`${prev.energyAllocated} / ${prev.energyDraw} E`} color={prev.energyAllocated + 1e-6 < prev.energyDraw ? 'var(--danger)' : undefined} />
+          <Stat k="Energy draw" v={`${prev.energyAllocated} / ${prev.energyDraw} MW`} color={prev.energyAllocated + 1e-6 < prev.energyDraw ? 'var(--danger)' : undefined} />
           <Stat k="Hash mined" v={prev.hashProduced} color="var(--amber)" />
         </div>
       </Section>

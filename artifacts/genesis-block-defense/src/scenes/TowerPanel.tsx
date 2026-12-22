@@ -130,7 +130,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
               <Stat k="ACC" v={`${fmt(stats.accuracy * 100, 0)}%`} />
               <Stat k="CRIT" v={`${fmt(stats.critChance * 100, 0)}% x${fmt(stats.critMultiplier, 2)}`} />
               <Stat k="CORR" v={`${fmt(stats.corruption * 100, 0)}%`} />
-              <Stat k="ENERGY" v={(tower.powerShare ?? 1) < 1 ? `${engine.getTowerEnergyUse(tower)} E/w · BROWNOUT ${Math.round((tower.powerShare ?? 1) * 100)}%` : `${engine.getTowerEnergyUse(tower)} E/w`} color={(tower.powerShare ?? 1) < 1 ? '#fca5a5' : undefined} /><Stat k="HASH" v={`${fmt(engine.getTowerHashRate(tower), 1)} H/w`} color="var(--amber)" /><Stat k="SKILL HASH" v={`${fmt(engine.getTowerSkillHashDraw(tower), 1)} H/w`} color="var(--amber)" />
+              <Stat k="ENERGY" v={(tower.powerShare ?? 1) < 1 ? `${engine.getTowerEnergyUse(tower)} MW · BROWNOUT ${Math.round((tower.powerShare ?? 1) * 100)}%` : `${engine.getTowerEnergyUse(tower)} MW`} color={(tower.powerShare ?? 1) < 1 ? '#fca5a5' : undefined} /><Stat k="HASH" v={`${fmt(engine.getTowerHashRate(tower), 1)} H/w`} color="var(--amber)" /><Stat k="SKILL HASH" v={`${fmt(engine.getTowerSkillHashDraw(tower), 1)} H/w`} color="var(--amber)" />
               <Stat k="BOUNTY" v={`x${fmt(stats.bountyMultiplier, 2)}`} color="var(--emerald)" />
               <Stat k="KILLS" v={tower.kills} color="var(--cyan)" />
             </div>
@@ -357,7 +357,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                   <button className="btn btn-sm w-full !h-auto !py-1 !justify-between text-left" disabled={state.economy.fiat < cost} onClick={() => engine.upgradeTowerTier(tower.id)} data-testid="button-upgrade-tier">
                     <span className="flex flex-col">
                       <span>Upgrade to {getTierName(next)}</span>
-                      <span className="mono text-[9px] opacity-80">+{(next - 1) * TOWER_TIER_CONFIG.statPointsPerTier}% stats · {TOWER_TIER_CONFIG.energy[next]} E/w · {TOWER_TIER_CONFIG.bannerRarity[next]} banner{addSlot ? ' · +1 slot' : ''}</span>
+                      <span className="mono text-[9px] opacity-80">+{(next - 1) * TOWER_TIER_CONFIG.statPointsPerTier}% stats · {TOWER_TIER_CONFIG.energy[next]} MW · {TOWER_TIER_CONFIG.bannerRarity[next]} banner{addSlot ? ' · +1 slot' : ''}</span>
                     </span>
                     <span className="mono text-[var(--fiat)]">${cost}</span>
                   </button>

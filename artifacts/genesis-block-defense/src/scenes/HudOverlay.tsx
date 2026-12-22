@@ -56,7 +56,7 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
       <OscillatorStrip state={state} />
 
       <div className="panel pointer-events-auto flex items-center py-2" data-testid="panel-private">
-        <Res id="energy" icon={<Zap size={13} />} label="Energy" value={fmt(e.energy)} color="var(--cyan)" />
+        <Res id="energy" icon={<Zap size={13} />} label="Energy" value={`${fmt(e.energy)} MWh`} color="var(--cyan)" />
         <Res id="hash" icon={<Cpu size={13} />} label="Hash" value={fmt(e.hash)} color="var(--amber)" />
         <Res id="coin" icon={<Coins size={13} />} label="Coin" value={fmt(e.coin, 2)} color="var(--emerald)" />
         <Res id="fiat" icon={<DollarSign size={13} />} label="Fiat" value={`$${fmt(e.fiat, 2)}`} color="var(--fiat)" sub={`build $${engine.getNextTowerCost()}`} />

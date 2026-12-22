@@ -9,7 +9,7 @@ export type PowerSourceId =
 export interface PowerSourceDef {
   id: PowerSourceId;
   name: string;
-  production: number; // energy generated per wave
+  production: number; // output in MW. One wave counts as one hour, so 1 MW gives 1 MWh per wave
   efficiency: number; // multiplier on energy -> hash conversion
   upgradeCostFiat: number;
   pollutionPerWave: number; // stub tracked metric
@@ -85,7 +85,7 @@ export const POWER_SOURCE_ORDER: PowerSourceId[] = [
 export interface StorageTierDef {
   level: number;
   name: string;
-  capacity: number;
+  capacity: number; // MWh
   maxDischargePerWave: number;
   upgradeCostFiat: number;
 }
