@@ -295,13 +295,12 @@ export class Match {
     this.lastRound = round;
     boards.forEach((e, i) => e.applyRoundResult(round.pools[i], round.shares[i], round.totalSignatures));
 
-    // Table pollution this round, for the lagged AQI reading (not yet fed into FUD).
+    // Table pollution this round, for the lagged AQI reading (not yet felt by the price).
     this.market.pollutionHistory = [
       ...(this.market.pollutionHistory ?? []),
       boards.reduce((sum, e) => sum + getPowerTotals(e.state.economy).pollution, 0),
     ].slice(-20);
-    // Shared market closes the round: FUD, adoption, then price drifts toward fair value.
-    const conviction = boards.reduce((a, e) => a + e.state.economy.convictionBonus, 0) / boards.length;
+    // Shared market closes the round: signatures raise fair value, then the price drifts toward it.
     const leaks = boards.reduce((a, e) => a + e.state.waveLeaks, 0);
     const tx = round.totalSignatures + leaks;
     // New coin went to the pools, not the market: resync the coin side before demand moves.
@@ -309,7 +308,6 @@ export class Match {
     this.marketPrice = advanceMarketRound(this.market, this.marketPrice, this.player.state.wave + 1, {
       signaturesPerBoard: round.totalSignatures / boards.length,
       leakShare: tx > 0 ? leaks / tx : 0,
-      avgConviction: conviction,
     }, this.rng);
     this.syncPrice();
 

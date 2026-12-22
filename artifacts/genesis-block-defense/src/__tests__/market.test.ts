@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { advanceMarketRound, applySaleToPool, createInitialMarket, refreshReserves, getCycleFactor, getCyclePhase, getMarketDepth, quoteSale } from '@/systems/market';
+import { advanceMarketRound, applySaleToPool, createInitialMarket, refreshReserves, getCycleFactor, getCyclePhase, getMarketDepth, getTargetPrice, quoteSale } from '@/systems/market';
 import { MARKET_CONFIG } from '@/data/market';
 import { getWaveCreepTypes } from '@/systems/spawning';
+import { getWaveCountMult } from '@/data/waves';
 import { SeededRng } from '@/core/rng';
-import { GameEngine } from '@/core/state';
+import { GameEngine, deserializeGameState, serializeGameState } from '@/core/state';
 
 describe('market', () => {
   it('bigger sales get a worse average price and drop the price more', () => {
@@ -40,21 +41,46 @@ describe('market', () => {
     expect(Math.min(...f)).toBeLessThan(0.8);
   });
 
-  it('a crash raises FUD and FUD slows adoption', () => {
-    const calm = createInitialMarket(40);
-    const crash = createInitialMarket(40);
-    crash.roundLowPrice = 20;
-    const rng = new SeededRng(1);
-    advanceMarketRound(calm, 40, 2, { signaturesPerBoard: 10, leakShare: 0, avgConviction: 0 }, rng);
-    advanceMarketRound(crash, 20, 2, { signaturesPerBoard: 10, leakShare: 0, avgConviction: 0 }, new SeededRng(1));
-    expect(crash.fud).toBeGreaterThan(calm.fud);
-    expect(crash.adoption).toBeLessThan(calm.adoption);
+  it('signatures raise fair value; a round with none leaves it flat', () => {
+    const busy = createInitialMarket(10);
+    const idle = createInitialMarket(10);
+    advanceMarketRound(busy, 10, 2, { signaturesPerBoard: 10, leakShare: 0 }, new SeededRng(1));
+    advanceMarketRound(idle, 10, 2, { signaturesPerBoard: 0, leakShare: 0 }, new SeededRng(1));
+    expect(busy.fairValue).toBeCloseTo(MARKET_CONFIG.basePrice + 10 * MARKET_CONFIG.fairValuePerSignature, 6);
+    expect(idle.fairValue).toBe(MARKET_CONFIG.basePrice);
   });
 
-  it('low adoption means smaller waves', () => {
-    expect(getWaveCreepTypes(5, 0.35).length).toBeLessThan(getWaveCreepTypes(5, 1).length);
+  it('a crash recovers toward fair value, and leaks lower the price for a round', () => {
+    const run = (startPrice: number, leakShare: number) => {
+      const m = createInitialMarket(10);
+      refreshReserves(m, 50, 10);
+      m.fiatReserve = startPrice * 50;
+      return { m, price: advanceMarketRound(m, startPrice, 2, { signaturesPerBoard: 0, leakShare }, new SeededRng(1)) };
+    };
+    const fair = run(10, 0);
+    const target = getTargetPrice(fair.m, 2);
+    const crashed = run(target / 2, 0);
+    expect(crashed.price).toBeGreaterThan(target / 2);
+    expect(crashed.price).toBeLessThan(target);
+    const leaky = run(10, 1);
+    expect(leaky.price).toBeLessThan(fair.price);
+    expect(leaky.m.fairValue).toBe(fair.m.fairValue);
+  });
+
+  it('an old save with adoption and FUD loads with a usable fair value', () => {
+    const save = JSON.parse(serializeGameState(new GameEngine(3).state));
+    delete save.economy.market.fairValue;
+    Object.assign(save.economy.market, { adoption: 0.8, fud: 0.2 });
+    save.economy.coinPrice = 42;
+    expect(deserializeGameState(JSON.stringify(save)).economy.market.fairValue).toBe(42);
+  });
+
+  it('early waves are smaller, by wave number alone', () => {
+    expect(getWaveCountMult(1)).toBe(0.35);
+    expect(getWaveCountMult(5)).toBeGreaterThan(getWaveCountMult(1));
+    expect(getWaveCountMult(100)).toBe(1);
     const eng = new GameEngine(3);
     eng.revealFrontierTile(eng.state.frontier[0].id);
-    expect(eng.state.waveOriginals).toBe(getWaveCreepTypes(1, MARKET_CONFIG.startAdoption).length);
+    expect(eng.state.waveOriginals).toBe(getWaveCreepTypes(1, getWaveCountMult(1)).length);
   });
 });

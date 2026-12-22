@@ -1,6 +1,5 @@
 import { highestPlantIdx, powerBuildCost } from './power';
 import { BOT_CONFIG } from '@/data/tuning';
-import { MARKET_CONFIG } from '@/data/market';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
 import { hexDistance, hexKey, type HexCoord } from '@/core/hex';
 import { getTileCellsOf } from './tileGen';
@@ -135,9 +134,9 @@ function manageEconomy(engine: GameEngine, p: BotPersonality): void {
   const d = short > 1 ? BOT_CONFIG.maxSaleDropShort : BOT_CONFIG.maxSaleDrop;
   const depth = getMarketDepth(econ.market);
   const perSale = depth * (1 / Math.sqrt(1 - d) - 1);
-  // And keep the round's total drop (everyone's sales) inside what the market shrugs off,
-  // so bots don't set off FUD unless they are short of fiat.
-  const floor = econ.market.roundOpenPrice * (1 - (short > 1 ? BOT_CONFIG.maxSaleDropShort : MARKET_CONFIG.fudDropTolerance));
+  // And keep the round's total drop (everyone's sales) small,
+  // so bots don't crash the price unless they are short of fiat.
+  const floor = econ.market.roundOpenPrice * (1 - (short > 1 ? BOT_CONFIG.maxSaleDropShort : BOT_CONFIG.maxRoundDrop));
   const room = econ.coinPrice > floor && floor > 0 ? depth * (Math.sqrt(econ.coinPrice / floor) - 1) : 0;
   const absorb = Math.min(perSale, room);
   const want = econ.coin * Math.min(0.9, p.sellRatio * mood * short);

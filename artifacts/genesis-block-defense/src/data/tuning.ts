@@ -27,4 +27,6 @@ export const BOT_CONFIG = {
   maxSaleDrop: 0.1,
   /** ...or this much when they are short of fiat. */
   maxSaleDropShort: 0.2,
+  /** Bots stop selling once the round's total price drop (everyone's sales) reaches this. */
+  maxRoundDrop: 0.15,
 };

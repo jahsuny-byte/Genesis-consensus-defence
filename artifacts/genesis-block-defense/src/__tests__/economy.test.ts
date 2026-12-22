@@ -3,10 +3,8 @@ import {
   calculateBlockShare,
   createInitialEconomyState,
   sellCoin,
-  settleWaveEconomy,
 } from '@/systems/economy';
 import { GameEngine } from '@/core/state';
-import { getFairPrice } from '@/systems/market';
 
 describe('economy, block share, coin market, and state serialization', () => {
   it('computes block share accurately and makes >50% rare at starter hash', () => {
@@ -21,16 +19,8 @@ describe('economy, block share, coin market, and state serialization', () => {
     expect(dominant.blocksFound).toBeGreaterThan(dominant.blocksPool / 2);
   });
 
-  it('selling coin drops price and holding coin raises price over waves', () => {
+  it('selling coin drops price', () => {
     const econ = createInitialEconomyState();
-    const initialPrice = econ.coinPrice;
-
-    // Holding coin across a wave builds conviction, which lifts the fair price.
-    settleWaveEconomy(econ, 1, 1);
-    expect(econ.convictionBonus).toBeGreaterThan(0);
-    expect(getFairPrice(econ.market, 2, econ.convictionBonus)).toBeGreaterThan(getFairPrice(econ.market, 2, 0));
-    void initialPrice;
-
     // Selling coin drops market price and yields fiat
     const beforeSell = econ.coinPrice;
     const fiatBefore = econ.fiat;

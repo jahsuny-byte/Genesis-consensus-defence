@@ -1,14 +1,12 @@
 import { getCirculatingCoin, getHeightAtWave, getWavesSinceHalving } from './chain';
 import { MARKET_CONFIG as M } from '@/data/market';
-import { ECONOMY_CONFIG } from '@/data/economy';
 import type { SeededRng } from '@/core/rng';
 
 export interface MarketState {
-  adoption: number;
-  fud: number;
-  /** Price when the current round opened, and the lowest since. */
+  /** Hidden fair value the price drifts back toward (before the cycle). Grows with signatures. */
+  fairValue: number;
+  /** Price when the current round opened. */
   roundOpenPrice: number;
-  roundLowPrice: number;
   /** Closing price of each round, oldest first. */
   history: number[];
   /** Random swing applied this round. */
@@ -20,7 +18,7 @@ export interface MarketState {
    * - coinReserve: circulating coin no player holds (the outside float). Sales add to it,
    *   fees (kill bounties) take from it. Always recomputed from the real float.
    * - fiatReserve: outside money in the market. Sales take fiat out; each round it moves
-   *   toward demand (adoption, cycle, conviction, FUD).
+   *   toward demand (fair value x cycle).
    * price = fiatReserve / coinReserve.
    */
   coinReserve: number;
@@ -32,7 +30,7 @@ export interface MarketState {
 }
 
 export function createInitialMarket(price: number = M.basePrice): MarketState {
-  return { adoption: M.startAdoption, fud: 0, roundOpenPrice: price, roundLowPrice: price, history: [price], noise: 0, supply: getCirculatingCoin(getHeightAtWave(1)), coinReserve: 0, fiatReserve: 0, refFloat: 0 };
+  return { fairValue: M.basePrice, roundOpenPrice: price, history: [price], noise: 0, supply: getCirculatingCoin(getHeightAtWave(1)), coinReserve: 0, fiatReserve: 0, refFloat: 0 };
 }
 
 /** Coin side of the pool: bigger depth means a sale moves the price less. */
@@ -108,16 +106,9 @@ export function getCyclePhase(wave: number): CyclePhase {
   return next >= now ? 'Bull' : 'Bear';
 }
 
-/** Fair price the market drifts toward. */
-export function getFairPrice(m: MarketState, wave: number, avgConviction: number): number {
-  const adoptionLift = Math.pow(Math.max(0.01, m.adoption) / M.startAdoption, M.adoptionPriceExponent);
-  return M.basePrice * adoptionLift * getCycleFactor(wave) * (1 + avgConviction) * (1 - M.fudPriceImpact * m.fud) * (1 + m.noise);
-}
-
-/** Wave size multiplier from adoption. */
-export function getAdoptionCountMult(m: MarketState | undefined): number {
-  if (!m) return 1;
-  return M.startAdoption * Math.pow(Math.max(0.01, m.adoption) / M.startAdoption, M.adoptionWaveExponent);
+/** Price the market drifts toward for a wave: fair value, swung by the cycle and a little noise. */
+export function getTargetPrice(m: MarketState, wave: number): number {
+  return m.fairValue * getCycleFactor(wave) * (1 + m.noise);
 }
 
 export interface RoundActivity {
@@ -125,36 +116,26 @@ export interface RoundActivity {
   signaturesPerBoard: number;
   /** Leaked transactions / all transactions this round (0..1). */
   leakShare: number;
-  avgConviction: number;
 }
 
 /**
- * Closes a round: FUD from the price drop and leaks, adoption from activity,
- * then the price drifts toward fair value for the next wave. Returns the new price.
+ * Closes a round: signatures raise fair value, then the price drifts toward it
+ * for the next wave. Leaks scare some money away for that round. Returns the new price.
  */
 export function advanceMarketRound(m: MarketState, price: number, nextWave: number, a: RoundActivity, rng: SeededRng): number {
-  const drop = m.roundOpenPrice > 0 ? Math.max(0, 1 - Math.min(m.roundLowPrice, price) / m.roundOpenPrice) : 0;
-  m.fud = Math.min(1, Math.max(0, m.fud * M.fudDecay + Math.max(0, drop - M.fudDropTolerance) * M.fudPerPriceDrop + a.leakShare * M.fudPerLeakShare));
-  const growth = M.adoptionBaseGrowth + a.signaturesPerBoard * M.adoptionPerSignature - m.fud * M.adoptionFudLoss;
-  m.adoption = Math.max(M.minAdoption, m.adoption * (1 + growth));
+  m.fairValue += Math.max(0, a.signaturesPerBoard) * M.fairValuePerSignature;
   m.noise = (rng.next() * 2 - 1) * M.noise;
-  // Fiat demand: what the fair price would be worth over the opening float. Fiat flows
+  // Fiat demand: what the target price would be worth over the opening float. Fiat flows
   // in or out toward it; the price is then demand over the coin actually on the market,
   // so hoarding (and fees) push the price up and dumping pushes it down.
   if (!(m.fiatReserve > 0) || !(m.refFloat > 0)) refreshReserves(m, m.coinReserve || 1, price);
-  const demand = getFairPrice(m, nextWave, a.avgConviction) * m.refFloat;
+  const demand = getTargetPrice(m, nextWave) * (1 - M.leakPriceImpact * Math.min(1, Math.max(0, a.leakShare))) * m.refFloat;
   m.fiatReserve = Math.max(M.minPrice * getMarketDepth(m), m.fiatReserve + (demand - m.fiatReserve) * M.priceApproachRate);
   const next = Math.max(M.minPrice, m.fiatReserve / getMarketDepth(m));
   const rounded = Number(next.toFixed(2));
   m.roundOpenPrice = rounded;
-  m.roundLowPrice = rounded;
   m.history = [...m.history, rounded].slice(-40);
   return rounded;
-}
-
-/** Records a sale's effect on the round low (for FUD). */
-export function noteSalePrice(m: MarketState, price: number): void {
-  m.roundLowPrice = Math.min(m.roundLowPrice, price);
 }
 
 export function cloneMarket(m: MarketState): MarketState {

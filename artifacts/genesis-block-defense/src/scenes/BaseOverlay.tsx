@@ -71,9 +71,9 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
       <Section title="Coin Market" icon={<Coins size={12} />}>
         <div className="flex items-end justify-between">
           <div className="mono text-[26px] font-bold text-[var(--emerald)]" data-testid="text-coin-price">${fmt(e.coinPrice, 2)}</div>
-          <div className="text-right"><div className="mono text-[12px]">{fmt(e.coin, 3)} COIN</div><div className="mono text-[11px] text-[var(--amber)]">conviction +{fmt(e.convictionBonus * 100, 1)}%</div></div>
+          <div className="text-right"><div className="mono text-[12px]">{fmt(e.coin, 3)} COIN</div></div>
         </div>
-        <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">holdings value ${fmt(e.coin * e.coinPrice, 2)} · selling walks down the depth, holding builds conviction</div>
+        <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">holdings value ${fmt(e.coin * e.coinPrice, 2)} · selling lowers the price, holding keeps coin scarce</div>
         <div className="grid grid-cols-3 gap-1 mt-2">
           {[0.25, 0.5, 1].map((f) => (
             <button key={f} className="btn btn-sm" disabled={e.coin <= 0.0001} onClick={() => engine.sellCoinAmount(e.coin * f)} data-testid={`button-sell-${f * 100}`}>{f === 1 ? 'Sell All' : `Sell ${f * 100}%`}</button>

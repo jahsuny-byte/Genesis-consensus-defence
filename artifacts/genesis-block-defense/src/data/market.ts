@@ -1,27 +1,18 @@
 /**
- * Shared market: adoption, depth (liquidity), FUD and price cycles.
+ * Shared market: one visible price that drifts back toward a hidden fair value.
+ * Fair value grows when players sign transactions. Sales and leaks push the price down;
+ * coin held off the market pushes it up; the bull/bear cycle swings it both ways.
  * All values are placeholders to tune.
  */
 export const MARKET_CONFIG = {
-  /** Adoption at the start of a match. */
-  startAdoption: 0.35,
-  /** Adoption grows by this fraction every round (compounding). */
-  adoptionBaseGrowth: 0.2,
-  /** Extra growth per signed transaction (averaged per board). */
-  adoptionPerSignature: 0.002,
-  /** Growth lost per point of FUD (0..1) each round; can turn growth negative. */
-  adoptionFudLoss: 0.15,
-  minAdoption: 0.15,
-  /** Wave size grows with (adoption / start) ^ this. */
-  adoptionWaveExponent: 0.35,
-
-  /** Fair price at start adoption with the opening float on the market, before cycle, conviction and FUD.
-   *  Fiat demand = this x opening float x lifts; the price is demand / coin on the market. */
+  /** Fair value at the start of a match, before the cycle. */
   basePrice: 10,
-  /** Fair price grows with (adoption / start) ^ this (2 = network effect). */
-  adoptionPriceExponent: 2,
+  /** Dollars added to fair value per signature (averaged per board) each round. Never lost again. */
+  fairValuePerSignature: 2,
+  /** Demand lost that round if every transaction leaked (scales with the leaked share). */
+  leakPriceImpact: 0.1,
 
-  /** Price cycle: fair price x e^(swing * sin). 0.9 = peak x2.5, trough x0.4. Length in waves, peak delay after a halving. */
+  /** Price cycle: demand x e^(swing * sin). 0.9 = peak x2.5, trough x0.4. Length in waves, peak delay after a halving. */
   cycleAmplitude: 0.9,
   cyclePeriodWaves: 6,
   cyclePeakDelayWaves: 2,
@@ -29,17 +20,6 @@ export const MARKET_CONFIG = {
   noise: 0.08,
   /** Fraction of the gap between fiat in the market and fiat demand closed each round. */
   priceApproachRate: 0.6,
-
-  /** FUD keeps this share each round, then adds new FUD. */
-  fudDecay: 0.5,
-  /** Round price drop (open to low, from sales) the market shrugs off. */
-  fudDropTolerance: 0.15,
-  /** FUD per point of drop beyond the tolerance. */
-  fudPerPriceDrop: 1.0,
-  /** FUD from the share of transactions leaked. */
-  fudPerLeakShare: 0.1,
-  /** Fair price lost at full FUD. */
-  fudPriceImpact: 0.5,
 
   minPrice: 0.5,
 };

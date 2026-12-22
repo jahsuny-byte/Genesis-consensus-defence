@@ -163,8 +163,6 @@ export const ECONOMY_CONFIG = {
   maxSingleSaleImpact: 0.45,
   /** Each wave price recovers toward equilibrium by this fraction of the deficit */
   priceRecoveryRate: 0.18,
-  /** Holding coin raises price each wave by convictionGainPerWave */
-  convictionGainPerWave: 0.06,
   /** Mining pool & difficulty tuning */
   baseBlocksPerWave: 8,
   blocksGrowthPerWave: 1,
@@ -176,12 +174,6 @@ export const ECONOMY_CONFIG = {
   halvingFactor: 0.5,
   frontierRevealThreshold: 0.5, // >50% blocks reveals frontier tile stats
 };
-
-/** Stub hooks for future systems */
-export interface FudState {
-  activeLevel: number;
-  notes: string;
-}
 
 export interface ForesightBuildingStub {
   unlocked: boolean;

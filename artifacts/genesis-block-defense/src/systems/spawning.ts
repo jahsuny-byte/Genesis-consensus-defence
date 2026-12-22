@@ -61,7 +61,7 @@ export function buildWaveSpawnQueue(
   wave: number,
   tile: TileData,
   rng: SeededRng,
-  /** Adoption: fewer transactions while the network is young. */
+  /** Fewer transactions while the network is young (see getWaveCountMult). */
   countMult: number = 1,
 ): PendingSpawn[] {
   const entranceCount = Math.max(1, tile.entrances.length);

@@ -68,8 +68,6 @@ export function MarketDepth({ engine, state }: { engine: GameEngine; state: Game
     <div className="mt-2" data-testid="panel-market-depth">
       <div className="flex justify-between mono text-[10px]">
         <span style={{ color: PHASE_COLOR[phase] }} data-testid="text-cycle-phase">{phase}</span>
-        <span>adoption {fmt(m.adoption * 100, 0)}%</span>
-        <span className={m.fud > 0.5 ? 'text-[var(--danger)]' : ''}>FUD {fmt(m.fud * 100, 0)}%</span>
       </div>
       <div className="flex justify-between mono text-[10px] mt-0.5" data-testid="text-liquidity">
         <span className="whitespace-nowrap">liquidity {fmt(depth, 1)} C / ${fmtBig(m.fiatReserve ?? 0)}</span>

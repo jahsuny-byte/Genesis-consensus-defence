@@ -94,9 +94,11 @@ import {
 import type { TowerSlotEntry } from '@/systems/bannerSystem';
 import { planSend, type SendPlan } from '@/systems/sends';
 import { applyRoutesToTiles, computeRoutes, creepHexRoute, goalTile, hexRouteToPixels, keepsBoardOpen, repathEnemy, rollDetourSeed } from '@/systems/board';
+import { MARKET_CONFIG } from '@/data/market';
+import { getWaveCountMult } from '@/data/waves';
 import { MAZE_CONFIG } from '@/data/tileBias';
 import { POWER_BUILD_CONFIG, computeTowerPowerShares, getPowerTotals, powerBuildCost, powerBuildingName, type PowerBuilding, type PowerSelection } from '@/systems/power';
-import { advanceMarketRound, createInitialMarket, getAdoptionCountMult, quoteSale, refreshReserves } from '@/systems/market';
+import { advanceMarketRound, createInitialMarket, quoteSale, refreshReserves } from '@/systems/market';
 import {
   MERGE_CONFIG,
   POOL_AURA_CONFIG,
@@ -310,6 +312,8 @@ export function deserializeGameState(json: string): GameState {
   if (parsed.economy) {
     parsed.economy.sendVolatility ??= 0;
     parsed.economy.market ??= createInitialMarket(parsed.economy.coinPrice);
+    // Older saves tracked adoption, FUD and conviction; the market now has one fair value.
+    if (typeof parsed.economy.market.fairValue !== 'number') parsed.economy.market.fairValue = Math.max(MARKET_CONFIG.basePrice, parsed.economy.coinPrice);
   }
   parsed.waveOriginals ??= 0;
   return parsed;
@@ -708,7 +712,7 @@ export class GameEngine {
       MAZE_CONFIG.shortestShareMin + this.rng.next() * (MAZE_CONFIG.shortestShareMax - MAZE_CONFIG.shortestShareMin);
 
     // Queue spawns from all entrances on the newly revealed tile
-    this.state.spawnQueue = buildWaveSpawnQueue(nextWave, revealed, this.rng, getAdoptionCountMult(this.state.economy.market));
+    this.state.spawnQueue = buildWaveSpawnQueue(nextWave, revealed, this.rng, getWaveCountMult(nextWave));
     this.state.respawnQueue = [];
     this.state.waveOriginals = this.state.spawnQueue.length;
     this.state.waveSignatures = 0;
@@ -1209,7 +1213,6 @@ export class GameEngine {
       econ.coinPrice = advanceMarketRound(econ.market, econ.coinPrice, this.state.wave + 1, {
         signaturesPerBoard: this.state.waveSignatures,
         leakShare: tx > 0 ? this.state.waveLeaks / tx : 0,
-        avgConviction: econ.convictionBonus,
       }, this.rng);
       settlement.priceAfter = econ.coinPrice;
     }

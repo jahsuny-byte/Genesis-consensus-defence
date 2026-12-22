@@ -16,6 +16,9 @@ export interface WaveConfig {
   /** Waves 1..N share the wave-1 HP (onboarding); growth starts after. */
   hpFlatWaves: number;
   countGrowthPerWave: number;
+  /** Wave size multiplier at wave 1 (the network is young), growing per wave up to 1. */
+  startCountMult: number;
+  countMultGrowthPerWave: number;
   baseMoveSpeedCellsPerSec: number;
   spawnIntervalSec: number;
   minPathLength: number;
@@ -34,6 +37,8 @@ export const WAVE_CONFIG: WaveConfig = {
   hpKneeWave: 14,
   hpFlatWaves: 3,
   countGrowthPerWave: 0.08,
+  startCountMult: 0.35,
+  countMultGrowthPerWave: 0.06,
   baseMoveSpeedCellsPerSec: 1.2,
   spawnIntervalSec: 1.3,
   minPathLength: 3,
@@ -41,6 +46,11 @@ export const WAVE_CONFIG: WaveConfig = {
   pathLengthRewardBonusPerCell: 0.08,
   twoEntrancesFromWave: 3,
 };
+
+/** Early waves are small; they reach full size as the match goes on. */
+export function getWaveCountMult(wave: number): number {
+  return Math.min(1, WAVE_CONFIG.startCountMult * Math.pow(1 + WAVE_CONFIG.countMultGrowthPerWave, Math.max(0, wave - 1)));
+}
 
 export function getWaveBaselineHp(wave: number): number {
   const flat = Math.max(1, WAVE_CONFIG.hpFlatWaves);

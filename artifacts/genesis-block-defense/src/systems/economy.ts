@@ -2,13 +2,12 @@ import { getPowerTotals, type PowerBuilding } from './power';
 import { getHeightAtWave, getPlayerIssuance, getSubsidyBtc } from './chain';
 import { CHAIN_CONFIG } from '@/data/chain';
 import { SEND_CONFIG } from '@/data/sends';
-import { applySaleToPool, createInitialMarket, noteSalePrice, quoteSale, type MarketState } from './market';
+import { applySaleToPool, createInitialMarket, quoteSale, type MarketState } from './market';
 import {
   ECONOMY_CONFIG,
   POWER_SOURCES,
   STORAGE_TIERS,
   type ForesightBuildingStub,
-  type FudState,
   type MarketEventStub,
   type MiningHardwareId,
   type PowerSourceId,
@@ -42,8 +41,7 @@ export interface EconomyState {
 
   coinPrice: number;
   equilibriumPrice: number;
-  convictionBonus: number; // accumulated holding price multiplier
-  /** Shared market (adoption, FUD, depth, history). Synced across boards in a match. */
+  /** Shared market (price, fair value, depth, history). Synced across boards in a match. */
   market: MarketState;
   /** Price drops from this player's sales this round; sets how tough their sends are. */
   sendVolatility: number;
@@ -56,7 +54,6 @@ export interface EconomyState {
   frontierIntelUnlocked: boolean; // true if last wave found > 50% of blocks
 
   // Stubs for future expansion
-  fud: FudState;
   foresight: ForesightBuildingStub;
   marketEvents: MarketEventStub[];
   relics: RelicHooks;
@@ -77,7 +74,6 @@ export function createInitialEconomyState(): EconomyState {
     lastUpkeepPaid: 0,
     coinPrice: ECONOMY_CONFIG.startingCoinPrice,
     equilibriumPrice: ECONOMY_CONFIG.startingCoinPrice,
-    convictionBonus: 0,
     sendVolatility: 0,
     market: createInitialMarket(ECONOMY_CONFIG.startingCoinPrice),
     pollutionTotal: 0,
@@ -85,7 +81,6 @@ export function createInitialEconomyState(): EconomyState {
     lastWaveBlocksPool: ECONOMY_CONFIG.baseBlocksPerWave,
     lastWaveBlockShare: 0,
     frontierIntelUnlocked: false,
-    fud: { activeLevel: 0, notes: 'Stub hook for FUD events' },
     foresight: { unlocked: false, tier: 0 },
     marketEvents: [],
     relics: {
@@ -216,8 +211,8 @@ export interface WaveEconomySettlement {
 }
 
 /**
- * Runs at the end of each wave: generates energy, allocates to hash, settles mining blocks,
- * pays fiat energy bills, applies coin holding conviction & price recovery.
+ * Runs at the end of each wave: generates energy, allocates to hash and settles mining blocks.
+ * The price moves separately (systems/market.ts).
  */
 export function settleWaveEconomy(
   econ: EconomyState,
@@ -285,13 +280,7 @@ export function settleWaveEconomy(
   // Sale volatility fades each round.
   econ.sendVolatility = Number(((econ.sendVolatility ?? 0) * SEND_CONFIG.volatilityCarry).toFixed(4));
 
-  // Holding coin builds conviction, which lifts the market's fair price.
   const priceBefore = econ.coinPrice;
-  if (econ.coin > 0.05) {
-    econ.convictionBonus = Number(
-      (econ.convictionBonus + ECONOMY_CONFIG.convictionGainPerWave).toFixed(4),
-    );
-  }
   // The price itself moves between rounds in the shared market (systems/market.ts).
 
   return {
@@ -307,7 +296,7 @@ export function settleWaveEconomy(
 
 /**
  * Sells `amount` coin for fiat at current coinPrice.
- * Drops price proportional to sale size and cuts conviction bonus proportionally.
+ * Drops the price in proportion to the sale size.
  */
 /** Price drop (fraction) a sale of `sold` coin would cause. */
 export function getSalePriceDrop(econ: EconomyState, sold: number): number {
@@ -329,22 +318,15 @@ export function sellCoin(
   }
 
   const priceBefore = econ.coinPrice;
-  const sellFraction = sold / Math.max(0.0001, econ.coin);
   const quote = quoteSale(econ.market, econ.coinPrice, sold);
   const fiatReceived = quote.fiat;
 
   econ.coin = Number(Math.max(0, econ.coin - sold).toFixed(3));
   econ.fiat = Number((econ.fiat + fiatReceived).toFixed(2));
 
-  // Cut conviction bonus proportionally to fraction of holdings sold
-  econ.convictionBonus = Number(
-    (econ.convictionBonus * (1 - sellFraction)).toFixed(4),
-  );
-
   // The sale walks down the market's depth.
   econ.coinPrice = quote.priceAfter;
   applySaleToPool(econ.market, sold, econ.coinPrice);
-  noteSalePrice(econ.market, econ.coinPrice);
 
   return {
     sold,
