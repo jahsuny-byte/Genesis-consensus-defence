@@ -32,6 +32,8 @@ export interface BotPersonality {
   sellRatio: number;
   /** Fiat kept in reserve before buying upgrades. */
   fiatReserve: number;
+  /** Most rig upgrades bought in one round (1 if unset). */
+  upgradesPerRound?: number;
   style: BotStyle;
 }
 
@@ -98,14 +100,15 @@ function setSkillPlan(engine: GameEngine, p: BotPersonality): void {
   });
 }
 
-/** Upgrades one rig a tier per round (highest level, lowest tier) if fiat stays above the reserve. */
+/** Upgrades rigs (lowest tier first, then highest level) while fiat stays above the reserve. */
 function upgradeTiers(engine: GameEngine, p: BotPersonality): void {
-  const towers = [...engine.state.towers].sort((a, b) => (a.tier ?? 1) - (b.tier ?? 1) || b.level - a.level);
-  for (const t of towers) {
-    const cost = engine.getTierUpgradeCost(t);
-    if (cost === null) continue;
-    if (engine.state.economy.fiat - cost >= p.fiatReserve) engine.upgradeTowerTier(t.id);
-    return;
+  for (let n = 0; n < (p.upgradesPerRound ?? 1); n++) {
+    const next = [...engine.state.towers]
+      .sort((a, b) => (a.tier ?? 1) - (b.tier ?? 1) || b.level - a.level)
+      .find((t) => engine.getTierUpgradeCost(t) !== null);
+    if (!next || engine.state.economy.fiat - engine.getTierUpgradeCost(next)! < p.fiatReserve) return;
+    engine.upgradeTowerTier(next.id);
+    powerBrownedTiles(engine);
   }
 }
 

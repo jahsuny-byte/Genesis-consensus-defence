@@ -279,6 +279,7 @@ export function TuningPage({ engine, onClose }: { engine: GameEngine; onClose: (
     n = setEffective(n, 'creep.hpGrowth', g);
     n = setEffective(n, 'creep.hpKnee', f.kneeWave);
     n = setEffective(n, 'creep.hpLateGrowth', lg);
+    n = setEffective(n, 'creep.hpLateAccel', 0); // The fit uses steady late growth.
     setS(n);
     flash(`Creep HP ${hp}, growth ${g} to wave ${f.kneeWave}, then ${lg}. Fit error about ${Math.round(f.rmsLogError * 100)}%.`);
   };

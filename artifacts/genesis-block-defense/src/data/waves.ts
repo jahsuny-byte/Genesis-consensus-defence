@@ -11,6 +11,8 @@ export interface WaveConfig {
   hpGrowthPerWave: number; // exponential multiplier per wave, up to hpKneeWave
   /** HP growth per wave after hpKneeWave. */
   hpLateGrowthPerWave: number;
+  /** How fast late growth itself speeds up (0 = steady). Ends long matches. */
+  hpLateAccel: number;
   /** Wave where HP growth switches from early to late. */
   hpKneeWave: number;
   /** Waves 1..N share the wave-1 HP (onboarding); growth starts after. */
@@ -33,7 +35,8 @@ export const WAVE_CONFIG: WaveConfig = {
   // poorly placed) clears waves 1-3; after that ~1-2 towers per wave keep up.
   baseEnemyHp: 16,
   hpGrowthPerWave: 1.2,
-  hpLateGrowthPerWave: 1.03,
+  hpLateGrowthPerWave: 1.2,
+  hpLateAccel: 0.002,
   hpKneeWave: 14,
   hpFlatWaves: 3,
   countGrowthPerWave: 0.08,
@@ -59,7 +62,8 @@ export function getWaveBaselineHp(wave: number): number {
   return Math.round(
     WAVE_CONFIG.baseEnemyHp *
       Math.pow(WAVE_CONFIG.hpGrowthPerWave, Math.min(x, k)) *
-      Math.pow(WAVE_CONFIG.hpLateGrowthPerWave, Math.max(0, x - k)),
+      Math.pow(WAVE_CONFIG.hpLateGrowthPerWave, Math.max(0, x - k)) *
+      Math.exp(WAVE_CONFIG.hpLateAccel * Math.max(0, x - k) ** 2),
   );
 }
 
