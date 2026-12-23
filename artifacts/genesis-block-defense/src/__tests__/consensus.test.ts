@@ -5,7 +5,7 @@ import {
   createInitialConsensusState,
   getRollingShare,
   settleConsensusWave,
-  settleRound,
+  settleRound, updateNetworkFailure,
   signerBonus,
 } from '@/systems/consensus';
 import { GameEngine, serializeGameState } from '@/core/state';
@@ -52,6 +52,14 @@ describe('consensus: signatures, confirmations, signer bonus', () => {
     expect(st.majorityStreak).toBeNull();
     const big = [900, 0, 0, 0, 0, 0];
     expect([play(big), play(big), play(big)]).toEqual([null, null, 0]);
+  });
+
+  it('the network fails after three weak rounds in a row, and one good round resets the count', () => {
+    const st = createInitialConsensusState(new SeededRng(1));
+    const play = (signed: number) => updateNetworkFailure(st, signed);
+    expect([play(0.1), play(0.1), play(0.8)]).toEqual([false, false, false]);
+    expect(st.failStreak).toBe(0);
+    expect([play(0.1), play(0.1), play(0.1)]).toEqual([false, false, true]);
   });
 
   it('is deterministic for the same seed', () => {

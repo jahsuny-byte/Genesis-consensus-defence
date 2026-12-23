@@ -19,6 +19,10 @@ export interface ConsensusState {
   history: number[][];
   /** Pool holding 51% right now and for how many rounds in a row. */
   majorityStreak?: { poolId: number; rounds: number } | null;
+  /** Part of the last wave's creeps the whole table signed (0-1). */
+  lastSignedShare?: number;
+  /** Rounds in a row the table signed too little (see networkFailSignedShare). */
+  failStreak?: number;
 }
 
 export interface ConsensusWaveInput {
@@ -77,6 +81,13 @@ function updateMajorityStreak(state: ConsensusState): number | null {
   const rounds = prev?.poolId === holder.id ? prev.rounds + 1 : 1;
   state.majorityStreak = { poolId: holder.id, rounds };
   return rounds >= C.majorityHoldWaves ? holder.id : null;
+}
+
+/** Call once per round with the table's signed share. True once the network has failed. */
+export function updateNetworkFailure(state: ConsensusState, signedShare: number): boolean {
+  state.lastSignedShare = signedShare;
+  state.failStreak = signedShare < C.networkFailSignedShare ? (state.failStreak ?? 0) + 1 : 0;
+  return state.failStreak >= C.networkFailWaves;
 }
 
 /** Rolling share of signatures for a pool over the last N waves. */

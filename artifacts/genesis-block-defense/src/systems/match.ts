@@ -8,7 +8,7 @@ import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { SIMULATION_CONFIG } from '@/data/simulation';
 import { botPickFrontier, botPrepareRound, createBotPersonality, type BotPersonality } from './botAI';
 import { getWavePollution } from './power';
-import { createInitialConsensusState, settleRound, type RoundResult } from './consensus';
+import { createInitialConsensusState, settleRound, updateNetworkFailure, type RoundResult } from './consensus';
 import { getWaveBlockReward } from './economy';
 import { getCirculatingCoin, getHeightAtWave, getPlayerIssuance } from './chain';
 import { advanceMarketRound, cloneMarket, type MarketState, refreshReserves } from './market';
@@ -305,18 +305,24 @@ export class Match {
     const tx = round.totalSignatures + leaks;
     // New coin went to the pools, not the market: resync the coin side before demand moves.
     this.marketPrice = refreshReserves(this.market, this.getOutsideFloat(), this.marketPrice);
+    const signedShare = round.totalSignatures / Math.max(1, round.totalSignatures + this.respawnsDropped);
     this.marketPrice = advanceMarketRound(this.market, this.marketPrice, this.player.state.wave + 1, {
-      signedShare: round.totalSignatures / Math.max(1, round.totalSignatures + this.respawnsDropped),
+      signedShare,
       leakShare: tx > 0 ? leaks / tx : 0,
     }, this.rng);
     this.syncPrice();
 
+    const networkFailed = updateNetworkFailure(consensus, signedShare);
     if (round.majorityPoolId !== null) {
       const pool = consensus.pools[round.majorityPoolId];
       this.player.endGame(
         pool.isPlayer
           ? `You held 51% of the network for ${CONSENSUS_CONFIG.majorityHoldWaves} waves. Your pool launched a 51% attack.`
           : `${pool.name} held 51% of the network for ${CONSENSUS_CONFIG.majorityHoldWaves} waves and launched a 51% attack.`,
+      );
+    } else if (networkFailed) {
+      this.player.endGame(
+        `The network failed at wave ${this.player.state.wave}. Too many creeps got through for ${CONSENSUS_CONFIG.networkFailWaves} waves in a row. The most signatures wins.`,
       );
     }
   }

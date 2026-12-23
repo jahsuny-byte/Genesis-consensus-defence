@@ -186,6 +186,8 @@ export const PARAMS: TuneParam[] = [
   // Consensus race
   { id: 'race.majority', label: 'Majority share to win', section: S[5], min: 0.2, max: 0.9, step: 0.01, ...field(CONSENSUS_CONFIG, 'majorityShare') },
   { id: 'race.majorityHold', label: 'Waves in a row to hold it', section: S[5], min: 1, max: 10, step: 1, int: true, ...field(CONSENSUS_CONFIG, 'majorityHoldWaves') },
+  { id: 'race.failShare', label: 'Network fails below signed share', section: S[5], min: 0, max: 0.9, step: 0.01, help: 'Part of all creeps the table must sign. 0 = never fails.', ...field(CONSENSUS_CONFIG, 'networkFailSignedShare') },
+  { id: 'race.failWaves', label: 'Waves in a row to fail', section: S[5], min: 1, max: 10, step: 1, int: true, ...field(CONSENSUS_CONFIG, 'networkFailWaves') },
   { id: 'race.window', label: 'Rolling share window (waves)', section: S[5], min: 1, max: 20, step: 1, int: true, ...field(CONSENSUS_CONFIG, 'shareWindowWaves') },
   { id: 'race.bandLow', label: 'Signer bonus starts at share', section: S[5], min: 0, max: 0.5, step: 0.01, ...field(CONSENSUS_CONFIG, 'bonusBandLow') },
   { id: 'race.bandHigh', label: 'Signer bonus band top', section: S[5], min: 0.05, max: 0.6, step: 0.01, ...field(CONSENSUS_CONFIG, 'bonusBandHigh') },

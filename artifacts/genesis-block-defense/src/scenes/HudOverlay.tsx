@@ -243,6 +243,8 @@ export function PoolsPanel({ state }: { state: GameState }) {
   const coinOf = (id: number) => (id === 0 ? state.economy.coin : bots.find((b) => b.poolId === id)?.engine.state.economy.coin ?? 0);
   const hold = CONSENSUS_CONFIG.majorityHoldWaves;
   const streak = c.majorityStreak;
+  const failing = c.failStreak ?? 0;
+  const failWaves = CONSENSUS_CONFIG.networkFailWaves;
   const rows = c.pools
     .map((p) => ({ p, share: getRollingShare(c, p.id), coin: coinOf(p.id) }))
     .sort((a, b) => b.share - a.share);
@@ -274,6 +276,19 @@ export function PoolsPanel({ state }: { state: GameState }) {
           </div>
         ))}
       </div>
+      {c.lastSignedShare !== undefined && (
+        <div className="mt-2 pt-2 border-t border-[var(--line)] text-[12px]" data-testid="row-network-health">
+          <div className="flex items-center justify-between">
+            <span>Network signed</span>
+            <b className="mono text-[11px]" style={{ color: failing ? 'var(--danger)' : 'var(--emerald)' }}>{(c.lastSignedShare * 100).toFixed(0)}%</b>
+          </div>
+          {failing > 0 && (
+            <div style={{ color: 'var(--danger)' }} data-testid="text-network-failing">
+              Failing {Math.min(failing, failWaves)}/{failWaves}. Sign {Math.round(CONSENSUS_CONFIG.networkFailSignedShare * 100)}% or the match ends.
+            </div>
+          )}
+        </div>
+      )}
       <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-2">Bar full = 51%. Hold it {hold} waves in a row to win.</div>
       </>)}
     </div>

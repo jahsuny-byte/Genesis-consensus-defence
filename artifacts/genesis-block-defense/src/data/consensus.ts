@@ -33,6 +33,12 @@ export const CONSENSUS_CONFIG = {
   majorityShare: 0.51,
   /** Rounds in a row a pool must hold the majority share to win. */
   majorityHoldWaves: 3,
+  /**
+   * Network failure: when the table signs less than this part of a wave's creeps for
+   * networkFailWaves rounds in a row, the match ends and the most signatures wins. Placeholder.
+   */
+  networkFailSignedShare: 0.25,
+  networkFailWaves: 3,
   /** Times a leaked, unsigned transaction respawns on another board before it is dropped. */
   leakRespawnPasses: 1,
   /** Seconds a leaked transaction waits in the mempool before respawning. */
