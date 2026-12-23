@@ -179,6 +179,7 @@ export const PARAMS: TuneParam[] = [
   { id: 'coin.signature', label: 'Signature reward (x block)', section: S[4], min: 0, max: 5, step: 0.05, level: -1, ...field(CONSENSUS_CONFIG, 'signatureRewardMult') },
   { id: 'coin.confirmBase', label: 'First confirmation (x block)', section: S[4], min: 0, max: 3, step: 0.01, ...field(CONSENSUS_CONFIG, 'confirmationBaseMult') },
   { id: 'coin.confirmDecay', label: 'Confirmation decay per order', section: S[4], min: 0, max: 1, step: 0.01, help: 'Each later confirmer gets this fraction of the previous.', ...field(CONSENSUS_CONFIG, 'confirmationDecay') },
+  { id: 'coin.hashPotShare', label: 'Coin pot paid to leftover hash', section: S[4], min: 0, max: 0.9, step: 0.05, help: 'The rest pays kills. Placeholder.', ...field(CONSENSUS_CONFIG, 'hashPotShare') },
   { id: 'coin.halvingEvery', label: 'Halving every (waves)', section: S[4], min: 1, max: 60, step: 1, int: true, ...field(ECONOMY_CONFIG, 'halvingEveryWaves') },
   { id: 'coin.halvingFactor', label: 'Halving factor', section: S[4], min: 0.1, max: 1, step: 0.01, ...field(ECONOMY_CONFIG, 'halvingFactor') },
 
@@ -202,7 +203,7 @@ export const PARAMS: TuneParam[] = [
 
   // Economy
   { id: 'econ.startHash', label: 'Starting hash', section: S[7], min: 0, max: 1000, step: 1, int: true, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingHash') },
-  { id: 'econ.startEnergy', label: 'Starting energy', section: S[7], min: 0, max: 500, step: 1, int: true, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingEnergy') },
+  { id: 'econ.startEnergy', label: 'Starting energy', section: S[7], min: 0, max: 50, step: 1, int: true, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingEnergy') },
   { id: 'econ.startCoin', label: 'Starting coin', section: S[7], min: 0, max: 100, step: 0.1, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingCoin') },
   { id: 'econ.startFiat', label: 'Starting fiat', section: S[7], min: 0, max: 2000, step: 1, int: true, nextMatch: true, ...field(ECONOMY_CONFIG, 'startingFiat') },
   { id: 'econ.blocksPerWave', label: 'Blocks per wave', section: S[7], min: 1, max: 50, step: 1, int: true, ...field(ECONOMY_CONFIG, 'baseBlocksPerWave') },
@@ -219,12 +220,12 @@ export const PARAMS: TuneParam[] = [
   { id: 'tier.3.hash', label: 'Tier 3 (FPGA) hash per wave', section: S[7], min: 0, max: 5000, step: 1, int: true, help: 'Hash this tier mines each wave. Not tied to damage.', get: () => TOWER_TIER_CONFIG.hashRate[3], set: (v: number) => { TOWER_TIER_CONFIG.hashRate[3] = v; } },
   { id: 'tier.4.hash', label: 'Tier 4 (ASIC) hash per wave', section: S[7], min: 0, max: 5000, step: 1, int: true, help: 'Hash this tier mines each wave. Not tied to damage.', get: () => TOWER_TIER_CONFIG.hashRate[4], set: (v: number) => { TOWER_TIER_CONFIG.hashRate[4] = v; } },
   { id: 'skill.hashCostPerUnit', label: 'Skill hash cost per boost unit', section: S[7], min: 0, max: 500, step: 1, int: true, help: 'Hash per wave each boost unit on a skill costs, before Hash Efficiency. Placeholder.', get: () => SKILL_HASH_CONFIG.costPerUnit, set: (v: number) => { SKILL_HASH_CONFIG.costPerUnit = v; } },
-  { id: 'tier.1.energy', label: 'Tier 1 (CPU) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[1], set: (v: number) => { TOWER_TIER_CONFIG.energy[1] = v; } },
-  { id: 'tier.2.energy', label: 'Tier 2 (GPU) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[2], set: (v: number) => { TOWER_TIER_CONFIG.energy[2] = v; } },
+  { id: 'tier.1.energy', label: 'Tier 1 (CPU) energy draw per wave', section: S[7], min: 0, max: 40, step: 0.1, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[1], set: (v: number) => { TOWER_TIER_CONFIG.energy[1] = v; } },
+  { id: 'tier.2.energy', label: 'Tier 2 (GPU) energy draw per wave', section: S[7], min: 0, max: 40, step: 0.1, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[2], set: (v: number) => { TOWER_TIER_CONFIG.energy[2] = v; } },
   { id: 'tier.2.cost', label: 'Tier 2 (GPU) upgrade cost (x tower cost)', section: S[7], min: 0, max: 50, step: 0.5, get: () => TOWER_TIER_CONFIG.upgradeCostMult[2], set: (v: number) => { TOWER_TIER_CONFIG.upgradeCostMult[2] = v; } },
-  { id: 'tier.3.energy', label: 'Tier 3 (FPGA) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[3], set: (v: number) => { TOWER_TIER_CONFIG.energy[3] = v; } },
+  { id: 'tier.3.energy', label: 'Tier 3 (FPGA) energy draw per wave', section: S[7], min: 0, max: 40, step: 0.1, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[3], set: (v: number) => { TOWER_TIER_CONFIG.energy[3] = v; } },
   { id: 'tier.3.cost', label: 'Tier 3 (FPGA) upgrade cost (x tower cost)', section: S[7], min: 0, max: 50, step: 0.5, get: () => TOWER_TIER_CONFIG.upgradeCostMult[3], set: (v: number) => { TOWER_TIER_CONFIG.upgradeCostMult[3] = v; } },
-  { id: 'tier.4.energy', label: 'Tier 4 (ASIC) energy draw per wave', section: S[7], min: 0, max: 400, step: 1, int: true, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[4], set: (v: number) => { TOWER_TIER_CONFIG.energy[4] = v; } },
+  { id: 'tier.4.energy', label: 'Tier 4 (ASIC) energy draw per wave', section: S[7], min: 0, max: 40, step: 0.1, help: 'Energy a tower of this tier draws each wave.', get: () => TOWER_TIER_CONFIG.energy[4], set: (v: number) => { TOWER_TIER_CONFIG.energy[4] = v; } },
   { id: 'tier.4.cost', label: 'Tier 4 (ASIC) upgrade cost (x tower cost)', section: S[7], min: 0, max: 50, step: 0.5, get: () => TOWER_TIER_CONFIG.upgradeCostMult[4], set: (v: number) => { TOWER_TIER_CONFIG.upgradeCostMult[4] = v; } },
 
   ...TOWER_TYPE_LETTERS.flatMap(([letter, type]) =>

@@ -57,7 +57,7 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
 
       <div className="panel pointer-events-auto flex items-center py-2" data-testid="panel-private">
         <Res id="energy" icon={<Zap size={13} />} label="Energy" value={`${fmt(e.energy)} MWh`} color="var(--cyan)" />
-        <Res id="hash" icon={<Cpu size={13} />} label="Hash" value={fmt(e.hash)} color="var(--amber)" />
+        <Res id="hash" icon={<Cpu size={13} />} label="Mining" value={`${fmt(Math.max(0, engine.getSpareHash()))} H`} color="var(--amber)" />
         <Res id="coin" icon={<Coins size={13} />} label="Coin" value={fmt(e.coin, 2)} color="var(--emerald)" />
         <Res id="fiat" icon={<DollarSign size={13} />} label="Fiat" value={`$${fmt(e.fiat, 2)}`} color="var(--fiat)" sub={`build $${engine.getNextTowerCost()}`} />
       </div>
@@ -109,6 +109,10 @@ export function WavePanel({ engine, state }: { engine: GameEngine; state: GameSt
         <span className="absolute top-0 bottom-0 left-1/2 w-px bg-[var(--amber)]" />
       </div>
       <div className="flex justify-between mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1"><span>{fmt(pct, 1)}% share</span><span className="text-[var(--amber)]">50% threshold</span></div>
+
+      {e.lastWaveKillCoin !== undefined && (
+        <div className="flex justify-between mono text-[11px] mt-2" data-testid="text-coin-split"><span>Kills <b className="text-[var(--emerald)]">+{fmt(e.lastWaveKillCoin, 2)}</b></span><span>Mining <b className="text-[var(--amber)]">+{fmt(e.lastWaveHashCoin ?? 0, 2)}</b> coin</span></div>
+      )}
 
       {state.phase === 'wave_active' && (
         <div className="mt-3 flex items-center gap-2 text-[12px]"><span className="w-2 h-2 bg-[var(--danger)] blink" />Wave {state.wave} live — <span className="mono">{state.enemies.length} hostiles, {state.spawnQueue.length} queued{state.respawnQueue?.length ? `, ${state.respawnQueue.length} respawning` : ""}</span></div>

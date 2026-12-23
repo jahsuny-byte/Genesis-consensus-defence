@@ -1,4 +1,4 @@
-import { highestPlantIdx, powerBuildCost } from './power';
+import { getPlantUpgradeOptions, highestPlantIdx, plantUpgradeCost, powerBuildCost } from './power';
 import { BOT_CONFIG } from '@/data/tuning';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
 import { hexDistance, hexKey, type HexCoord } from '@/core/hex';
@@ -14,6 +14,13 @@ import {
 import { getMarketDepth, getCyclePhase } from '@/systems/market';
 import { IMPLEMENTED_ATTACK_MODIFIER_IDS, type AttackModifierId } from '@/data/modifiers';
 
+/**
+ * How a bot spends its hash: miners keep skills off, defenders run every skill they can,
+ * mixed bots mine until they leak, then switch skills on.
+ */
+export type BotStyle = 'miner' | 'defender' | 'mixed';
+export const BOT_STYLES: BotStyle[] = ['miner', 'defender', 'mixed'];
+
 /** Simple bot personality. Tune freely. */
 export interface BotPersonality {
   favorite: AttackModifierId;
@@ -25,6 +32,7 @@ export interface BotPersonality {
   sellRatio: number;
   /** Fiat kept in reserve before buying upgrades. */
   fiatReserve: number;
+  style: BotStyle;
 }
 
 export function createBotPersonality(rng: SeededRng): BotPersonality {
@@ -34,6 +42,7 @@ export function createBotPersonality(rng: SeededRng): BotPersonality {
     towersPerRound: rng.int(BOT_CONFIG.towersPerRoundMin, Math.max(BOT_CONFIG.towersPerRoundMin, BOT_CONFIG.towersPerRoundMax)),
     sellRatio: 0.1 + rng.next() * 0.25,
     fiatReserve: 30 + rng.int(0, 60),
+    style: rng.pick(BOT_STYLES),
   };
 }
 
@@ -45,6 +54,48 @@ export function botPrepareRound(engine: GameEngine, p: BotPersonality, rng: Seed
   powerBrownedTiles(engine);
   upgradeTiers(engine, p);
   resolveEventBanners(engine, rng);
+  usePowerBuildings(engine, p);
+  setSkillPlan(engine, p);
+}
+
+/** One plant upgrade a round, one battery on the busiest tile, and an overclock when it helps this style. */
+function usePowerBuildings(engine: GameEngine, p: BotPersonality): void {
+  const s = engine.state;
+  const econ = s.economy;
+  const plants = econ.powerBuildings.filter((b) => b.kind === 'plant' && !b.upgrade);
+  const next = plants.find((b) => econ.fiat - plantUpgradeCost(b.plant ?? 'solar') >= p.fiatReserve * 2);
+  if (next) {
+    const options = getPlantUpgradeOptions(next.plant ?? 'solar');
+    engine.upgradePlant(next.id, p.style === 'miner' ? options[0] : options[1]);
+  }
+  const battery = econ.powerBuildings.find((b) => b.kind === 'battery');
+  if (!battery) {
+    const count = new Map<string, number>();
+    for (const t of s.towers) {
+      const tile = s.tiles.find((x) => !x.isBase && getTileCellsOf(x).some((c) => c.q === t.q && c.r === t.r));
+      if (tile) count.set(tile.id, (count.get(tile.id) ?? 0) + 1);
+    }
+    const busiest = [...count].sort((a, b) => b[1] - a[1])[0];
+    const sel = { kind: 'battery', batteryLevel: 1 } as const;
+    if (busiest && busiest[1] >= 3 && econ.fiat - powerBuildCost(sel) >= p.fiatReserve) {
+      const cell = pickPowerCell(engine, busiest[0]);
+      if (cell) engine.placePowerBuilding(cell, sel);
+    }
+  } else if (p.style === 'miner' || s.waveLeaks > s.waveOriginals * MIXED_LEAK_LIMIT) {
+    engine.overclockBattery(battery.id);
+  }
+}
+
+/** Leak share of a wave above which a mixed bot turns its skills on. */
+const MIXED_LEAK_LIMIT = 0.05;
+
+function setSkillPlan(engine: GameEngine, p: BotPersonality): void {
+  const s = engine.state;
+  const leaking = s.waveLeaks > s.waveOriginals * MIXED_LEAK_LIMIT;
+  const mode = p.style === 'defender' || (p.style === 'mixed' && leaking) ? 'auto' : 'always_off';
+  for (const t of s.towers) t.slots.forEach((slot, i) => {
+    if (slot.kind === 'skill' && (slot.mode ?? 'auto') !== mode) engine.setSkillMode(t.id, i, mode);
+  });
 }
 
 /** Upgrades one rig a tier per round (highest level, lowest tier) if fiat stays above the reserve. */

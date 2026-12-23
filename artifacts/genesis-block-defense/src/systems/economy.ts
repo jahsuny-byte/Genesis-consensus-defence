@@ -53,6 +53,11 @@ export interface EconomyState {
   lastWaveBlocksFound: number;
   lastWaveBlocksPool: number;
   lastWaveBlockShare: number;
+  /** Coin from the last wave: paid for kills, and mined by leftover hash. */
+  lastWaveKillCoin?: number;
+  lastWaveHashCoin?: number;
+  /** Coin each point of leftover hash mined last time this board mined. */
+  coinPerHash?: number;
   frontierIntelUnlocked: boolean; // true if last wave found > 50% of blocks
 
   // Stubs for future expansion
@@ -189,7 +194,7 @@ export function computeWaveProductionPreview(
   const powered = load.draw > 0 ? energyAllocated / load.draw : 1;
   // load.hash already reflects each tower's brownout share (per-tile power), so it isn't scaled by the pooled share again.
   void powered;
-  const hashProduced = Math.round(load.hash * power.efficiency);
+  const hashProduced = Math.round(load.hash);
 
   return {
     energyGenerated,
@@ -241,10 +246,9 @@ export function settleWaveEconomy(
   const effectiveHashProduced = preview.hashProduced;
 
   // Add produced hash to spendable hash AND use total mining hash power for block share
-  // Active skills use hash first; only what is left mines blocks and is banked.
+  // Active skills use hash first; only what is left mines. Hash is a rate, so none is banked.
   const netHash = Math.max(0, effectiveHashProduced - (load.skillHash ?? 0));
   const miningHashPower = netHash + Math.round(econ.hash * 0.35);
-  econ.hash += netHash;
 
   let blocks: BlockShareResult;
   let consensusResult: ConsensusWaveResult | undefined;

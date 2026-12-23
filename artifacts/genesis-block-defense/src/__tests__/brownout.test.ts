@@ -22,13 +22,13 @@ function buildTile(engine: GameEngine, n: number) {
 describe('per-tile brownout', () => {
   it('a tile serves towers until its power runs out; the rest brown out', () => {
     const econ = { powerSource: 'solar' as const, storageLevel: 1, energy: 0, powerBuildings: [] };
-    const towers = [1, 2, 3, 4, 5, 6].map((i) => ({ id: `t${i}`, q: i, r: 0, tileId: 'base', draw: 10 }));
+    const towers = [1, 2, 3, 4, 5, 6].map((i) => ({ id: `t${i}`, q: i, r: 0, tileId: 'base', draw: 1 }));
     const s = computeTowerPowerShares(econ, towers, 'base');
-    // Starter solar makes 45 with an empty battery: 4 towers powered, 1 at half, 1 off.
-    expect([...s.values()].filter((v) => v === 1).length).toBe(4);
-    expect([...s.values()].filter((v) => v === 0.5).length).toBe(1);
+    // Starter solar makes 5 with an empty battery: 5 towers powered, 1 off.
+    expect([...s.values()].filter((v) => v === 1).length).toBe(5);
+    expect([...s.values()].filter((v) => v === 0).length).toBe(1);
     // A tile with no plant or battery of its own gets nothing.
-    expect(computeTowerPowerShares(econ, [{ id: 'x', q: 9, r: 9, tileId: 'other', draw: 10 }], 'base').get('x')).toBe(0);
+    expect(computeTowerPowerShares(econ, [{ id: 'x', q: 9, r: 9, tileId: 'other', draw: 1 }], 'base').get('x')).toBe(0);
   });
 
   it('a brownout lowers hash income and skills turn off newest first', () => {
@@ -39,22 +39,22 @@ describe('per-tile brownout', () => {
     engine.state.economy.energy = 0;
     engine.updatePowerShares();
     const holder = towers.find((t) => t.powerShare === 1)!;
-    engine.state.economy.energy = 1000; // battery full: solar 45 + battery 60 powers every tower
+    engine.state.economy.energy = 1000; // battery full: solar 5 + battery 6 powers every tower
     engine.updatePowerShares();
     expect(towers.every((t) => t.powerShare === 1)).toBe(true);
     const fullIncome = engine.getRigLoad().hash;
 
-    // Three skills on one tower, turned on in order 1, 2, 3, costing 40 + 30 + 30.
+    // Three skills on one tower, turned on in order 1, 2, 3, costing 40 + 30 + 40.
     SKILL_HASH_CONFIG.costPerUnit = 10;
     holder.slots = [
       { kind: 'skill', entryId: 'chain_bounces', boostTotal: 4, lastPick: 1, activeSeq: 1 },
       { kind: 'skill', entryId: 'chain_jump_range', boostTotal: 3, lastPick: 2, activeSeq: 2 },
-      { kind: 'skill', entryId: 'chain_fork_chance', boostTotal: 3, lastPick: 3, activeSeq: 3 },
+      { kind: 'skill', entryId: 'chain_fork_chance', boostTotal: 4, lastPick: 3, activeSeq: 3 },
     ] as never;
     engine.activateSkillsWithSpareHash();
     expect(holder.slots.every((s) => !s.inactive)).toBe(true);
 
-    // Battery drained: only the solar plant (45) powers the tile, so some towers brown out.
+    // Battery drained: only the solar plant (5) powers the tile, so some towers brown out.
     engine.state.economy.energy = 0;
     engine.updatePowerShares();
     const browned = towers.filter((t) => (t.powerShare ?? 1) < 1).length;

@@ -25,6 +25,82 @@ export interface PowerBuilding {
   onFromWave?: number;
   /** Ran at some point in the latest wave, so its smog counts even if switched off since. */
   ranThisWave?: boolean;
+  /** Permanent upgrade picked for this plant (one per plant). */
+  upgrade?: PlantUpgradeId;
+  /** Wave this battery's overclock runs in. */
+  overclockWave?: number;
+}
+
+export type PlantUpgradeId = 'output' | 'filter' | 'storage';
+
+/** Plant upgrades. A plant takes one, for good. All numbers are placeholders. */
+export const PLANT_UPGRADE_CONFIG = {
+  /** Cost as a share of the plant's build cost. */
+  costShare: 0.6,
+  outputPower: 1.5,
+  outputSmog: 1.5,
+  filterPower: 0.85,
+  filterSmog: 0.5,
+  /** Hours of the plant's own output it can store, and feed back per wave. */
+  storageHours: 2,
+};
+
+/** Every plant can grow. Dirty plants can clean up instead; clean plants can store instead. */
+export function getPlantUpgradeOptions(plant: PowerSourceId): PlantUpgradeId[] {
+  return ['output', POWER_SOURCES[plant].pollutionPerWave > 0 ? 'filter' : 'storage'];
+}
+
+const PLANT_UPGRADE_NAMES: Record<PowerSourceId, Partial<Record<PlantUpgradeId, string>>> = {
+  solar: { output: 'Sun trackers', storage: 'Battery wall' },
+  wind: { output: 'Longer blades', storage: 'Battery wall' },
+  hydro: { output: 'Extra turbine', storage: 'Pumped storage' },
+  gas: { output: 'Bigger turbine', filter: 'Clean burner' },
+  coal: { output: 'Bigger boiler', filter: 'Smoke filter' },
+};
+export function plantUpgradeName(plant: PowerSourceId, up: PlantUpgradeId): string {
+  return PLANT_UPGRADE_NAMES[plant][up] ?? up;
+}
+
+export function plantUpgradeCost(plant: PowerSourceId): number {
+  return Math.round(powerBuildCost({ kind: 'plant', plant }) * PLANT_UPGRADE_CONFIG.costShare);
+}
+
+export interface PowerSpec { production: number; pollution: number; capacity: number; maxDischarge: number }
+
+/** What a placed building gives when it is running, with its upgrade. */
+export function powerSpec(b: Pick<PowerBuilding, 'kind' | 'plant' | 'batteryLevel' | 'upgrade'>): PowerSpec {
+  if (b.kind === 'battery') {
+    const t = storageTier(b.batteryLevel);
+    return { production: 0, pollution: 0, capacity: t.capacity, maxDischarge: t.maxDischargePerWave };
+  }
+  const d = POWER_SOURCES[b.plant ?? 'solar'];
+  const U = PLANT_UPGRADE_CONFIG;
+  const power = b.upgrade === 'output' ? U.outputPower : b.upgrade === 'filter' ? U.filterPower : 1;
+  const smog = b.upgrade === 'output' ? U.outputSmog : b.upgrade === 'filter' ? U.filterSmog : 1;
+  const stored = b.upgrade === 'storage' ? d.production * U.storageHours : 0;
+  return { production: d.production * power, pollution: Math.round(d.pollutionPerWave * smog), capacity: stored, maxDischarge: stored };
+}
+
+function storageTier(level: number | undefined) {
+  return STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, (level ?? 1) - 1))];
+}
+
+/** Extra fire rate and hash from emptying a battery, by battery tier. Placeholders. */
+export const OVERCLOCK_CONFIG = { bonus: [0.25, 0.35, 0.5, 0.75] as number[] };
+
+export function overclockBonus(batteryLevel: number | undefined): number {
+  const i = Math.max(0, Math.min(OVERCLOCK_CONFIG.bonus.length - 1, (batteryLevel ?? 1) - 1));
+  return OVERCLOCK_CONFIG.bonus[i];
+}
+
+/** Best overclock running on each tile in this wave. Batteries on one tile do not stack. */
+export function getTileOverclocks(buildings: PowerBuilding[] | undefined, wave: number): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const b of buildings ?? []) {
+    if (b.kind !== 'battery' || b.overclockWave !== wave) continue;
+    out.set(b.tileId, Math.max(out.get(b.tileId) ?? 0, overclockBonus(b.batteryLevel)));
+  }
+  return out;
 }
 
 export interface PowerSelection {
@@ -50,7 +126,7 @@ export const PLANT_SWITCH: Partial<Record<PowerSourceId, { restartWaves: number 
 export function getWavePollution(econ: { powerSource: PowerSourceId; powerBuildings?: PowerBuilding[]; demolishedPollution?: number }): number {
   let sum = POWER_SOURCES[econ.powerSource].pollutionPerWave + (econ.demolishedPollution ?? 0);
   for (const b of econ.powerBuildings ?? []) {
-    if (b.kind === 'plant' && (!b.off || b.ranThisWave)) sum += POWER_SOURCES[b.plant ?? 'solar'].pollutionPerWave;
+    if (b.kind === 'plant' && (!b.off || b.ranThisWave)) sum += powerSpec(b).pollution;
   }
   return sum;
 }
@@ -70,8 +146,6 @@ export function powerBuildingName(b: PowerSelection): string {
 
 export interface PowerTotals {
   production: number;
-  /** Production-weighted efficiency. */
-  efficiency: number;
   pollution: number;
   capacity: number;
   maxDischarge: number;
@@ -86,26 +160,21 @@ export function getPowerTotals(econ: {
   const starter = POWER_SOURCES[econ.powerSource];
   const store = STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, econ.storageLevel - 1))];
   let production = starter.production;
-  let weighted = starter.production * starter.efficiency;
   let pollution = starter.pollutionPerWave;
   let capacity = store.capacity;
   let maxDischarge = store.maxDischargePerWave;
   for (const b of econ.powerBuildings ?? []) {
-    if (b.kind === 'plant') {
-      if (b.off) continue;
-      const d = POWER_SOURCES[b.plant ?? 'solar'];
+    const d = powerSpec(b);
+    // A stopped plant makes nothing, but its storage still works.
+    if (!b.off) {
       production += d.production;
-      weighted += d.production * d.efficiency;
-      pollution += d.pollutionPerWave;
-    } else {
-      const t = STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, (b.batteryLevel ?? 1) - 1))];
-      capacity += t.capacity;
-      maxDischarge += t.maxDischargePerWave;
+      pollution += d.pollution;
     }
+    capacity += d.capacity;
+    maxDischarge += d.maxDischarge;
   }
   return {
     production,
-    efficiency: production > 0 ? Number((weighted / production).toFixed(3)) : 1,
     pollution,
     capacity,
     maxDischarge,
@@ -151,15 +220,13 @@ export function computeTowerPowerShares(
   const tileIds = [...byTile.keys()].sort();
   for (const tileId of tileIds) {
     const list = byTile.get(tileId)!;
-    const plants = (econ.powerBuildings ?? []).filter((b) => b.tileId === tileId && b.kind === 'plant' && !b.off);
-    const batteries = (econ.powerBuildings ?? []).filter((b) => b.tileId === tileId && b.kind === 'battery');
-    let generation = plants.reduce((n, b) => n + POWER_SOURCES[b.plant ?? 'solar'].production, 0);
-    let discharge = batteries.reduce((n, b) => n + STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, (b.batteryLevel ?? 1) - 1))].maxDischargePerWave, 0);
+    const sources = (econ.powerBuildings ?? []).filter((b) => b.tileId === tileId && (!b.off || powerSpec(b).maxDischarge > 0));
+    let generation = sources.reduce((n, b) => n + (b.off ? 0 : powerSpec(b).production), 0);
+    let discharge = sources.reduce((n, b) => n + powerSpec(b).maxDischarge, 0);
     if (tileId === baseTileId) {
       generation += POWER_SOURCES[econ.powerSource].production;
       discharge += STORAGE_TIERS[Math.max(0, Math.min(STORAGE_TIERS.length - 1, econ.storageLevel - 1))].maxDischargePerWave;
     }
-    const sources = [...plants, ...batteries];
     const dist = (t: TowerPowerNeed) =>
       sources.length === 0
         ? 0

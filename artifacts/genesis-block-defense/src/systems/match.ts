@@ -287,7 +287,7 @@ export class Match {
     const consensus = this.player.state.consensus;
     const round = settleRound(
       consensus,
-      boards.map((e) => ({ signatures: e.state.waveSignatures, leaks: e.state.waveLeaks })),
+      boards.map((e) => ({ signatures: e.state.waveSignatures, leaks: e.state.waveLeaks, hash: e.getWaveMiningHash() })),
       getWaveBlockReward(this.player.state.wave),
       this.rng,
       getPlayerIssuance(this.player.state.wave),

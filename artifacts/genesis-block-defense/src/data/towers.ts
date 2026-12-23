@@ -130,7 +130,7 @@ export const TOWER_TIER_CONFIG = {
   /** Hash mined per wave by tier. Not tied to damage. Higher tiers mine more per unit of energy. */
   hashRate: [0, 20, 60, 180, 500] as number[],
   /** Energy drawn per wave by tier. */
-  energy: [0, 10, 22, 45, 90] as number[],
+  energy: [0, 1, 2.2, 4.5, 9] as number[],
   /** Upgrade fiat cost into this tier, as a multiple of the tower type's base cost. */
   upgradeCostMult: [0, 0, 2, 5, 12] as number[],
   /** Banner rarity granted on reaching this tier. */

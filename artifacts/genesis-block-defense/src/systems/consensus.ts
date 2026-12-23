@@ -192,6 +192,8 @@ export interface PoolRoundInput {
   signatures: number;
   /** Originals that leaked off this pool's board. */
   leaks: number;
+  /** Leftover hash this pool mined with, averaged over the wave. */
+  hash?: number;
 }
 
 export interface PoolRoundResult {
@@ -199,6 +201,8 @@ export interface PoolRoundResult {
   confirmations: number;
   signatureCoin: number;
   confirmationCoin: number;
+  /** Coin mined by leftover hash. */
+  hashCoin: number;
 }
 
 export interface RoundResult {
@@ -217,6 +221,8 @@ export interface RoundResult {
  * - Every signature reaches the other five boards as a confirmation. A board
  *   confirms with probability equal to its reliability; confirmation order is
  *   ranked by reliability, and rewards decay by order and scale with signer bonus.
+ * - Part of the pot (hashPotShare) pays leftover hash instead, split by each pool's hash.
+ *   It never counts toward mining share.
  */
 export function settleRound(
   state: ConsensusState,
@@ -242,6 +248,7 @@ export function settleRound(
     confirmations: 0,
     signatureCoin: Number((s * blockReward * C.signatureRewardMult).toFixed(3)),
     confirmationCoin: 0,
+    hashCoin: 0,
   }));
 
   // Confirmations of each signer's transactions by the other boards.
@@ -261,7 +268,11 @@ export function settleRound(
     }
   }
   if (pot !== undefined) {
-    const paid = splitIssuance(results.map((r) => r.signatureCoin + r.confirmationCoin), pot);
+    const hashes = inputs.map((p) => Math.max(0, p.hash ?? 0));
+    // With no leftover hash at the table, the whole pot pays kills.
+    const hashPot = hashes.some((h) => h > 0) ? pot * C.hashPotShare : 0;
+    splitIssuance(hashes, hashPot).forEach((c, i) => (results[i].hashCoin = Number(c.toFixed(3))));
+    const paid = splitIssuance(results.map((r) => r.signatureCoin + r.confirmationCoin), pot - hashPot);
     results.forEach((r, i) => {
       const raw = r.signatureCoin + r.confirmationCoin;
       const k = raw > 0 ? paid[i] / raw : 0;

@@ -297,6 +297,13 @@ export class MapScene extends Phaser.Scene {
       return;
     }
 
+    // 1b. A placed plant or battery opens its panel.
+    const power = (state.economy.powerBuildings ?? []).find((b) => b.q === hex.q && b.r === hex.r);
+    if (power) {
+      this.engine.selectPowerBuilding(power.id);
+      return;
+    }
+
     // 2. Did user click one of the 3 frontier "?" tiles?
     if (state.phase === 'between_waves') {
       for (const candidate of state.frontier) {
@@ -320,7 +327,8 @@ export class MapScene extends Phaser.Scene {
       return;
     }
 
-    // Deselect tower if clicking empty space
+    // Deselect if clicking empty space
+    if (state.selectedPowerId) this.engine.selectPowerBuilding(null);
     if (state.selectedTowerId) {
       this.engine.selectTower(null);
     }

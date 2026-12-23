@@ -176,6 +176,9 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                             : ''}
                         </div>
                         {slot.kind === 'skill' && (
+                          <div className="mono text-[10px] text-[var(--amber)] mt-0.5" data-testid={`skill-cost-${idx}`}>{engine.getSkillCostText(tower, idx)}</div>
+                        )}
+                        {slot.kind === 'skill' && (
                           <div className="flex gap-1 mt-1" data-testid={`skill-mode-${idx}`}>
                             {([['auto', 'Auto'], ['always_on', 'Always on'], ['always_off', 'Always off']] as const).map(([m, label]) => {
                               const sel = (slot.mode ?? 'auto') === m;

@@ -3,14 +3,12 @@ export type PowerSourceId =
   | 'wind'
   | 'hydro'
   | 'gas'
-  | 'coal'
-  | 'nuclear';
+  | 'coal';
 
 export interface PowerSourceDef {
   id: PowerSourceId;
   name: string;
   production: number; // output in MW. One wave counts as one hour, so 1 MW gives 1 MWh per wave
-  efficiency: number; // multiplier on energy -> hash conversion
   upgradeCostFiat: number;
   pollutionPerWave: number; // stub tracked metric
   description: string;
@@ -20,67 +18,47 @@ export const POWER_SOURCES: Record<PowerSourceId, PowerSourceDef> = {
   solar: {
     id: 'solar',
     name: 'Solar Array',
-    production: 45,
-    efficiency: 1.0,
+    production: 5,
     upgradeCostFiat: 0,
-    pollutionPerWave: 1,
+    pollutionPerWave: 0,
     description: 'Clean starter array.',
   },
   wind: {
     id: 'wind',
     name: 'Wind Farm',
-    production: 70,
-    efficiency: 1.05,
+    production: 10,
     upgradeCostFiat: 90,
-    pollutionPerWave: 1,
-    description: 'Steady mid-tier renewable output.',
-  },
-  hydro: {
-    id: 'hydro',
-    name: 'Hydro Dam',
-    production: 105,
-    efficiency: 1.15,
-    upgradeCostFiat: 190,
-    pollutionPerWave: 2,
-    description: 'High efficiency baseload hydro power.',
-  },
-  gas: {
-    id: 'gas',
-    name: 'Gas Turbine',
-    production: 150,
-    efficiency: 1.1,
-    upgradeCostFiat: 320,
-    pollutionPerWave: 8,
-    description: 'High output with moderate carbon footprint.',
+    pollutionPerWave: 0,
+    description: 'Clean mid-size power.',
   },
   coal: {
     id: 'coal',
     name: 'Coal Plant',
-    production: 210,
-    efficiency: 1.0,
+    production: 20,
     upgradeCostFiat: 150,
     pollutionPerWave: 18,
-    description: 'Cheap raw megawatts with heavy pollution.',
+    description: 'Cheap and dirty.',
   },
-  nuclear: {
-    id: 'nuclear',
-    name: 'Nuclear Reactor',
-    production: 340,
-    efficiency: 1.35,
-    upgradeCostFiat: 780,
-    pollutionPerWave: 2,
-    description: 'Massive clean energy output for endgame mining.',
+  gas: {
+    id: 'gas',
+    name: 'Gas Turbine',
+    production: 20,
+    upgradeCostFiat: 250,
+    pollutionPerWave: 11,
+    description: 'Cleaner than coal, and switches on instantly.',
+  },
+  hydro: {
+    id: 'hydro',
+    name: 'Hydro Dam',
+    production: 20,
+    upgradeCostFiat: 350,
+    pollutionPerWave: 0,
+    description: 'Big clean power at a high price.',
   },
 };
 
-export const POWER_SOURCE_ORDER: PowerSourceId[] = [
-  'solar',
-  'wind',
-  'hydro',
-  'gas',
-  'coal',
-  'nuclear',
-];
+/** Cheapest first. */
+export const POWER_SOURCE_ORDER: PowerSourceId[] = ['solar', 'wind', 'coal', 'gas', 'hydro'];
 
 export interface StorageTierDef {
   level: number;
@@ -91,10 +69,10 @@ export interface StorageTierDef {
 }
 
 export const STORAGE_TIERS: StorageTierDef[] = [
-  { level: 1, name: 'Lead-Acid Rack', capacity: 80, maxDischargePerWave: 60, upgradeCostFiat: 0 },
-  { level: 2, name: 'Li-Ion Pack', capacity: 160, maxDischargePerWave: 110, upgradeCostFiat: 100 },
-  { level: 3, name: 'Grid Megapack', capacity: 300, maxDischargePerWave: 200, upgradeCostFiat: 240 },
-  { level: 4, name: 'Cryo Capacitor', capacity: 550, maxDischargePerWave: 380, upgradeCostFiat: 520 },
+  { level: 1, name: 'Lead-Acid Rack', capacity: 8, maxDischargePerWave: 6, upgradeCostFiat: 0 },
+  { level: 2, name: 'Li-Ion Pack', capacity: 16, maxDischargePerWave: 11, upgradeCostFiat: 100 },
+  { level: 3, name: 'Grid Megapack', capacity: 30, maxDischargePerWave: 20, upgradeCostFiat: 240 },
+  { level: 4, name: 'Cryo Capacitor', capacity: 55, maxDischargePerWave: 38, upgradeCostFiat: 520 },
 ];
 
 export type MiningHardwareId = 'cpu' | 'gpu' | 'fpga' | 'asic';
@@ -152,7 +130,7 @@ export const MINING_HARDWARE_ORDER: MiningHardwareId[] = [
 
 export const ECONOMY_CONFIG = {
   startingBaseHp: 20,
-  startingEnergy: 50,
+  startingEnergy: 5,
   startingHash: 90,
   startingCoin: 4.0,
   startingFiat: 140,

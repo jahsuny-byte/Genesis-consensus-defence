@@ -5,6 +5,7 @@ import { IMPLEMENTED_ATTACK_MODIFIER_IDS } from '@/data/modifiers';
 import { TowerPanel } from '@/scenes/TowerPanel';
 import { BannerModal } from '@/scenes/BannerModal';
 import { BannerHubPanel } from '@/scenes/BannerHubPanel';
+import { PowerPanel } from '@/scenes/PowerPanel';
 import { BaseOverlay } from '@/scenes/BaseOverlay';
 import { GameOverModal } from '@/scenes/GameOverModal';
 import { DebugSaveModal } from '@/scenes/DebugSaveModal';
@@ -83,6 +84,7 @@ function App() {
         <div className="absolute left-2 top-[76px] bottom-[112px] flex flex-col gap-2 max-sm:top-[150px] [&>*]:shrink-0">
           <WavePanel engine={engine} state={state} />
           <PoolsPanel state={state} />
+          {state.selectedPowerId && <PowerPanel engine={engine} state={state} onClose={() => engine.selectPowerBuilding(null)} />}
           {showTower && <TowerPanel engine={engine} state={state} onClose={() => { setTowerOpen(false); engine.selectTower(null); }} />}
         </div>
         {baseOpen && <BaseOverlay engine={engine} state={state} onClose={() => setBaseOpen(false)} />}

@@ -15,6 +15,8 @@ export const CONSENSUS_CONFIG = {
   botSkillMax: 0.85,
   /** Per-wave random swing applied to bot performance (+/-). */
   botJitter: 0.12,
+  /** Part of each wave's coin pot paid to leftover hash (hash skills did not use). The rest pays kills. */
+  hashPotShare: 0.4,
   /** Rolling share window, in waves. Smooths the signer bonus. */
   shareWindowWaves: 5,
   /** Signature reward = block reward * this. */

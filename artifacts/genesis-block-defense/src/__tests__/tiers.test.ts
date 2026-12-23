@@ -46,9 +46,9 @@ describe('rig tiers', () => {
     }
     expect(engine.getTierUpgradeCost(t)).toBeNull();
     expect(hash1).toBe(20);
-    // One solar plant (45) can't meet an ASIC's draw (90), so it browns out and mines half.
-    expect(t.powerShare).toBeCloseTo(0.5, 3);
-    expect(engine.getTowerHashRate(t)).toBe(250);
+    // One solar plant (5) can't meet an ASIC's draw (9), so it browns out and mines 5/9.
+    expect(t.powerShare).toBeCloseTo(5 / 9, 3);
+    expect(engine.getTowerHashRate(t)).toBeCloseTo(500 * 5 / 9, 1);
     t.powerShare = 1;
     expect(engine.getTowerHashRate(t)).toBe(500);
     expect(seen).toEqual(['common', 'rare', 'epic']);

@@ -98,7 +98,7 @@ import { CONSENSUS_CONFIG } from '@/data/consensus';
 import { MARKET_CONFIG } from '@/data/market';
 import { getWaveCountMult } from '@/data/waves';
 import { MAZE_CONFIG } from '@/data/tileBias';
-import { PLANT_SWITCH, POWER_BUILD_CONFIG, getWavePollution, computeTowerPowerShares, getPowerTotals, powerBuildCost, powerBuildingName, type PowerBuilding, type PowerSelection } from '@/systems/power';
+import { getPlantUpgradeOptions, getTileOverclocks, overclockBonus, plantUpgradeCost, plantUpgradeName, powerSpec, type PlantUpgradeId, PLANT_SWITCH, POWER_BUILD_CONFIG, getWavePollution, computeTowerPowerShares, getPowerTotals, powerBuildCost, powerBuildingName, type PowerBuilding, type PowerSelection } from '@/systems/power';
 import { advanceMarketRound, createInitialMarket, quoteSale, refreshReserves } from '@/systems/market';
 import {
   MERGE_CONFIG,
@@ -170,6 +170,8 @@ export interface GameState {
   placementMode: boolean;
   /** Plant or battery waiting to be placed on the map (next tap places it). */
   powerPlacement: PowerSelection | null;
+  /** Placed plant or battery whose panel is open. */
+  selectedPowerId?: string | null;
 
   enemies: CombatEnemy[];
   spawnQueue: PendingSpawn[];
@@ -183,6 +185,9 @@ export interface GameState {
   /** Originals signed / leaked / spawned during the active wave. */
   waveSignatures: number;
   waveLeaks: number;
+  /** Leftover hash sampled while creeps are on the board; the average is what mines coin. */
+  waveHashSum?: number;
+  waveHashSamples?: number;
   waveOriginals: number;
   lastSettlement: WaveEconomySettlement | null;
 
@@ -317,8 +322,13 @@ export function deserializeGameState(json: string): GameState {
     if (typeof parsed.economy.market.fairValue !== 'number') parsed.economy.market.fairValue = Math.max(MARKET_CONFIG.basePrice, parsed.economy.coinPrice);
   }
   parsed.waveOriginals ??= 0;
+  // Nuclear plants were removed.
+  for (const b of parsed.economy.powerBuildings ?? []) if ((b.plant as string) === 'nuclear') b.plant = 'hydro';
   return parsed;
 }
+
+/** Ticks between readings of leftover hash during a wave. */
+const HASH_SAMPLE_TICKS = 6;
 
 /** Hooks a Match uses to run six boards as one round. */
 export interface MatchHooks {
@@ -435,9 +445,10 @@ export class GameEngine {
     if (!b) return 0;
     const refund = Number((b.costFiat * POWER_BUILD_CONFIG.demolishRefund).toFixed(2));
     econ.powerBuildings = econ.powerBuildings.filter((x) => x.id !== id);
+    if (this.state.selectedPowerId === id) this.state.selectedPowerId = null;
     // Its smog this wave is already in the air.
     if (this.state.phase === 'wave_active' && b.kind === 'plant' && b.ranThisWave) {
-      econ.demolishedPollution = (econ.demolishedPollution ?? 0) + POWER_SOURCES[b.plant ?? 'solar'].pollutionPerWave;
+      econ.demolishedPollution = (econ.demolishedPollution ?? 0) + powerSpec(b).pollution;
     }
     econ.fiat = Number((econ.fiat + refund).toFixed(2));
     // Stored energy can't exceed the smaller capacity.
@@ -447,6 +458,80 @@ export class GameEngine {
     this.events.emit('toast', { message: `Demolished ${powerBuildingName(b)} (+$${refund})`, tone: 'info' });
     this.notify();
     return refund;
+  }
+
+  /** Opens the panel of a placed plant or battery. */
+  public selectPowerBuilding(id: string | null): void {
+    this.state.selectedPowerId = id;
+    if (id) this.state.selectedTowerId = null;
+    this.notify();
+  }
+
+  /** Gives a plant its one permanent upgrade. */
+  public upgradePlant(id: string, upgrade: PlantUpgradeId): boolean {
+    const econ = this.state.economy;
+    const b = (econ.powerBuildings ?? []).find((x) => x.id === id);
+    if (!b || b.kind !== 'plant' || b.upgrade || this.state.phase === 'game_over') return false;
+    const plant = b.plant ?? 'solar';
+    if (!getPlantUpgradeOptions(plant).includes(upgrade)) return false;
+    const cost = plantUpgradeCost(plant);
+    if (econ.fiat < cost) {
+      this.events.emit('sfx', { cue: 'error' });
+      this.events.emit('toast', { message: `Need $${cost} Fiat for ${plantUpgradeName(plant, upgrade)}`, tone: 'warn' });
+      return false;
+    }
+    const smogBefore = powerSpec(b).pollution;
+    econ.fiat = Number((econ.fiat - cost).toFixed(2));
+    b.costFiat += cost;
+    b.upgrade = upgrade;
+    // A filter bought mid-wave cleans the next wave, not the smog already made.
+    if (this.state.phase === 'wave_active' && b.ranThisWave) {
+      econ.demolishedPollution = (econ.demolishedPollution ?? 0) + Math.max(0, smogBefore - powerSpec(b).pollution);
+    }
+    this.events.emit('sfx', { cue: 'place_plant' });
+    this.events.emit('toast', { message: `${plantUpgradeName(plant, upgrade)} fitted (-$${cost})`, tone: 'success' });
+    this.notify();
+    return true;
+  }
+
+  /** The wave an overclock would run in: this one, or the next if no wave is live. */
+  private overclockWave(): number {
+    return this.state.phase === 'wave_active' ? this.state.wave : this.state.wave + 1;
+  }
+
+  /** Why a battery can't be overclocked now, or null if it can. */
+  public getOverclockBlocker(b: PowerBuilding): string | null {
+    if (b.kind !== 'battery' || this.state.phase === 'game_over') return 'Not available';
+    const wave = this.overclockWave();
+    if (b.overclockWave === wave) return 'Already overclocking';
+    if ((this.getTileOverclock(b.tileId)) >= overclockBonus(b.batteryLevel)) return 'This tile is already overclocked';
+    const need = powerSpec(b).capacity;
+    if (this.state.economy.energy < need) return `Needs ${need} MWh stored`;
+    return null;
+  }
+
+  /** Empties a battery: every powered tower on its tile fires faster and makes more hash for one wave. */
+  public overclockBattery(id: string): boolean {
+    const econ = this.state.economy;
+    const b = (econ.powerBuildings ?? []).find((x) => x.id === id);
+    if (!b || this.getOverclockBlocker(b)) return false;
+    econ.energy = Number((econ.energy - powerSpec(b).capacity).toFixed(2));
+    b.overclockWave = this.overclockWave();
+    this.events.emit('sfx', { cue: 'place_plant' });
+    this.events.emit('toast', { message: `Overclock: +${Math.round(overclockBonus(b.batteryLevel) * 100)}% fire rate and hash on this tile ${this.state.phase === 'wave_active' ? 'until this wave ends' : 'for the next wave'}`, tone: 'success' });
+    this.notify();
+    return true;
+  }
+
+  public getTileOverclock(tileId: string): number {
+    return getTileOverclocks(this.state.economy.powerBuildings, this.overclockWave()).get(tileId) ?? 0;
+  }
+
+  /** Overclock bonus on this tower. A browned-out tower has no power to overclock with. */
+  public getTowerOverclock(tower: CombatTower): number {
+    const live = getTileOverclocks(this.state.economy.powerBuildings, this.overclockWave());
+    if (live.size === 0 || isBrownedOut(tower)) return 0;
+    return live.get(findTileAt({ q: tower.q, r: tower.r }, this.state.tiles)?.id ?? '') ?? 0;
   }
 
   /** Turns a gas or coal plant on or off. Coal needs a full wave to restart; gas is instant. */
@@ -591,6 +676,7 @@ export class GameEngine {
 
   public selectTower(towerId: string | null): void {
     this.state.selectedTowerId = towerId;
+    this.state.selectedPowerId = null;
     if (towerId) {
       this.state.selectedGroupId = null;
       this.state.placementMode = false;
@@ -747,6 +833,8 @@ export class GameEngine {
     this.state.waveOriginals = this.state.spawnQueue.length;
     this.state.waveSignatures = 0;
     this.state.waveLeaks = 0;
+    this.state.waveHashSum = 0;
+    this.state.waveHashSamples = 0;
     this.state.economy.demolishedPollution = 0;
     for (const b of this.state.economy.powerBuildings ?? []) b.ranThisWave = b.kind === 'plant' && !b.off;
 
@@ -810,6 +898,12 @@ export class GameEngine {
 
   private stepFixedTick(dt: number): void {
     this.state.tick += 1;
+
+    // Mining runs all wave, so switching skills off at the last second gains almost nothing.
+    if (this.state.tick % HASH_SAMPLE_TICKS === 0 && !this.isBoardIdle()) {
+      this.state.waveHashSum = (this.state.waveHashSum ?? 0) + Math.max(0, this.getSpareHash());
+      this.state.waveHashSamples = (this.state.waveHashSamples ?? 0) + 1;
+    }
 
     // 1. Process spawn queues (this wave's originals, then leaked respawns from other pools)
     this.processSpawnQueue(this.state.spawnQueue, dt);
@@ -1037,7 +1131,7 @@ export class GameEngine {
   public getTowerHashRate(tower: CombatTower): number {
     // A browned-out tower mines only the share of its draw that is met, and Hash Production doesn't apply.
     const share = tower.powerShare ?? 1;
-    return Math.round(getTowerHashOutput(tower.tier ?? 1) * share * getTowerHashProduction(getWorkingSlots(tower)) * 10) / 10;
+    return Math.round(getTowerHashOutput(tower.tier ?? 1) * share * getTowerHashProduction(getWorkingSlots(tower)) * (1 + this.getTowerOverclock(tower)) * 10) / 10;
   }
 
   /** Fiat to upgrade this tower to the next rig tier, or null at max tier. */
@@ -1120,7 +1214,7 @@ export class GameEngine {
       hash += this.getTowerHashRate(t);
       skillHash += this.getTowerSkillHashDraw(t);
     }
-    return { draw, hash: Math.round(hash), skillHash: Math.round(skillHash * 10) / 10 };
+    return { draw: Math.round(draw * 10) / 10, hash: Math.round(hash), skillHash: Math.round(skillHash * 10) / 10 };
   }
 
   /**
@@ -1185,6 +1279,21 @@ export class GameEngine {
   public getSpareHash(): number {
     const load = this.getRigLoad();
     return Math.round((load.hash - (load.skillHash ?? 0)) * 10) / 10;
+  }
+
+  /** What a skill costs: hash, and about how much coin that hash would mine (from last wave's rate). */
+  public getSkillCostText(tower: CombatTower, slotIndex: number): string {
+    const slot = tower.slots[slotIndex];
+    if (!slot || slot.kind !== 'skill') return '';
+    const hash = getSkillHashCost(slot.boostTotal, getTowerHashEfficiency(tower.slots));
+    const rate = this.state.economy.coinPerHash ?? 0;
+    return `Uses ${Math.round(hash)} hash${rate > 0 ? ` = about ${(hash * rate).toFixed(2)} coin a wave` : ''}`;
+  }
+
+  /** Leftover hash averaged over the wave so far. This is what mines coin. */
+  public getWaveMiningHash(): number {
+    const n = this.state.waveHashSamples ?? 0;
+    return n > 0 ? (this.state.waveHashSum ?? 0) / n : Math.max(0, this.getSpareHash());
   }
 
   private completeWave(): void {
@@ -1305,7 +1414,7 @@ export class GameEngine {
 
   /** Credits this board with its share of a settled round (match mode). */
   public applyRoundResult(
-    r: { signatures: number; confirmations: number; signatureCoin: number; confirmationCoin: number },
+    r: { signatures: number; confirmations: number; signatureCoin: number; confirmationCoin: number; hashCoin?: number },
     share: number,
     totalSignatures: number,
   ): void {
@@ -1313,8 +1422,13 @@ export class GameEngine {
       ? this.tileMap.get(this.state.activeWaveTileId)
       : null;
     const mult = activeTile?.rewardMultiplier ?? 1;
-    const coin = Number(((r.signatureCoin + r.confirmationCoin) * mult).toFixed(3));
+    const mined = r.hashCoin ?? 0;
+    const coin = Number(((r.signatureCoin + r.confirmationCoin) * mult + mined).toFixed(3));
     const econ = this.state.economy;
+    econ.lastWaveHashCoin = mined;
+    const mining = this.getWaveMiningHash();
+    if (mined > 0 && mining > 0) econ.coinPerHash = mined / mining;
+    econ.lastWaveKillCoin = Number((coin - mined).toFixed(3));
     econ.coin = Number((econ.coin + coin).toFixed(3));
     econ.lastWaveBlocksFound = r.signatures;
     econ.lastWaveBlocksPool = totalSignatures;
@@ -1338,7 +1452,7 @@ export class GameEngine {
       blocksPool: totalSignatures,
     });
     this.events.emit('toast', {
-      message: `Round ${this.state.wave} settled. Signed ${r.signatures}/${totalSignatures} (${(share * 100).toFixed(1)}% share), ${r.confirmations} confirmations, +${coin.toFixed(2)} Coin.`,
+      message: `Round ${this.state.wave} settled. Signed ${r.signatures}/${totalSignatures} (${(share * 100).toFixed(1)}% share), ${r.confirmations} confirmations. Kills +${(coin - mined).toFixed(2)} Coin, mining +${mined.toFixed(2)} Coin.`,
       tone: 'success',
     });
   }
@@ -1496,6 +1610,12 @@ export class GameEngine {
         }
         out.set(t.id, cur);
       }
+    }
+    for (const t of getTileOverclocks(this.state.economy.powerBuildings, this.overclockWave()).size > 0 ? this.state.towers : []) {
+      const boost = this.getTowerOverclock(t);
+      if (boost <= 0) continue;
+      const cur = out.get(t.id) ?? { damageBonus: 0, speedBonus: 0, rangeBonus: 0 };
+      out.set(t.id, { ...cur, speedBonus: cur.speedBonus + boost });
     }
     return out;
   }

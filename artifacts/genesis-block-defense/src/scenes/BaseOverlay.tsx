@@ -20,16 +20,15 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
 
       <Section title="Power Plants" icon={<Factory size={12} />}>
         <div className="grid grid-cols-2 gap-x-4">
-          <Stat k="Production" v={`${power.production} MW`} /><Stat k="Efficiency" v={`x${power.efficiency}`} />
-          <Stat k="Smog" v={`${power.pollution} AQI/w`} />
+          <Stat k="Production" v={`${power.production} MW`} /><Stat k="Smog" v={`${power.pollution} AQI/w`} />
         </div>
-        <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">Mempool grid: {POWER_SOURCES[e.powerSource].name}. Build more on your tiles; demolish refunds 80%.</div>
+        <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-1">Mempool grid: {POWER_SOURCES[e.powerSource].name}. Build more on your tiles; tap one to upgrade it.</div>
         <div className="grid gap-1 mt-2">
           {POWER_SOURCE_ORDER.map((id) => {
             const d = POWER_SOURCES[id];
             const cost = powerBuildCost({ kind: 'plant', plant: id });
             return <button key={id} className={`btn btn-sm !justify-between ${state.powerPlacement?.plant === id ? 'btn-on' : ''}`} disabled={e.fiat < cost} onClick={() => { engine.setPowerPlacement({ kind: 'plant', plant: id }); }} data-testid={`button-power-${id}`}>
-              <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production} MW x{d.efficiency} · smog {d.pollutionPerWave}</span></span><span className="mono">${cost}</span></button>;
+              <span>{d.name} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{d.production} MW · smog {d.pollutionPerWave}</span></span><span className="mono">${cost}</span></button>;
           })}
         </div>
       </Section>
@@ -51,7 +50,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
           <div className="grid gap-1">
             {e.powerBuildings.map((b) => (
               <div key={b.id} className="flex items-center justify-between text-[12px]">
-                <span>{powerBuildingName(b)} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{b.tileId}</span></span>
+                <button className="text-left underline decoration-dotted underline-offset-2" onClick={() => engine.selectPowerBuilding(b.id)} data-testid={`button-open-${b.id}`}>{powerBuildingName(b)} <span className="mono text-[10px] text-[hsl(var(--muted-foreground))]">{b.tileId}</span></button>
                 {b.kind === 'plant' && PLANT_SWITCH[b.plant ?? 'solar'] && (
                   <button className={`btn btn-sm !h-6 ml-auto mr-1 ${b.off ? '' : 'btn-on'}`} onClick={() => engine.togglePlant(b.id)} data-testid={`button-switch-${b.id}`}>{b.onFromWave !== undefined ? `On in W${b.onFromWave}` : b.off ? 'Off' : 'On'}</button>
                 )}
@@ -63,11 +62,13 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
       )}
 
       <Section title="Towers" icon={<Cpu size={12} />}>
-        <div className="mono text-[10px] text-[hsl(var(--muted-foreground))]">Towers are the rigs: they cost fiat to build, draw energy each wave, and mine a set amount of hash per tier.</div>
+        <div className="mono text-[10px] text-[hsl(var(--muted-foreground))]">Towers are the rigs: they cost fiat to build, draw power, and make hash. Skills use hash. Hash left over mines coin.</div>
         <div className="mt-2 p-2 bg-white/[.02] border border-[var(--line)]">
           <div className="label !text-[9px] mb-1">Next wave preview</div>
           <Stat k="Energy draw" v={`${prev.energyAllocated} / ${prev.energyDraw} MW`} color={prev.energyAllocated + 1e-6 < prev.energyDraw ? 'var(--danger)' : undefined} />
-          <Stat k="Hash mined" v={prev.hashProduced} color="var(--amber)" />
+          <Stat k="Hash made" v={prev.hashProduced} color="var(--amber)" />
+          <Stat k="Used by skills" v={fmt(engine.getRigLoad().skillHash ?? 0)} />
+          <Stat k="Left to mine coin" v={fmt(Math.max(0, engine.getSpareHash()))} color="var(--emerald)" />
         </div>
       </Section>
 
