@@ -4,7 +4,9 @@ import type { SeededRng } from '@/core/rng';
 import { ENEMY_DEFINITIONS, type EnemyTypeId } from '@/data/enemies';
 import {
   WAVE_CONFIG,
+  getSecondsPerPoint,
   getWaveBaselineHp,
+  getWaveBudget,
   getWaveComposition,
 } from '@/data/waves';
 import { SPAWN_AND_ECON_CONFIG } from '@/data/simulation';
@@ -36,22 +38,38 @@ export function computePathTotalLength(path: Point2D[]): number {
   return total;
 }
 
-/** Every creep type in a wave, one entry per creep, before shuffling. */
-export function getWaveCreepTypes(wave: number, countMult: number = 1): EnemyTypeId[] {
-  const composition = getWaveComposition(wave);
-  const countScale = 1 + Math.max(0, wave - 1) * WAVE_CONFIG.countGrowthPerWave;
-  const flatTypes: EnemyTypeId[] = [];
-  for (const group of composition) {
-    const def = ENEMY_DEFINITIONS[group.type];
-    let count = Math.max(
-      1,
-      Math.round(def.baseCount * (group.countMultiplier ?? 1) * countScale * TUNING.creepCount * countMult),
-    );
-    if (def.maxCount !== undefined) count = Math.min(def.maxCount, count);
-    if (def.flags.boss) count = 1;
-    for (let i = 0; i < count; i++) flatTypes.push(group.type);
+/** Budget points a list of creeps uses. */
+export function getBudgetCost(types: EnemyTypeId[]): number {
+  return types.reduce((n, t) => n + ENEMY_DEFINITIONS[t].budgetCost, 0);
+}
+
+/**
+ * Every creep type in a wave, one entry per creep, before shuffling. The mix sets the
+ * proportions and the wave budget sets how many. The mix and the timing can change without
+ * touching the budget curve.
+ */
+export function getWaveCreepTypes(wave: number, sizeMult: number = 1): EnemyTypeId[] {
+  const budget = getWaveBudget(wave, sizeMult) * TUNING.creepCount;
+  const groups = getWaveComposition(wave).map((g) => {
+    const def = ENEMY_DEFINITIONS[g.type];
+    const max = def.flags.boss ? 1 : def.maxCount ?? Infinity;
+    return { type: g.type, cost: def.budgetCost, max, weight: def.baseCount * (g.countMultiplier ?? 1), count: 1 };
+  });
+  // One of each, then always the type furthest behind its share, while it fits.
+  let left = budget - groups.reduce((n, g) => n + g.cost, 0);
+  for (;;) {
+    const open = groups.filter((g) => g.count < g.max && g.cost <= left + g.cost / 2);
+    if (open.length === 0) break;
+    const next = open.reduce((a, b) => (b.count / b.weight < a.count / a.weight ? b : a));
+    next.count += 1;
+    left -= next.cost;
   }
-  return flatTypes;
+  return groups.flatMap((g) => Array<EnemyTypeId>(g.count).fill(g.type));
+}
+
+/** Seconds between spawns: the wave's time comes from its budget, spread evenly over its creeps. */
+export function getSpawnGapSec(wave: number, types: EnemyTypeId[]): number {
+  return (getBudgetCost(types) * getSecondsPerPoint(wave)) / Math.max(1, types.length);
 }
 
 /**
@@ -67,6 +85,7 @@ export function buildWaveSpawnQueue(
   const entranceCount = Math.max(1, tile.entrances.length);
   const tileHpMult = tile.modifier?.enemyHpMultiplier ?? 1.0;
   const flatTypes = getWaveCreepTypes(wave, countMult);
+  const gapSec = getSpawnGapSec(wave, flatTypes);
 
   // Interleave enemy types gently while keeping bosses near the back
   const bosses = flatTypes.filter((t) => ENEMY_DEFINITIONS[t].flags.boss);
@@ -76,7 +95,7 @@ export function buildWaveSpawnQueue(
   return ordered.map((type, idx) => ({
     type,
     entranceIndex: idx % entranceCount,
-    delayRemainingSec: idx === 0 ? SPAWN_AND_ECON_CONFIG.initialSpawnDelaySec : WAVE_CONFIG.spawnIntervalSec,
+    delayRemainingSec: idx === 0 ? SPAWN_AND_ECON_CONFIG.initialSpawnDelaySec : gapSec,
     hpMultiplier: tileHpMult,
   }));
 }

@@ -44,7 +44,13 @@ export interface EnemyDefinition {
   evasion: number; // 0..1
   bounty: number; // coin per kill
   expReward: number; // exp granted to towers within range on death
+  /** Share of a wave's creeps when this type is in the mix. The wave budget sets the real count. */
   baseCount: number;
+  /**
+   * Wave budget points this creep uses. A Drone is 1. Measured in the tower lab: mixes with
+   * the same budget should be closer in difficulty (not equal). Measure again after changing HP, armor, speed or tricks.
+   */
+  budgetCost: number;
   maxCount?: number;
   leakDamage: number; // HP removed from genesis block on leak
   flags: EnemyFlags;
@@ -73,6 +79,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.12,
     expReward: 10,
     baseCount: 10,
+    budgetCost: 1,
     leakDamage: 1,
     flags: {},
     color: 0x38bdf8,
@@ -90,6 +97,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.1,
     expReward: 8,
     baseCount: 12,
+    budgetCost: 0.7,
     leakDamage: 1,
     flags: {},
     color: 0x22d3ee,
@@ -107,6 +115,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.22,
     expReward: 14,
     baseCount: 5,
+    budgetCost: 2,
     leakDamage: 1,
     flags: {},
     color: 0xa855f7,
@@ -124,6 +133,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.25,
     expReward: 18,
     baseCount: 6,
+    budgetCost: 2,
     leakDamage: 2,
     flags: { teleports: true },
     color: 0xf43f5e,
@@ -142,6 +152,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.2,
     expReward: 15,
     baseCount: 6,
+    budgetCost: 1.4,
     leakDamage: 1,
     flags: { climbing: true },
     color: 0xf59e0b,
@@ -159,6 +170,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.24,
     expReward: 16,
     baseCount: 6,
+    budgetCost: 0.3,
     leakDamage: 2,
     flags: { flying: true },
     color: 0xfb7185,
@@ -176,6 +188,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.3,
     expReward: 24,
     baseCount: 4,
+    budgetCost: 2.5,
     leakDamage: 2,
     flags: { splits: true },
     color: 0xec4899,
@@ -193,6 +206,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.26,
     expReward: 20,
     baseCount: 5,
+    budgetCost: 2,
     leakDamage: 2,
     flags: { duplicates: true },
     color: 0x8b5cf6,
@@ -210,6 +224,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.4,
     expReward: 28,
     baseCount: 2,
+    budgetCost: 5,
     leakDamage: 2,
     flags: { heals: true },
     color: 0x10b981,
@@ -229,6 +244,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.55,
     expReward: 40,
     baseCount: 3,
+    budgetCost: 12,
     leakDamage: 3,
     flags: { slowsTowers: true },
     color: 0x64748b,
@@ -248,6 +264,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 0.35,
     expReward: 26,
     baseCount: 4,
+    budgetCost: 4.5,
     leakDamage: 2,
     flags: { stealsCoin: true },
     color: 0x84cc16,
@@ -266,6 +283,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 1.2,
     expReward: 85,
     baseCount: 1,
+    budgetCost: 13,
     maxCount: 2,
     leakDamage: 5,
     flags: {},
@@ -284,6 +302,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     bounty: 3.5,
     expReward: 200,
     baseCount: 1,
+    budgetCost: 18,
     leakDamage: 10,
     flags: { spawnsDrones: true, boss: true },
     color: 0xef4444,

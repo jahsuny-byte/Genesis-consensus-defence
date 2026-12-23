@@ -82,7 +82,7 @@ describe('market', () => {
   });
 
   it('early waves are smaller, by wave number alone', () => {
-    expect(getWaveCountMult(1)).toBe(0.35);
+    expect(getWaveCountMult(1)).toBeLessThan(0.5);
     expect(getWaveCountMult(5)).toBeGreaterThan(getWaveCountMult(1));
     expect(getWaveCountMult(100)).toBe(1);
     const eng = new GameEngine(3);

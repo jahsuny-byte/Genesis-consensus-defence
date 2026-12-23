@@ -85,7 +85,7 @@ export function getMixedTypeDpsFactor(others: number): number {
 
 /** Creeps per cell of path in a wave stream (spacing from spawn interval and speed). */
 export function getStreamDensity(avgSpeedMult = 1): number {
-  const spacing = WAVE_CONFIG.spawnIntervalSec * WAVE_CONFIG.baseMoveSpeedCellsPerSec * avgSpeedMult;
+  const spacing = WAVE_CONFIG.spawnFullIntervalSec * WAVE_CONFIG.baseMoveSpeedCellsPerSec * avgSpeedMult;
   return 1 / Math.max(0.05, spacing);
 }
 

@@ -11,7 +11,7 @@ import { WAVE_CONFIG, getPathLengthRewardMultiplier, getWaveBaselineHp } from '@
 import { calculateMitigatedDamage } from '@/systems/combat';
 import { getPlayerIssuance } from '@/systems/chain';
 import { computeWaveProductionPreview, createInitialEconomyState, getWaveBlockReward } from '@/systems/economy';
-import { computePathTotalLength, getWaveCreepTypes } from '@/systems/spawning';
+import { computePathTotalLength, getSpawnGapSec, getWaveCreepTypes } from '@/systems/spawning';
 import type { TileData } from '@/systems/tileGen';
 
 const CELL_PX = HEX_SIZE * Math.sqrt(3);
@@ -139,7 +139,7 @@ export function computeReadouts(opt: ReadoutOptions): WaveReadout[] {
     const speedCells = (speedSum / Math.max(1, n)) * WAVE_CONFIG.baseMoveSpeedCellsPerSec;
     const pathCells = paths.full[w - 1];
     const travelSec = pathCells / Math.max(0.01, speedCells);
-    const spawnSec = SPAWN_AND_ECON_CONFIG.initialSpawnDelaySec + Math.max(0, n - 1) * WAVE_CONFIG.spawnIntervalSec;
+    const spawnSec = SPAWN_AND_ECON_CONFIG.initialSpawnDelaySec + Math.max(0, n - 1) * getSpawnGapSec(w, types);
     const waveSec = spawnSec + travelSec;
     const killWindowSec = Math.min(travelSec, (2 * rangeCells) / Math.max(0.01, speedCells));
     const towerDps = rawDmg * T.baseAttackSpeed;

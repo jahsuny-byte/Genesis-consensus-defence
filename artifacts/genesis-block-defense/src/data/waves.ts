@@ -17,12 +17,19 @@ export interface WaveConfig {
   hpKneeWave: number;
   /** Waves 1..N share the wave-1 HP (onboarding); growth starts after. */
   hpFlatWaves: number;
+  /** Difficulty points in a full-size wave before growth. A Drone costs 1 point. */
+  budgetBase: number;
+  /** Budget growth per wave (makes waves longer). */
   countGrowthPerWave: number;
   /** Wave size multiplier at wave 1 (the network is young), growing per wave up to 1. */
   startCountMult: number;
   countMultGrowthPerWave: number;
   baseMoveSpeedCellsPerSec: number;
+  /** Seconds of wave time per budget point in the first waves (hpFlatWaves). */
   spawnIntervalSec: number;
+  /** Seconds per budget point from spawnFullWave on. */
+  spawnFullIntervalSec: number;
+  spawnFullWave: number;
   minPathLength: number;
   maxPathLength: number;
   pathLengthRewardBonusPerCell: number;
@@ -34,16 +41,19 @@ export const WAVE_CONFIG: WaveConfig = {
   // Tuned with tuning/placementSim.ts: one well-placed easy/medium tower (or two
   // poorly placed) clears waves 1-3; after that ~1-2 towers per wave keep up.
   baseEnemyHp: 16,
-  hpGrowthPerWave: 1.2,
+  hpGrowthPerWave: 1.24,
   hpLateGrowthPerWave: 1.2,
   hpLateAccel: 0.002,
   hpKneeWave: 14,
   hpFlatWaves: 3,
+  budgetBase: 38,
   countGrowthPerWave: 0.08,
-  startCountMult: 0.35,
-  countMultGrowthPerWave: 0.06,
+  startCountMult: 0.13,
+  countMultGrowthPerWave: 0.17,
   baseMoveSpeedCellsPerSec: 1.2,
   spawnIntervalSec: 1.3,
+  spawnFullIntervalSec: 0.65,
+  spawnFullWave: 9,
   minPathLength: 3,
   maxPathLength: 6,
   pathLengthRewardBonusPerCell: 0.08,
@@ -53,6 +63,18 @@ export const WAVE_CONFIG: WaveConfig = {
 /** Early waves are small; they reach full size as the match goes on. */
 export function getWaveCountMult(wave: number): number {
   return Math.min(1, WAVE_CONFIG.startCountMult * Math.pow(1 + WAVE_CONFIG.countMultGrowthPerWave, Math.max(0, wave - 1)));
+}
+
+/** Difficulty points a wave may spend on creeps. */
+export function getWaveBudget(wave: number, sizeMult: number = 1): number {
+  return WAVE_CONFIG.budgetBase * (1 + Math.max(0, wave - 1) * WAVE_CONFIG.countGrowthPerWave) * sizeMult;
+}
+
+/** Seconds of wave time per budget point: more at first, less from spawnFullWave on. */
+export function getSecondsPerPoint(wave: number): number {
+  const from = WAVE_CONFIG.hpFlatWaves;
+  const t = Math.min(1, Math.max(0, (wave - from) / Math.max(1, WAVE_CONFIG.spawnFullWave - from)));
+  return WAVE_CONFIG.spawnIntervalSec + t * (WAVE_CONFIG.spawnFullIntervalSec - WAVE_CONFIG.spawnIntervalSec);
 }
 
 export function getWaveBaselineHp(wave: number): number {
@@ -89,7 +111,8 @@ export function getPathLengthRewardMultiplier(pathLength: number): number {
 }
 
 /**
- * Enemy compositions by wave number.
+ * Enemy mixes by wave number. These set which creeps come and in what proportion;
+ * the wave budget sets how many (see getWaveCreepTypes).
  * Early waves use only Drones and Couriers.
  * Waves 1-10 introduce at least 9 distinct enemy types including boss at wave 10.
  */
