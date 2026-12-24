@@ -51,14 +51,14 @@ describe('Banner Rules — Sections 1 to 5', () => {
 
   it('accumulates fractional whole-number skill progress across multiple picks', () => {
     const diff = DIFFICULTY_PRESETS.standard;
-    // pierce_count: 0.4 per boost unit
-    const s1 = evaluateTowerSkill('pierce_count', 1, diff);
+    // dot_stack_cap: 0.35 per boost unit
+    const s1 = evaluateTowerSkill('dot_stack_cap', 1, diff);
     expect(s1.wholeSteps).toBe(0);
-    expect(s1.effectiveValue).toBeCloseTo(0.4, 5);
-    const s3 = evaluateTowerSkill('pierce_count', 3, diff);
+    expect(s1.effectiveValue).toBeCloseTo(0.35, 5);
+    const s3 = evaluateTowerSkill('dot_stack_cap', 3, diff);
     expect(s3.wholeSteps).toBe(1);
-    expect(s3.fractionalRemainder).toBeCloseTo(0.2, 5);
-    const s6 = evaluateTowerSkill('pierce_count', 6, diff);
+    expect(s3.fractionalRemainder).toBeCloseTo(0.05, 5);
+    const s6 = evaluateTowerSkill('dot_stack_cap', 6, diff);
     expect(s6.wholeSteps).toBe(2);
   });
 
@@ -292,7 +292,7 @@ describe('Banner Rules — Sections 1 to 5', () => {
     expect(wastedCard.capWarningText).toBeTruthy();
 
     // Decay floor at 0%
-    const decayAtFloor = evaluateTowerSkill('pierce_decay_reduction', 20, diff);
+    const decayAtFloor = evaluateTowerSkill('splash_density', 20, diff);
     expect(decayAtFloor.effectiveValue).toBe(0);
     expect(decayAtFloor.atCap).toBe(true);
 

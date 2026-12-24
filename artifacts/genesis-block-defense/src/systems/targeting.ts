@@ -91,6 +91,9 @@ export function computeTowerStats(
   if (isPool) attackSpeed *= MERGE_CONFIG.poolSpeedMult;
   attackSpeed *= pct.attackSpeed / 100;
   if (support) attackSpeed *= 1 + support.speedBonus;
+  // Rail's Heavy Slug pays for its knockback with slower shots.
+  const slug = getWorkingSlots(tower).find((s) => s.entryId === 'pierce_heavy_slug');
+  if (slug) attackSpeed *= 1 - (evaluateTowerSkill('pierce_heavy_slug', slug.boostTotal, difficulty).drawback ?? 0);
   const spdCap = difficulty.statCapOverrides.attack_speed ?? 5.0;
   attackSpeed = Math.min(spdCap, attackSpeed);
   if (regulatorSlowed) {

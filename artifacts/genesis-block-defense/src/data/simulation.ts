@@ -27,8 +27,6 @@ export const COMBAT_CONFIG = {
   clusterGroupRadiusHex: 1.5,
   /** Half-width in pixels for rail penetration line collision */
   pierceCorridorHalfWidthPx: 20,
-  /** Default damage retention per additional pierced enemy */
-  pierceDamageDecayPerHit: 0.85,
   /** Edge falloff multiplier for splash explosions */
   splashFalloffScale: 0.6,
   /** Refund fraction of total invested Hash when selling a tower */

@@ -165,6 +165,9 @@ export type SkillEffectKey =
   | 'pierce_shatter_crit'
   | 'pierce_overpen'
   | 'pierce_heavy_slug'
+  | 'pierce_execute'
+  | 'pierce_breach'
+  | 'pierce_marksman'
   | 'pierce_velocity'
   // Thermal Splash
   | 'splash_radius'
@@ -232,7 +235,7 @@ export type GrowthCurve =
   /** Weak alone. Each unit matched by a unit on the tower's other banners adds `perMatched`. */
   | { kind: 'linked'; perUnit: number; perMatched: number; limit: number }
   /** Grows fast, but `drawback` grows with it. Both stop at `maxUnits`. */
-  | { kind: 'trade_off'; perUnit: number; drawbackPerUnit: number; drawbackLabel: string; maxUnits: number }
+  | { kind: 'trade_off'; perUnit: number; /** Drawback from the first boost. */ drawbackBase?: number; drawbackPerUnit: number; drawbackLabel: string; maxUnits: number }
   /** Grows every wave the banner is held. */
   | { kind: 'veteran'; perUnit: number; perWave: number; limit: number };
 
@@ -382,31 +385,54 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
 
   // ==================== RAIL PENETRATION (10 skills) ====================
+  // Rail is a harder tower: strong against armor and whales, weak against swarms. All numbers are placeholders.
+  pierce_execute: {
+    id: 'pierce_execute', towerType: 'penetration', name: 'Executioner', shortLabel: 'EXEC',
+    description: 'Snowball. The more HP a creep has lost, the harder Rail hits it. Each boost multiplies the damage to an almost dead creep by 1.1. It has no limit.',
+    accentHex: '#f87171', tags: ['amp', 'single'], perBoostUnit: 0.1,
+    curve: { kind: 'snowball', base: 1, rate: 0.1 }, unitLabel: '%',
+  },
+  pierce_breach: {
+    id: 'pierce_breach', towerType: 'penetration', name: 'Breach', shortLabel: 'BREACH',
+    description: 'Linked. More damage to creeps with shredded armor (needs a Shred tower). 4% per boost, plus 12% for each boost matched by one on this tower\'s other banners (max 300%).',
+    accentHex: '#facc15', tags: ['amp', 'shred'], perBoostUnit: 0.04,
+    curve: { kind: 'linked', perUnit: 0.04, perMatched: 0.12, limit: 3 }, unitLabel: '%',
+  },
+  pierce_heavy_slug: {
+    id: 'pierce_heavy_slug', towerType: 'penetration', name: 'Heavy Slug', shortLabel: 'SLUG',
+    description: 'Trade-off. Knocks the creep back 0.25 hex per boost. A creep can be knocked back once every 2 seconds, 3 times in total. Rail gets 2 fewer pierces and shoots 20% slower, plus 5% per boost. Stops at 8 boosts.',
+    accentHex: '#f43f5e', tags: ['control', 'single'], perBoostUnit: 0.25,
+    curve: { kind: 'trade_off', perUnit: 0.25, drawbackBase: 0.2, drawbackPerUnit: 0.05, drawbackLabel: 'attack speed', maxUnits: 8 }, unitLabel: 'hex',
+  },
+  pierce_marksman: {
+    id: 'pierce_marksman', towerType: 'penetration', name: 'Marksman', shortLabel: 'MARKS',
+    description: 'Veteran. Each shot at the same creep hits harder than the last, for up to 10 shots. Bonus per shot: 2% per boost, plus 0.5% for every wave you hold this (max 20%).',
+    accentHex: '#a78bfa', tags: ['amp', 'single'], perBoostUnit: 0.02,
+    curve: { kind: 'veteran', perUnit: 0.02, perWave: 0.005, limit: 0.2 }, unitLabel: '% per shot',
+  },
   pierce_count: {
-    id: 'pierce_count',
-    towerType: 'penetration',
-    name: 'Extra Pierces',
-    shortLabel: 'PIERCE+',
-    description: 'Adds extra targets pierced in a line (fractional progress builds whole pierces).',
-    accentHex: '#22d3ee',
-    tags: ['line', 'multi'],
-    fractional: true,
-    perBoostUnit: 0.4,
-    unitLabel: 'pierces',
+    id: 'pierce_count', towerType: 'penetration', name: 'Extra Pierces', shortLabel: 'PIERCE+',
+    description: 'Milestone. 10% chance per boost to pierce one more creep. Jumps to 2 more at 6 boosts and 4 more at 12.',
+    accentHex: '#22d3ee', tags: ['line', 'multi'], perBoostUnit: 0.1,
+    curve: { kind: 'milestone', perUnit: 0.1, steps: [{ at: 6, value: 2 }, { at: 12, value: 4 }] }, unitLabel: 'pierces',
   },
   pierce_decay_reduction: {
-    id: 'pierce_decay_reduction',
-    towerType: 'penetration',
-    name: 'Decay',
-    shortLabel: 'DECAY',
-    description: 'Reduces pierce damage loss toward 0% floor.',
-    accentHex: '#06b6d4',
-    tags: ['line', 'amp'],
-    perBoostUnit: 0.06,
-    baseValue: 0.5,
-    cap: 0,
-    capDirection: 'min',
-    unitLabel: '% decay',
+    id: 'pierce_decay_reduction', towerType: 'penetration', name: 'Pierce Damage', shortLabel: 'PRC DMG',
+    description: 'Front-loaded. Each pierce deals 50% of the hit before it, and gets close to 100%.',
+    accentHex: '#06b6d4', tags: ['line', 'amp'], perBoostUnit: 0.12,
+    curve: { kind: 'front_loaded', base: 0.5, limit: 1, rate: 0.12 }, unitLabel: '%',
+  },
+  pierce_overpen: {
+    id: 'pierce_overpen', towerType: 'penetration', name: 'Overpenetration', shortLabel: 'OVERPEN',
+    description: 'Steady. Each pierce deals 3% more damage per boost, on top of the pierce before it, up to 30%.',
+    accentHex: '#0ea5e9', tags: ['multi', 'amp'], perBoostUnit: 0.03,
+    curve: { kind: 'steady', perUnit: 0.03, limit: 0.3 }, unitLabel: '%',
+  },
+  pierce_cryo_slow: {
+    id: 'pierce_cryo_slow', towerType: 'penetration', name: 'Cryo Lance', shortLabel: 'CRYO',
+    description: 'Front-loaded. Slows every creep the shot hits, and gets close to 50%.',
+    accentHex: '#38bdf8', tags: ['control', 'line'], perBoostUnit: 0.12,
+    curve: { kind: 'front_loaded', base: 0, limit: 0.5, rate: 0.12 }, unitLabel: '% slow',
   },
   pierce_range_retain: {
     id: 'pierce_range_retain',
@@ -434,19 +460,6 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     capDirection: 'max',
     unitLabel: '%',
   },
-  pierce_cryo_slow: {
-    id: 'pierce_cryo_slow',
-    towerType: 'penetration',
-    name: 'Cryo Lance',
-    shortLabel: 'CRYO',
-    description: 'Pierced enemies are slowed by +8% per boost (max 70%).',
-    accentHex: '#38bdf8',
-    tags: ['control', 'line'],
-    perBoostUnit: 0.08,
-    cap: 0.7,
-    capDirection: 'max',
-    unitLabel: '% slow',
-  },
   pierce_line_damage: {
     id: 'pierce_line_damage',
     towerType: 'penetration',
@@ -467,28 +480,6 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     accentHex: '#fbbf24',
     tags: ['amp', 'crit'],
     perBoostUnit: 0.25,
-    unitLabel: '%',
-  },
-  pierce_overpen: {
-    id: 'pierce_overpen',
-    towerType: 'penetration',
-    name: 'Overpenetration',
-    shortLabel: 'OVERPEN',
-    description: 'Each pierced target deals +8% bonus damage to the next.',
-    accentHex: '#0ea5e9',
-    tags: ['multi', 'amp'],
-    perBoostUnit: 0.08,
-    unitLabel: '%/hit',
-  },
-  pierce_heavy_slug: {
-    id: 'pierce_heavy_slug',
-    towerType: 'penetration',
-    name: 'Heavy Slug',
-    shortLabel: 'SLUG',
-    description: '+28% damage to the primary target per boost.',
-    accentHex: '#f87171',
-    tags: ['single', 'amp'],
-    perBoostUnit: 0.28,
     unitLabel: '%',
   },
   pierce_velocity: {
@@ -1009,11 +1000,14 @@ export const CARD_TEXT: Partial<Record<SkillEffectKey | GenericStatId, string>> 
   chain_discharge: 'Stronger bounces, weaker first hit.',
   chain_paralyse: 'Can stun. Grows each wave.',
   // Rail
-  pierce_count: 'One more pierce at each whole number.',
-  pierce_decay_reduction: 'Loses less damage per pierce.',
-  pierce_range_retain: 'Pierces further.',
-  pierce_cryo_slow: 'Slows pierced creeps.',
+  pierce_execute: 'Hurts wounded creeps more. No limit.',
+  pierce_breach: 'Hurts shredded creeps more.',
+  pierce_heavy_slug: 'Knocks creeps back. −2 pierces.',
+  pierce_marksman: 'Each shot at the same creep hits harder. Grows each wave.',
+  pierce_count: 'Hits more creeps in a line. Jumps at 6 and 12.',
+  pierce_decay_reduction: 'Pierces keep more damage.',
   pierce_overpen: 'Each pierce hits harder.',
+  pierce_cryo_slow: 'Slows creeps.',
   // Thermal
   splash_damage_ratio: 'Stronger blasts. No limit.',
   splash_radius: 'Bigger blasts.',
@@ -1061,7 +1055,7 @@ export const CARD_TEXT: Partial<Record<SkillEffectKey | GenericStatId, string>> 
  */
 export const RETIRED_SKILLS: ReadonlySet<SkillEffectKey> = new Set<SkillEffectKey>([
   'chain_arc_damage', 'chain_conductor_crit', 'chain_overcharge', 'chain_surge_speed', 'chain_grounding',
-  'pierce_armor_ignore', 'pierce_line_damage', 'pierce_shatter_crit', 'pierce_heavy_slug', 'pierce_velocity',
+  'pierce_armor_ignore', 'pierce_line_damage', 'pierce_shatter_crit', 'pierce_range_retain', 'pierce_velocity',
   'splash_focused_core', 'splash_density', 'splash_shrapnel_shred',
   'dot_searing_amp', 'dot_ember_bounty',
   'shred_sunder_dmg', 'shred_brittle_crit', 'shred_breach_bounty',
@@ -1264,13 +1258,13 @@ const AUTHORED_COMBINATIONS: Record<string, AuthoredCombination> = {
     name: 'Faraday Cage',
     blurb: 'Pins creeps down across a wide perimeter.',
   },
-  [makeCombinationKey('penetration', ['pierce_count', 'pierce_decay_reduction', 'damage'])]: {
+  [makeCombinationKey('penetration', ['pierce_count', 'pierce_decay_reduction', 'pierce_overpen'])]: {
     name: 'Gauss Lance',
     blurb: 'Punches clean through entire columns without losing kinetic punch.',
   },
-  [makeCombinationKey('penetration', ['pierce_armor_ignore', 'pierce_shatter_crit', 'crit'])]: {
+  [makeCombinationKey('penetration', ['pierce_execute', 'pierce_heavy_slug', 'pierce_marksman'])]: {
     name: 'Zero-Day Rail',
-    blurb: 'Armor-piercing critical slugs engineered to erase bosses.',
+    blurb: 'Heavy slugs hold a whale in place and hit harder with every shot.',
   },
   [makeCombinationKey('splash', ['splash_radius', 'splash_damage_ratio', 'splash_heavy_shells'])]: {
     name: 'Thermobaric Core',

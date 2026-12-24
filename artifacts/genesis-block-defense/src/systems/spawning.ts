@@ -13,6 +13,8 @@ import { SPAWN_AND_ECON_CONFIG } from '@/data/simulation';
 import type { TileData } from './tileGen';
 import { buildFullPixelPath } from './pathing';
 import {
+  KNOCKBACK_CONFIG,
+  slideBack,
   calculateMitigatedDamage,
   distancePx,
   getEffectiveSlow,
@@ -314,7 +316,14 @@ export function tickEnemies(
     }
 
     // 8. Move along waypoints
-    const slowFactor = stunned ? 0 : 1 - getEffectiveSlow(enemy.slows);
+    const pushed = (enemy.pushPx ?? 0) > 0;
+    if (enemy.pushImmuneSec) enemy.pushImmuneSec = Math.max(0, enemy.pushImmuneSec - dt);
+    if (pushed) {
+      const back = Math.min(enemy.pushPx!, KNOCKBACK_CONFIG.hexPerSec * HEX_SIZE * Math.sqrt(3) * dt);
+      slideBack(enemy, back);
+      enemy.pushPx! -= back;
+    }
+    const slowFactor = stunned || pushed ? 0 : 1 - getEffectiveSlow(enemy.slows);
     let moveRemaining = enemy.baseSpeed * slowFactor * dt;
 
     while (moveRemaining > 0 && enemy.waypointIdx < enemy.path.length) {

@@ -197,7 +197,7 @@ export function evaluateCurve(c: GrowthCurve, n: number, ctx: SkillContext = {})
     case 'trade_off': {
       const u = Math.min(n, c.maxUnits);
       value = u * c.perUnit;
-      drawback = u * c.drawbackPerUnit;
+      drawback = u > 0 ? (c.drawbackBase ?? 0) + u * c.drawbackPerUnit : 0;
       cap = c.maxUnits * c.perUnit;
       atCap = n >= c.maxUnits;
       break;

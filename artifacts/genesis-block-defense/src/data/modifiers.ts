@@ -34,7 +34,6 @@ export interface AttackModifierDef {
     bounceDamageRatio?: number;
     pierceDamageRatio?: number;
     pierceRangeRatio?: number;
-    pierceRangeDecay?: number;
     pierceUltimateSlow?: number;
     splashRadiusHex?: number;
     splashRadiusPerLevel?: number;
@@ -99,7 +98,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     name: 'Rail Rig',
     shortLabel: 'RAIL',
     description:
-      '50% damage pierces in a straight line to the next target within 50% range, decaying 50% range per hit.',
+      'The shot pierces one more creep in a straight line, within half its range, for 50% damage.',
     ultimateName: 'Cryo Lance',
     ultimateDescription:
       'First enemy hit is slowed by 50%, decaying by half on each subsequent pierced target.',
@@ -111,7 +110,6 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     params: {
       pierceDamageRatio: 0.5,
       pierceRangeRatio: 0.5,
-      pierceRangeDecay: 0.5,
       pierceUltimateSlow: 0.5,
     },
   },

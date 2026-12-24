@@ -44,6 +44,14 @@ export interface CombatEnemy {
   stunSec?: number;
   /** Seconds until it can be stunned again. */
   stunImmuneSec?: number;
+  /** Pixels left to slide back along the path (Rail's Heavy Slug). */
+  pushPx?: number;
+  /** Seconds until it can be knocked back again. */
+  pushImmuneSec?: number;
+  /** Times it has been knocked back. */
+  pushCount?: number;
+  /** Shots each Rail with Marksman has landed on this creep. */
+  shotsBy?: Record<string, number>;
   id: string;
   type: import('@/data/enemies').EnemyTypeId;
   x: number;
@@ -225,6 +233,45 @@ export function applyStun(enemy: CombatEnemy): void {
   enemy.stunImmuneSec = STUN_CONFIG.durationSec + STUN_CONFIG.immuneSec;
 }
 
+/** Rail banner constants. Placeholders. */
+const CRYO_SEC = 2;
+const MARKSMAN_MAX_SHOTS = 10;
+export const HEAVY_SLUG_PIERCE_LOSS = 2;
+/**
+ * A knocked back creep slides at this speed and can't be knocked back again for `immuneSec`.
+ * `maxPerCreep` counts knockbacks from all towers, so a group of Rails can't hold a creep forever.
+ */
+export const KNOCKBACK_CONFIG = { hexPerSec: 4, immuneSec: 2, maxPerCreep: 3 };
+
+export function applyKnockback(enemy: CombatEnemy, hexes: number): void {
+  if ((enemy.pushImmuneSec ?? 0) > 0 || (enemy.pushCount ?? 0) >= KNOCKBACK_CONFIG.maxPerCreep || hexes <= 0) return;
+  enemy.pushCount = (enemy.pushCount ?? 0) + 1;
+  enemy.pushPx = hexes * HEX_SIZE * Math.sqrt(3);
+  enemy.pushImmuneSec = KNOCKBACK_CONFIG.immuneSec;
+}
+
+/** Slides a creep back along its path. It can't go past the start. */
+export function slideBack(enemy: CombatEnemy, distance: number): void {
+  let left = distance;
+  while (left > 1e-9 && enemy.waypointIdx > 0) {
+    const prev = enemy.path[enemy.waypointIdx - 1];
+    const d = distancePx(enemy, prev);
+    if (d <= left) {
+      enemy.x = prev.x;
+      enemy.y = prev.y;
+      enemy.distanceTraveled = Math.max(0, enemy.distanceTraveled - d);
+      left -= d;
+      if (enemy.waypointIdx <= 1) return;
+      enemy.waypointIdx -= 1;
+    } else {
+      enemy.x += ((prev.x - enemy.x) / d) * left;
+      enemy.y += ((prev.y - enemy.y) / d) * left;
+      enemy.distanceTraveled = Math.max(0, enemy.distanceTraveled - left);
+      return;
+    }
+  }
+}
+
 export function applySlow(enemy: CombatEnemy, amount: number, durationSec: number): void {
   const clamped = Math.min(GLOBAL_MAX_SLOW, Math.max(0, amount));
   enemy.slows.push({ amount: clamped, remainingSec: durationSec });
@@ -357,10 +404,8 @@ export function resolveTowerAttack(
 
   let primaryMult = 1.0;
   const overchargeSkill = getSlotSkillEval(tower, 'chain_overcharge', difficulty);
-  const heavySlugSkill = getSlotSkillEval(tower, 'pierce_heavy_slug', difficulty);
   const focusedCoreSkill = getSlotSkillEval(tower, 'splash_focused_core', difficulty);
   if (overchargeSkill) primaryMult += overchargeSkill.effectiveValue;
-  if (heavySlugSkill) primaryMult += heavySlugSkill.effectiveValue;
   if (focusedCoreSkill) primaryMult += focusedCoreSkill.effectiveValue;
 
   const fullHit = (isCrit ? stats.damage * stats.critMultiplier : stats.damage) * primaryMult;
@@ -368,7 +413,21 @@ export function resolveTowerAttack(
   const discharge = chainLevel > 0 ? getSlotSkillEval(tower, 'chain_discharge', difficulty) : null;
   // Thermal's Heavy Shells moves damage from the direct hit to the blasts.
   const heavySkill = splashLevel > 0 ? getSlotSkillEval(tower, 'splash_heavy_shells', difficulty) : null;
-  const rawHit = fullHit * (1 - (discharge?.drawback ?? 0) - (heavySkill?.drawback ?? 0));
+  const hitBase = fullHit * (1 - (discharge?.drawback ?? 0) - (heavySkill?.drawback ?? 0));
+  // Rail: Executioner and Breach depend on the creep's state, so they are worked out per creep hit.
+  const executeSkill = pierceLevel > 0 ? getSlotSkillEval(tower, 'pierce_execute', difficulty) : null;
+  const breachSkill = pierceLevel > 0 ? getSlotSkillEval(tower, 'pierce_breach', difficulty) : null;
+  const railMult = (e: CombatEnemy) =>
+    (1 + ((executeSkill?.effectiveValue ?? 1) - 1) * Math.max(0, 1 - e.hp / e.maxHp)) *
+    (breachSkill && e.armorShred ? 1 + breachSkill.effectiveValue : 1);
+  let rawHit = hitBase * railMult(primaryTarget);
+  // Marksman counts this tower's shots at each creep, so switching targets and coming back keeps the count.
+  const marksSkill = pierceLevel > 0 ? getSlotSkillEval(tower, 'pierce_marksman', difficulty) : null;
+  if (marksSkill) {
+    const shots = (primaryTarget.shotsBy ??= {})[tower.id] ?? 0;
+    rawHit *= 1 + marksSkill.effectiveValue * Math.min(MARKSMAN_MAX_SHOTS, shots);
+    primaryTarget.shotsBy[tower.id] = shots + 1;
+  }
 
   if (chainLevel === 0 && pierceLevel === 0) {
     callbacks.onVfx({
@@ -483,16 +542,17 @@ export function resolveTowerAttack(
   // 3. PENETRATION modifier
   if (pierceLevel > 0) {
     const def = ATTACK_MODIFIERS.penetration;
-    const countSkill = getSlotSkillEval(tower, 'pierce_count', difficulty);
-    const decaySkill = getSlotSkillEval(tower, 'pierce_decay_reduction', difficulty);
-    const rangeRetainSkill = getSlotSkillEval(tower, 'pierce_range_retain', difficulty);
     const cryoSkill = getSlotSkillEval(tower, 'pierce_cryo_slow', difficulty);
-    const overpenSkill = getSlotSkillEval(tower, 'pierce_overpen', difficulty);
+    const slugSkill = getSlotSkillEval(tower, 'pierce_heavy_slug', difficulty);
 
-    const decay = decaySkill ? decaySkill.effectiveValue : 0.5;
-    const pierceDmgRatio = Math.min(1.0, Math.max(0.1, 1 - decay));
-    const rangeDecay = Math.min(0.95, (def.params.pierceRangeDecay ?? 0.5) + (rangeRetainSkill?.effectiveValue ?? 0));
-    const maxPierces = 1 + (countSkill?.wholeSteps ?? 0);
+    // Whole pierces are guaranteed; the fraction is the chance of one more.
+    const pierces = 1 + (getSlotSkillEval(tower, 'pierce_count', difficulty)?.effectiveValue ?? 0) - (slugSkill ? HEAVY_SLUG_PIERCE_LOSS : 0);
+    const maxPierces = pierces > 0 ? Math.floor(pierces + 1e-9) + (rng.chance(pierces % 1) ? 1 : 0) : 0;
+    const pierceRatio =
+      (getSlotSkillEval(tower, 'pierce_decay_reduction', difficulty)?.effectiveValue ?? def.params.pierceDamageRatio ?? 0.5) *
+      (1 + (getSlotSkillEval(tower, 'pierce_overpen', difficulty)?.effectiveValue ?? 0));
+
+    if (slugSkill && primaryTarget.alive) applyKnockback(primaryTarget, slugSkill.effectiveValue);
 
     const dx = primaryTarget.x - tower.x;
     const dy = primaryTarget.y - tower.y;
@@ -501,20 +561,19 @@ export function resolveTowerAttack(
     const dirY = dy / len;
 
     if (cryoSkill && cryoSkill.effectiveValue > 0) {
-      applySlow(primaryTarget, cryoSkill.effectiveValue, 2.0);
+      applySlow(primaryTarget, cryoSkill.effectiveValue, CRYO_SEC);
     }
 
     const hitSet = new Set<string>([primaryTarget.id]);
     let lastPos: Point2D = { x: primaryTarget.x, y: primaryTarget.y };
-    let searchRange = stats.rangePx * (def.params.pierceRangeRatio ?? 0.5);
-    let pierceDmg = rawHit * pierceDmgRatio;
-    let slowStrength = (cryoSkill?.effectiveValue ?? 0) * 0.5;
+    const searchRange = stats.rangePx * (def.params.pierceRangeRatio ?? 0.5);
+    let pierceDmg = hitBase;
     let endPos: Point2D = {
       x: primaryTarget.x + dirX * searchRange,
       y: primaryTarget.y + dirY * searchRange,
     };
 
-    for (let p = 0; p < maxPierces && searchRange >= 12; p++) {
+    for (let p = 0; p < maxPierces; p++) {
       let bestCandidate: CombatEnemy | null = null;
       let bestProj = Infinity;
 
@@ -533,15 +592,11 @@ export function resolveTowerAttack(
 
       if (!bestCandidate) break;
       hitSet.add(bestCandidate.id);
-      applyDirectDamage(bestCandidate, pierceDmg, tower, stats, false, rng, callbacks, true, difficulty);
-      if (slowStrength > 0.05) {
-        applySlow(bestCandidate, slowStrength, 1.8);
-        slowStrength *= 0.5;
-      }
+      pierceDmg *= pierceRatio;
+      applyDirectDamage(bestCandidate, pierceDmg * railMult(bestCandidate), tower, stats, false, rng, callbacks, true, difficulty);
+      if (cryoSkill) applySlow(bestCandidate, cryoSkill.effectiveValue, CRYO_SEC);
       lastPos = { x: bestCandidate.x, y: bestCandidate.y };
       endPos = lastPos;
-      searchRange *= rangeDecay;
-      pierceDmg *= overpenSkill ? 1 + overpenSkill.effectiveValue : COMBAT_CONFIG.pierceDamageDecayPerHit;
     }
 
     callbacks.onVfx({
