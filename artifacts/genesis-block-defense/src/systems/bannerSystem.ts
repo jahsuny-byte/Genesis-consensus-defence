@@ -5,6 +5,7 @@ import {
   GENERIC_STATS,
   GENERIC_STAT_IDS,
   SKILL_HASH_CONFIG,
+  CARD_TEXT,
   TOWER_SKILLS,
   getEntryRarityBoost,
   getSkillsForTowerType,
@@ -359,8 +360,8 @@ export function getPickHashCheck(card: BannerOfferCard, slots: TowerSlotEntry[] 
 /** Card line: the hash this pick costs, and a warning if the skill would stay off. */
 export function getCardHashText(card: BannerOfferCard, slots: TowerSlotEntry[] | undefined, spareHash: number): { text: string; short: boolean } {
   const c = getPickHashCheck(card, slots, spareHash);
-  if (!c.activates) return { text: `Needs ${c.extra} H/w, spare ${Math.round(spareHash)}. Stays off until spare hash covers it.`, short: true };
-  return { text: `Hash cost ${c.before} → ${c.after} H/w`, short: false };
+  if (!c.activates) return { text: `Needs ${c.extra} hash (${Math.round(spareHash)} spare)`, short: true };
+  return { text: `${c.extra} hash`, short: false };
 }
 
 /** Brownout: the tower's tile can't meet its full energy draw. */
@@ -417,6 +418,13 @@ function formatSkillValue(skillId: SkillEffectKey, evalRes: SkillEvalResult): st
   return `${evalRes.effectiveValue.toFixed(2)} ${def.unitLabel}`;
 }
 
+/** Card value: a bare percentage, or a number with its unit. */
+function formatCardValue(skillId: SkillEffectKey, value: number): string {
+  const unit = TOWER_SKILLS[skillId].unitLabel;
+  if (unit.includes('%')) return `${Math.round(value * 100)}%${unit.startsWith('%/s') ? '/s' : ''}`;
+  return `${Number(value.toFixed(2))} ${unit}`;
+}
+
 export function buildOfferCard(
   entryId: string,
   entryKind: 'skill' | 'stat',
@@ -442,13 +450,13 @@ export function buildOfferCard(
     if (after.cap !== null) {
       if (before.atCap) {
         wastesBeyondCap = true;
-        capWarningText = `At cap (${formatStatValue(statId, after.cap)}) — full boost wasted`;
+        capWarningText = 'Already at max';
       } else if (after.rawUncappedValue > after.cap + 1e-6 && !difficulty.enableDiminishingReturns) {
         wastesBeyondCap = true;
-        capWarningText = `Exceeds ${formatStatValue(statId, after.cap)} cap — excess wasted`;
+        capWarningText = 'Reaches max, some wasted';
       } else if (after.atCap && after.rawUncappedValue > after.cap + 1e-6) {
         wastesBeyondCap = true;
-        capWarningText = `Hits ${formatStatValue(statId, after.cap)} cap — extra boost wasted`;
+        capWarningText = 'Reaches max, some wasted';
       }
     }
 
@@ -482,6 +490,16 @@ export function buildOfferCard(
       name: def.name,
       shortLabel: def.shortLabel,
       description: def.description,
+      cardText: CARD_TEXT[statId] ?? def.description,
+      ...(isCompoundEntry(statId)
+        ? {
+            valueBefore: `×${getCompoundValue(slots, statId).toFixed(2)}`,
+            valueAfter: `×${(getCompoundValue(slots, statId) * (1 + boostDelta * def.perBoostUnit)).toFixed(2)}`,
+          }
+        : {
+            valueBefore: currentTotal > 0 ? formatStatValue(statId, before.effectiveValue) : undefined,
+            valueAfter: formatStatValue(statId, after.effectiveValue),
+          }),
       accentHex: def.accentHex,
       rarity,
       boostDelta,
@@ -511,6 +529,8 @@ export function buildOfferCard(
       name: def.name,
       shortLabel: def.shortLabel,
       description: def.description,
+      cardText: CARD_TEXT[skillId] ?? def.description,
+      valueAfter: `+${pct}%`,
       accentHex: def.accentHex,
       rarity,
       boostDelta,
@@ -532,9 +552,7 @@ export function buildOfferCard(
     if (before.atCap) {
       wastesBeyondCap = true;
       capWarningText =
-        def.capDirection === 'min'
-          ? `At ${Math.round(after.cap * 100)}% floor — boost wasted`
-          : `At cap — boost wasted`;
+        'Already at max';
     } else if (after.atCap && !def.curve) {
       const rawAfter =
         def.capDirection === 'min' && typeof def.baseValue === 'number'
@@ -545,9 +563,7 @@ export function buildOfferCard(
       if (overshot) {
         wastesBeyondCap = true;
         capWarningText =
-          def.capDirection === 'min'
-            ? `Hits ${Math.round(after.cap * 100)}% floor — excess wasted`
-            : `Hits cap — excess boost wasted`;
+          'Reaches max, some wasted';
       }
     }
   }
@@ -581,6 +597,10 @@ export function buildOfferCard(
     name: def.name,
     shortLabel: def.shortLabel,
     description: def.description,
+    cardText: CARD_TEXT[skillId] ?? def.description,
+    valueBefore: before.effectiveValue > 0 ? formatCardValue(skillId, before.effectiveValue) : undefined,
+    valueAfter: formatCardValue(skillId, after.effectiveValue),
+    drawbackText: after.drawback && def.curve?.kind === 'trade_off' ? `${def.curve.drawbackLabel} −${Math.round(after.drawback * 100)}%` : undefined,
     accentHex: def.accentHex,
     rarity,
     boostDelta,

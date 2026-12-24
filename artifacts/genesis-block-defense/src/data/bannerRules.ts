@@ -994,6 +994,67 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
 };
 
+/** The one short line shown on a banner card. The full rule (`description`) shows on hover. */
+export const CARD_TEXT: Partial<Record<SkillEffectKey | GenericStatId, string>> = {
+  corruption: 'Ignores armor.',
+  hash_efficiency: 'Skills cost less hash.',
+  hash_production: 'This tower mines more hash.',
+  // Arc
+  chain_bounces: 'Hits more creeps.',
+  chain_decay_reduction: 'Bounces keep more damage.',
+  chain_jump_range: 'Lightning jumps further.',
+  chain_fork_chance: 'Bounces can split. Jumps at 6 and 12.',
+  chain_static_slow: 'Slows creeps.',
+  chain_return_stroke: 'Hits a lone creep again.',
+  chain_discharge: 'Stronger bounces, weaker first hit.',
+  chain_paralyse: 'Can stun. Grows each wave.',
+  // Rail
+  pierce_count: 'One more pierce at each whole number.',
+  pierce_decay_reduction: 'Loses less damage per pierce.',
+  pierce_range_retain: 'Pierces further.',
+  pierce_cryo_slow: 'Slows pierced creeps.',
+  pierce_overpen: 'Each pierce hits harder.',
+  // Thermal
+  splash_damage_ratio: 'Stronger blasts. No limit.',
+  splash_radius: 'Bigger blasts.',
+  splash_cluster_bombs: 'Extra small blasts. Jumps at 6 and 12.',
+  splash_concussion_slow: 'Slows creeps.',
+  splash_shockwave: 'Blasts hurt slowed creeps more.',
+  splash_heavy_shells: 'Stronger blasts, weaker direct hit.',
+  splash_afterburn: 'Burns creeps. Grows each wave.',
+  splash_volatile_kills: 'Killed creeps explode.',
+  // Aura
+  aura_slow_power: 'Stronger slow.',
+  aura_tick_damage: 'Stronger pulses.',
+  aura_pulse_echo: 'One more pulse at each whole number.',
+  aura_chill_duration: 'Slow lasts longer.',
+  aura_frostbite_amp: 'Pulses hurt slowed creeps more.',
+  aura_armor_sap: 'Pulses strip armor.',
+  aura_cryo_lock: 'Freezes creeps more often.',
+  aura_wide_field: 'Bigger aura.',
+  aura_drain_bounty: 'Kills in the aura pay more coin.',
+  aura_harmonic_haste: 'Faster pulses.',
+  // Burn
+  dot_burn_power: 'Stronger burn.',
+  dot_duration: 'Burn lasts longer.',
+  dot_spread_radius: 'Burn spreads when a creep dies.',
+  dot_armor_pierce: 'Burn strips armor.',
+  dot_stack_cap: 'One more burn stack at each whole number.',
+  dot_cauterize_slow: 'Burn slows creeps.',
+  dot_volatile_pop: 'Extra damage to burning creeps.',
+  dot_smolder_tick: 'Stronger, longer burn.',
+  // Shred
+  shred_strip_amount: 'Strips more armor.',
+  shred_max_stacks: 'One more shred stack at each whole number.',
+  shred_duration: 'Shred lasts longer.',
+  shred_vuln_amp: 'Extra damage at full shred.',
+  shred_splash_fracture: 'Shred spreads to nearby creeps.',
+  shred_cripple_slow: 'Slows shredded creeps.',
+  shred_corrosion_dot: 'Hits also burn.',
+  // Relay
+  relay_mark: 'Target takes more damage from all towers.',
+};
+
 /**
  * Retired skills: plain stat boosts (damage %, fire rate, range, crit, armor ignore,
  * bounty). Stats now come from the rig tier, so these are never offered and have no effect.

@@ -88,7 +88,7 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
               )}
             </div>
             <div className="mono text-[10px] text-[hsl(var(--muted-foreground))]">
-              {towerLabel} · {b.token.label ?? b.token.source} · drag header to inspect map
+              {towerLabel}
             </div>
           </div>
         </div>
@@ -102,6 +102,7 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
               <button
                 key={c.id}
                 onClick={() => engine.selectBannerCard(c.id)}
+                title={c.description}
                 data-testid={`button-banner-option-${c.id}`}
                 className="text-left p-3 border bg-white/[.02] hover:bg-white/[.06] transition-colors flex flex-col gap-2"
                 style={{
@@ -111,7 +112,7 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
               >
                 <div className="flex items-center justify-between gap-1 flex-wrap">
                   <span className="mono text-[9px] uppercase px-1.5 py-[1px] bg-white/5" style={{ color: c.accentHex }}>
-                    {c.entryKind === 'skill' ? 'Skill' : 'Stat'} · {c.action === 'new_slot' ? `Slot ${c.slotIndex + 1}` : `Boost S${c.slotIndex + 1}`}
+                    {c.action === 'new_slot' ? 'New' : `Boost ${c.currentTotal} → ${c.resultingTotal}`}
                   </span>
                   <span
                     className="mono text-[9px] font-bold uppercase px-1.5 py-[1px]"
@@ -121,33 +122,18 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
                   </span>
                 </div>
 
-                <div className="text-[14px] font-bold leading-tight">{c.name}</div>
-                <div className="text-[11px] text-[hsl(var(--muted-foreground))] flex-1 leading-snug">
-                  {c.description}
-                </div>
+                <div className="text-[16px] font-bold leading-tight">{c.name}</div>
+                <div className="text-[12px] text-[hsl(var(--muted-foreground))] flex-1 leading-snug">{c.cardText}</div>
 
-                {c.tags && c.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {c.tags.map((tag) => (
-                      <span key={tag} className="mono text-[9px] px-1 bg-white/[.05] text-[hsl(var(--muted-foreground))]">
-                        #{tag}
-                      </span>
-                    ))}
+                <div className="flex flex-col gap-1">
+                  <div className="mono text-[16px] font-bold" data-testid="text-card-value">
+                    {c.valueBefore && <span className="text-[hsl(var(--muted-foreground))] font-normal">{c.valueBefore} → </span>}
+                    <span className="text-[var(--emerald)]">{!c.valueBefore && !c.valueAfter.startsWith('+') ? '+' : ''}{c.valueAfter}</span>
                   </div>
-                )}
-
-                <div className="pt-1.5 border-t border-white/10 flex flex-col gap-0.5">
-                  <div className="flex justify-between items-center mono text-[11px]">
-                    <span className="text-[var(--emerald)] font-semibold">{c.effectDeltaText}</span>
-                    <span className="text-[hsl(var(--muted-foreground))]">
-                      {c.currentTotal} → <b className="text-white">{c.resultingTotal}</b>
-                    </span>
-                  </div>
-                  <div className="mono text-[11px] text-[var(--cyan)] font-semibold">
-                    Total: {c.resultingEffectText}
-                  </div>
+                  {c.drawbackText && <div className="mono text-[11px] text-[#fca5a5] first-letter:uppercase">{c.drawbackText}</div>}
                   {(() => {
                     const h = getCardHashText(c, tower?.slots, engine.getSpareHash());
+                    if (h.text === '0 hash') return null;
                     return (
                       <div className={`mono text-[11px] ${h.short ? 'text-[#fca5a5]' : 'text-[var(--amber)]'}`} data-testid="text-card-hash">
                         {h.text}

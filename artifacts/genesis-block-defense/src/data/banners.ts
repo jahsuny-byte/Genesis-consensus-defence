@@ -88,6 +88,12 @@ export interface BannerOfferCard {
   name: string;
   shortLabel: string;
   description: string;
+  /** The short line and the value (before → after) shown on the card. */
+  cardText: string;
+  valueBefore?: string;
+  valueAfter: string;
+  /** Trade-off banners: the cost of the banner after this pick. */
+  drawbackText?: string;
   accentHex: string;
   rarity: BannerRarity;
   boostDelta: number;
