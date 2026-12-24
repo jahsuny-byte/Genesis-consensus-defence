@@ -35,7 +35,7 @@ export interface EconomyState {
   powerBuildings: PowerBuilding[];
   energyUseCapPerWave: number; // player-controlled discharge cap
   miningHardware: MiningHardwareId;
-  /** Hash upkeep charged for towers at the end of the last wave. */
+  /** Retired: hash upkeep is gone, so these stay 0. Kept for old saves. */
   lastUpkeepDue: number;
   lastUpkeepPaid: number;
 

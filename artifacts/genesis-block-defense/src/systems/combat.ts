@@ -88,7 +88,7 @@ export interface TowerEffectiveStats {
   bountyMultiplier: number;
   /** Fraction of enemy armor ignored (Corruption stat + Sabot Tip, max 1). */
   corruption: number;
-  /** Fraction of hash upkeep removed (Hash Efficiency stat). */
+  /** Hash Efficiency stat. Skill hash cost is divided by it. */
   hashEfficiency: number;
 }
 
@@ -127,8 +127,6 @@ export interface CombatTower {
   exp: number;
   level: number;
   expToNextLevel: number;
-  /** 1 = upkeep paid; lower = fire-rate penalty for unpaid hash upkeep. */
-  upkeepThrottle?: number;
   /** 1 = rig, 2 = pool. */
   tier?: number;
   /** The two rig types merged into this pool (same type twice = Pure pool). */

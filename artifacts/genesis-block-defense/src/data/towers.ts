@@ -181,9 +181,7 @@ export function getTierUpgradeCost(towerType: AttackModifierId, tier: number | u
 }
 
 /**
- * (Retired) Tower hash upkeep, charged at the end of every wave. Rises with tower level;
- * the Hash Efficiency stat removes a share of it. If the pool can't cover it,
- * every tower fires slower next wave in proportion to the shortfall.
+ * Retired: towers no longer pay hash upkeep. Only the Tuning tool's balance table still reads this.
  */
 export const TOWER_UPKEEP_CONFIG = {
   /** Hash per wave for a level 1 tower. */

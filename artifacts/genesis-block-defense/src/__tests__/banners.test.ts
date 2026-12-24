@@ -60,7 +60,7 @@ describe('Banner Rules — Sections 1 to 5', () => {
     expect(s6.wholeSteps).toBe(2);
   });
 
-  it('compounding rule: picks multiply the current value; a zero start is additive', () => {
+  it('compounding rule: picks multiply the current value; a zero start is set to 10% first', () => {
     expect(compoundStatValue(0, 1, 0.1)).toBeCloseTo(0.11, 5);
     expect(compoundStatValue(0, 5, 0.1)).toBeCloseTo(0.15, 5);
     expect(compoundStatValue(0.11, 1, 0.1)).toBeCloseTo(0.121, 5);
@@ -92,15 +92,16 @@ describe('Banner Rules — Sections 1 to 5', () => {
     expect(tower.assignedBanners.length).toBe(1);
   });
 
-  it('enforces empty-slot 3-card constraints, conflict exclusions, and full-slot 3-boost offers', () => {
+  it('enforces empty-slot 3-card constraints, never blocks a skill, and full-slot 3-boost offers', () => {
     const engine = new GameEngine(202);
     engine.state.economy.hash = 500;
     const tower = placeTestTower(engine, 'chain');
 
-    // Slot 1: put chain_overcharge (which conflicts with chain_grounding)
-    tower.slots.push({ entryId: 'chain_overcharge', kind: 'skill', boostTotal: 1 });
+    // Slot 1 holds a skill; every other Arc skill must still be able to appear
+    tower.slots.push({ entryId: 'chain_jump_range', kind: 'skill', boostTotal: 1 });
 
-    for (let i = 0; i < 6; i++) {
+    const offered = new Set<string>();
+    for (let i = 0; i < 200; i++) {
       const offer = engine.debugOpenBanner('common')!;
       expect(offer.cards.length).toBe(3);
       // At least 1 boost, at least 1 new entry, at least 1 skill, at least 1 stat
@@ -108,20 +109,20 @@ describe('Banner Rules — Sections 1 to 5', () => {
       expect(offer.cards.some((c) => c.action === 'new_slot')).toBe(true);
       expect(offer.cards.some((c) => c.entryKind === 'skill')).toBe(true);
       expect(offer.cards.some((c) => c.entryKind === 'stat')).toBe(true);
-      // Conflict exclusion: chain_grounding must never be offered while chain_overcharge is held
-      expect(offer.cards.some((c) => c.entryId === 'chain_grounding')).toBe(false);
-      // Tag matching: held skill has tags ['amp', 'single'], so at least one card matches those tags
+      for (const c of offer.cards) offered.add(c.entryId);
+      // Tag matching: held skill has tags ['arc', 'range'], so at least one card matches those tags
       const hasTagMatch = offer.cards.some(
         (c) =>
           c.entryKind === 'skill' &&
           TOWER_SKILLS[c.entryId as keyof typeof TOWER_SKILLS]?.tags.some((t) =>
-            ['amp', 'single'].includes(t),
+            ['arc', 'range'].includes(t),
           ),
       );
       expect(hasTagMatch).toBe(true);
       engine.dismissBanner();
       tower.assignedBanners = [];
     }
+    for (const sk of getSkillsForTowerType('chain')) expect(offered.has(sk.id)).toBe(true);
 
     // Fill all 3 slots -> full-slot offer is strictly 3 boost cards, one per slot
     tower.slots.push({ entryId: 'damage', kind: 'stat', boostTotal: 2 });
@@ -132,7 +133,7 @@ describe('Banner Rules — Sections 1 to 5', () => {
     expect(fullOffer.cards.length).toBe(3);
     expect(fullOffer.cards.every((c) => c.action === 'boost')).toBe(true);
     expect(fullOffer.cards.map((c) => c.entryId)).toEqual([
-      'chain_overcharge',
+      'chain_jump_range',
       'damage',
       'chain_bounces',
     ]);

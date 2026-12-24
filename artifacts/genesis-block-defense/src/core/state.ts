@@ -1174,7 +1174,7 @@ export class GameEngine {
     return true;
   }
 
-  /** Energy a tower draws each wave for upkeep: set by its rig tier only. */
+  /** Energy a tower draws each wave: set by its rig tier only. */
   public getTowerEnergyUse(tower: CombatTower): number {
     return getTowerEnergyDraw(tower.tier ?? 1);
   }

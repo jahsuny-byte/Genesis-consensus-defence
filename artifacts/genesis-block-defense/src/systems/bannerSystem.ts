@@ -573,7 +573,7 @@ export function generateTowerBannerOffer(
     };
   }
 
-  // Empty slots (< 3): build candidate pools respecting exclusions & tag weighting
+  // Empty slots (< 3): build candidate pools with tag weighting (no skill blocks another)
   const heldEntryIds = new Set(slots.map((s) => s.entryId));
   const heldSkillIds = slots.filter((s) => s.kind === 'skill').map((s) => s.entryId as SkillEffectKey);
   const heldTags = new Set<string>();

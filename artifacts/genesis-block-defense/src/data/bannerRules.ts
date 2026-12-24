@@ -225,7 +225,7 @@ export interface TowerSkillDef {
   tags: string[];
   /**
    * Compounding skill: the slot stores a value. Each pick multiplies it by 1 + units x perBoostUnit.
-   * If the value starts at 0, the first pick is additive (units x perBoostUnit).
+   * If the value starts at 0, the first pick sets it to 10% first, then multiplies it.
    */
   compound?: boolean;
   /** Fractional accumulation: whole steps apply each time total reaches an integer */
