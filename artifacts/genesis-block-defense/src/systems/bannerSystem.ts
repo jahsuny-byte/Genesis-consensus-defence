@@ -1,6 +1,6 @@
 import type { SeededRng } from '@/core/rng';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
-import { ATTACK_MODIFIERS, type AttackModifierId } from '@/data/modifiers';
+import { type AttackModifierId } from '@/data/modifiers';
 import {
   GENERIC_STATS,
   GENERIC_STAT_IDS,
@@ -12,6 +12,7 @@ import {
   type BannerRarity,
   type DifficultyConfig,
   type GenericStatId,
+  type GrowthCurve,
   type SkillEffectKey,
 } from '@/data/bannerRules';
 import {
@@ -30,6 +31,8 @@ export interface TowerSlotEntry {
   picks?: number;
   /** Compounding stat value (Hash Efficiency): starts at 1, each pick multiplies it by 1 + units x per-unit %. */
   value?: number;
+  /** Waves this banner has been held (Veteran curve). */
+  wavesHeld?: number;
   /** Sequence number of the latest pick (merge tie-break: most recent wins). */
   lastPick?: number;
   /** Skill that is off (not enough spare hash, or set to always off): no effect and no hash cost. */
@@ -53,6 +56,8 @@ export interface SkillEvalResult {
   fractionalRemainder: number;
   cap: number | null;
   atCap: boolean;
+  /** What a Trade-off banner takes away. */
+  drawback?: number;
 }
 
 /**
@@ -139,6 +144,69 @@ export function evaluateGenericStat(
   }
 }
 
+/** What a curve may need to know about the tower around the banner. */
+export interface SkillContext {
+  /** Boost units on the tower's other working banners (Linked). */
+  otherUnits?: number;
+  /** Waves the banner has been held (Veteran). */
+  wavesHeld?: number;
+}
+
+/** Context for one banner from the slots of its tower. */
+export function getSkillContext(slots: TowerSlotEntry[] | undefined, entryId: string): SkillContext {
+  let otherUnits = 0;
+  let wavesHeld = 0;
+  for (const s of slots ?? []) {
+    if (s.entryId === entryId) wavesHeld = s.wavesHeld ?? 0;
+    else otherUnits += s.boostTotal;
+  }
+  return { otherUnits, wavesHeld };
+}
+
+/** Value of a growth curve at n boost units. */
+export function evaluateCurve(c: GrowthCurve, n: number, ctx: SkillContext = {}): SkillEvalResult {
+  let value = 0;
+  let cap: number | null = null;
+  let atCap = false;
+  let drawback: number | undefined;
+  switch (c.kind) {
+    case 'steady':
+      cap = c.limit;
+      value = Math.min(cap, n * c.perUnit);
+      atCap = value >= cap - 1e-6;
+      break;
+    case 'front_loaded':
+      value = c.base + (c.limit - c.base) * (1 - Math.pow(1 - c.rate, n));
+      break;
+    case 'milestone': {
+      const reached = c.steps.filter((s) => n >= s.at - 1e-6).pop();
+      value = reached?.value ?? n * c.perUnit;
+      cap = c.steps[c.steps.length - 1].value;
+      atCap = value >= cap - 1e-6;
+      break;
+    }
+    case 'linked':
+      cap = c.limit;
+      value = Math.min(cap, n * c.perUnit + Math.min(n, ctx.otherUnits ?? 0) * c.perMatched);
+      atCap = value >= cap - 1e-6;
+      break;
+    case 'trade_off': {
+      const u = Math.min(n, c.maxUnits);
+      value = u * c.perUnit;
+      drawback = u * c.drawbackPerUnit;
+      cap = c.maxUnits * c.perUnit;
+      atCap = n >= c.maxUnits;
+      break;
+    }
+    case 'veteran':
+      cap = c.limit;
+      value = n > 0 ? Math.min(cap, n * c.perUnit + (ctx.wavesHeld ?? 0) * c.perWave) : 0;
+      atCap = value >= cap - 1e-6;
+      break;
+  }
+  return { effectiveValue: value, wholeSteps: Math.floor(value), fractionalRemainder: 0, cap, atCap, drawback };
+}
+
 /**
  * Evaluates a tower skill at a given boostTotal, handling fractional accumulation
  * (whole steps each time total reaches 1) and hard caps / 0% decay floors.
@@ -147,9 +215,11 @@ export function evaluateTowerSkill(
   skillId: SkillEffectKey,
   boostTotal: number,
   difficulty: DifficultyConfig,
+  ctx: SkillContext = {},
 ): SkillEvalResult {
   const def = TOWER_SKILLS[skillId];
   const scale = difficulty.skillMagnitudeScale;
+  if (def.curve) return evaluateCurve(def.curve, boostTotal * scale, ctx);
   const rawProgress = boostTotal * def.perBoostUnit * scale;
 
   if (def.capDirection === 'min' && typeof def.baseValue === 'number') {
@@ -218,10 +288,6 @@ export function getCompoundBase(entryId: string): number | undefined {
     case 'hash_efficiency':
     case 'hash_production':
       return 1;
-    case 'chain_bounces':
-      return ATTACK_MODIFIERS.chain.params.baseBounces ?? 1.5;
-    case 'chain_decay_reduction':
-      return ATTACK_MODIFIERS.chain.params.bounceDamageRatio ?? 0.75;
     default: {
       const def = TOWER_SKILLS[entryId as SkillEffectKey];
       return def?.compound ? 0 : undefined;
@@ -357,6 +423,7 @@ export function buildOfferCard(
   rarity: BannerRarity,
   difficulty: DifficultyConfig,
   cardSeq: number,
+  slots?: TowerSlotEntry[],
 ): BannerOfferCard {
   const boostDelta = getEntryRarityBoost(entryId, entryKind, rarity);
   const resultingTotal = Number((currentTotal + boostDelta).toFixed(4));
@@ -452,8 +519,9 @@ export function buildOfferCard(
       tags: def.tags,
     };
   }
-  const before = evaluateTowerSkill(skillId, currentTotal, difficulty);
-  const after = evaluateTowerSkill(skillId, resultingTotal, difficulty);
+  const ctx = getSkillContext(slots, skillId);
+  const before = evaluateTowerSkill(skillId, currentTotal, difficulty, ctx);
+  const after = evaluateTowerSkill(skillId, resultingTotal, difficulty, ctx);
 
   let wastesBeyondCap = false;
   let capWarningText: string | undefined;
@@ -464,7 +532,7 @@ export function buildOfferCard(
         def.capDirection === 'min'
           ? `At ${Math.round(after.cap * 100)}% floor — boost wasted`
           : `At cap — boost wasted`;
-    } else if (after.atCap) {
+    } else if (after.atCap && !def.curve) {
       const rawAfter =
         def.capDirection === 'min' && typeof def.baseValue === 'number'
           ? def.baseValue - resultingTotal * def.perBoostUnit * difficulty.skillMagnitudeScale
@@ -499,6 +567,7 @@ export function buildOfferCard(
     const gain = after.effectiveValue - before.effectiveValue;
     effectDeltaText = `+${gain.toFixed(2)} ${def.unitLabel}`;
   }
+  if (after.drawback) effectDeltaText += `, first hit -${Math.round((after.drawback - (before.drawback ?? 0)) * 100)}%`;
 
   return {
     id: `card-${cardSeq}-${entryId}`,
@@ -561,6 +630,7 @@ export function generateTowerBannerOffer(
         cardRarity,
         difficulty,
         nextSeq(),
+        slots,
       );
     });
     return {
@@ -758,6 +828,7 @@ export function generateTowerBannerOffer(
       token.rarity,
       difficulty,
       nextSeq(),
+      slots,
     ),
   );
 

@@ -14,6 +14,7 @@ import {
 import type { GameEngine, GameState } from '@/core/state';
 import { TARGETING_PRIORITIES, TOWER_TIER_CONFIG, getTierName, getTowerEnergyDraw, type TargetingPriority } from '@/data/towers';
 import {
+  CURVE_NAMES,
   GENERIC_STATS,
   GENERIC_STAT_IDS,
   TOWER_SKILLS,
@@ -26,7 +27,7 @@ import {
 } from '@/data/bannerRules';
 import { BANNER_RARITIES, type AutoPickFallback } from '@/data/banners';
 import { COMBAT_CONFIG } from '@/data/simulation';
-import { evaluateTowerSkill, getCompoundValue, isCompoundEntry } from '@/systems/bannerSystem';
+import { evaluateTowerSkill, getCompoundValue, getSkillContext, isCompoundEntry } from '@/systems/bannerSystem';
 import { MERGE_CONFIG, POOL_AURA_TEXT, getPoolAura, getSlotsForTier } from '@/data/pools';
 import { Section, Stat, fmt } from './ui';
 
@@ -156,7 +157,7 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                   }
                   const accent = getEntryAccent(slot.entryId, slot.kind);
                   const skillDef = slot.kind === 'skill' ? TOWER_SKILLS[slot.entryId as SkillEffectKey] : null;
-                  const skillEval = skillDef ? evaluateTowerSkill(skillDef.id, slot.boostTotal, state.difficultyConfig) : null;
+                  const skillEval = skillDef ? evaluateTowerSkill(skillDef.id, slot.boostTotal, state.difficultyConfig, getSkillContext(tower.slots, slot.entryId)) : null;
                   return (
                     <div
                       key={idx}
@@ -171,6 +172,9 @@ export function TowerPanel({ engine, state, onClose }: { engine: GameEngine; sta
                         <div className="mono text-[9px] text-[hsl(var(--muted-foreground))]">
                           {slot.kind === 'skill' ? (slot.mode === 'always_off' ? 'SKILL (OFF: set by you)' : slot.inactive ? 'SKILL (OFF: waiting for hash)' : 'SKILL (ON)') : 'STAT'} · Boost {slot.boostTotal}
                           {isCompoundEntry(slot.entryId) ? ` · ${getCompoundValue([slot], slot.entryId).toFixed(2)}` : ''}
+                          {skillDef?.curve && skillEval
+                            ? ` · ${CURVE_NAMES[skillDef.curve.kind]} · ${skillDef.unitLabel.includes('%') ? `${Math.round(skillEval.effectiveValue * 100)}%` : skillEval.effectiveValue.toFixed(2)}${skillEval.atCap ? ' (max)' : ''}`
+                            : ''}
                           {skillDef?.fractional && skillEval
                             ? ` · +${skillEval.wholeSteps} (${skillEval.effectiveValue.toFixed(2)})`
                             : ''}

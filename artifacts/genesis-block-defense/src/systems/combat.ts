@@ -15,7 +15,7 @@ import {
 } from '@/data/bannerRules';
 import type { AutoPickFallback, BannerToken } from '@/data/banners';
 import { COMBAT_CONFIG } from '@/data/simulation';
-import { evaluateTowerSkill, getCompoundValue, getWorkingSlots, type TowerSlotEntry } from './bannerSystem';
+import { evaluateTowerSkill, getSkillContext, getWorkingSlots, type TowerSlotEntry } from './bannerSystem';
 import { POOL_AURA_CONFIG, getPoolAura, poolHasNonce } from '@/data/pools';
 
 export interface ActiveDot {
@@ -40,6 +40,10 @@ export interface ActiveArmorShred {
 }
 
 export interface CombatEnemy {
+  /** Seconds left standing still (Arc's Paralyse). */
+  stunSec?: number;
+  /** Seconds until it can be stunned again. */
+  stunImmuneSec?: number;
   id: string;
   type: import('@/data/enemies').EnemyTypeId;
   x: number;
@@ -144,9 +148,10 @@ function getSlotSkillEval(
   skillId: SkillEffectKey,
   difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
 ) {
-  const slot = getWorkingSlots(tower).find((s) => s.kind === 'skill' && s.entryId === skillId);
+  const slots = getWorkingSlots(tower);
+  const slot = slots.find((s) => s.kind === 'skill' && s.entryId === skillId);
   if (!slot || isSkillRetired(skillId)) return null;
-  return evaluateTowerSkill(skillId, slot.boostTotal, difficulty);
+  return evaluateTowerSkill(skillId, slot.boostTotal, difficulty, getSkillContext(slots, skillId));
 }
 
 /**
@@ -209,6 +214,15 @@ export function getEffectiveSlow(slows: ActiveSlow[]): number {
     }
   }
   return Math.min(GLOBAL_MAX_SLOW, Math.max(0, strongest));
+}
+
+/** Seconds a stunned creep stops, and the time before it can be stunned again. Placeholders. */
+export const STUN_CONFIG = { durationSec: 0.5, immuneSec: 2 };
+
+export function applyStun(enemy: CombatEnemy): void {
+  if ((enemy.stunImmuneSec ?? 0) > 0) return;
+  enemy.stunSec = STUN_CONFIG.durationSec;
+  enemy.stunImmuneSec = STUN_CONFIG.durationSec + STUN_CONFIG.immuneSec;
 }
 
 export function applySlow(enemy: CombatEnemy, amount: number, durationSec: number): void {
@@ -349,7 +363,10 @@ export function resolveTowerAttack(
   if (heavySlugSkill) primaryMult += heavySlugSkill.effectiveValue;
   if (focusedCoreSkill) primaryMult += focusedCoreSkill.effectiveValue;
 
-  const rawHit = (isCrit ? stats.damage * stats.critMultiplier : stats.damage) * primaryMult;
+  const fullHit = (isCrit ? stats.damage * stats.critMultiplier : stats.damage) * primaryMult;
+  // Arc's Discharge moves damage from the first hit to the bounces.
+  const discharge = chainLevel > 0 ? getSlotSkillEval(tower, 'chain_discharge', difficulty) : null;
+  const rawHit = fullHit * (1 - (discharge?.drawback ?? 0));
 
   if (chainLevel === 0 && pierceLevel === 0) {
     callbacks.onVfx({
@@ -381,16 +398,23 @@ export function resolveTowerAttack(
     const jumpSkill = getSlotSkillEval(tower, 'chain_jump_range', difficulty);
     const forkSkill = getSlotSkillEval(tower, 'chain_fork_chance', difficulty);
     const staticSkill = getSlotSkillEval(tower, 'chain_static_slow', difficulty);
-    const arcDmgSkill = getSlotSkillEval(tower, 'chain_arc_damage', difficulty);
-    const groundSkill = getSlotSkillEval(tower, 'chain_grounding', difficulty);
+    const returnSkill = getSlotSkillEval(tower, 'chain_return_stroke', difficulty);
+    const stunSkill = getSlotSkillEval(tower, 'chain_paralyse', difficulty);
 
-    // Bounces (A6) and bounce damage (A7) are compounding stats: 1.5 and 0.75 before banners.
+    // Bounces (A6) and bounce damage (A7) are 1.5 and 0.75 before banners.
     // Whole bounces are guaranteed; the fraction is the chance of one more.
-    const bounceValue = getCompoundValue(getWorkingSlots(tower), 'chain_bounces');
+    const bounceValue = getSlotSkillEval(tower, 'chain_bounces', difficulty)?.effectiveValue ?? def.params.baseBounces ?? 1.5;
     const wholeBounces = Math.floor(bounceValue);
     const bounceCount = wholeBounces + (rng.chance(bounceValue - wholeBounces) ? 1 : 0);
-    const bounceRatio = Math.max(0, getCompoundValue(getWorkingSlots(tower), 'chain_decay_reduction'));
+    const bounceRatio = getSlotSkillEval(tower, 'chain_decay_reduction', difficulty)?.effectiveValue ?? def.params.bounceDamageRatio ?? 0.75;
     const jumpRangePx = stats.rangePx + (jumpSkill?.effectiveValue ?? 0) * HEX_SIZE * Math.sqrt(3);
+
+    /** Slow and stun land on every creep the lightning hits, the first one included. */
+    const shock = (e: CombatEnemy) => {
+      if (staticSkill && staticSkill.effectiveValue > 0) applySlow(e, staticSkill.effectiveValue, 1.5);
+      if (stunSkill && rng.chance(stunSkill.effectiveValue)) applyStun(e);
+    };
+    shock(primaryTarget);
 
     const visited = new Set<string>([primaryTarget.id]);
     const chainPoints: Point2D[] = [
@@ -399,7 +423,7 @@ export function resolveTowerAttack(
     ];
 
     let currentSource: Point2D = { x: primaryTarget.x, y: primaryTarget.y };
-    let currentDamage = rawHit * (1 + (arcDmgSkill?.effectiveValue ?? 0));
+    let currentDamage = fullHit * (1 + (discharge?.effectiveValue ?? 0));
     let anyForked = false;
 
     for (let b = 0; b < bounceCount; b++) {
@@ -413,19 +437,21 @@ export function resolveTowerAttack(
         )
         .sort((a, c) => distancePx(currentSource, c) - distancePx(currentSource, a));
 
-      if (candidates.length === 0) break;
+      if (candidates.length === 0) {
+        // Return Stroke: nothing new in reach, so the lightning strikes the first creep once more.
+        if (returnSkill && primaryTarget.alive) {
+          applyDirectDamage(primaryTarget, rawHit * returnSkill.effectiveValue, tower, stats, false, rng, callbacks, true, difficulty);
+          chainPoints.push({ x: primaryTarget.x, y: primaryTarget.y });
+        }
+        break;
+      }
 
       const doFork = forkSkill ? rng.chance(forkSkill.effectiveValue) : false;
       if (doFork) anyForked = true;
       const targetsThisBounce = doFork ? candidates.slice(0, 2) : [candidates[0]];
       for (const nextTarget of targetsThisBounce) {
         visited.add(nextTarget.id);
-        if (staticSkill && staticSkill.effectiveValue > 0) {
-          applySlow(nextTarget, staticSkill.effectiveValue, 1.5);
-        }
-        if (groundSkill && groundSkill.effectiveValue > 0) {
-          nextTarget.armor = Math.max(0, nextTarget.armor - groundSkill.effectiveValue);
-        }
+        shock(nextTarget);
         applyDirectDamage(nextTarget, currentDamage, tower, stats, false, rng, callbacks, true, difficulty);
         if (doFork && targetsThisBounce.length > 1 && nextTarget !== targetsThisBounce[0]) {
           callbacks.onVfx({

@@ -1307,6 +1307,7 @@ export class GameEngine {
   private finishWave(): void {
     this.state.phase = 'between_waves';
     this.state.summary.wavesCleared += 1;
+    for (const t of this.state.towers) for (const s of t.slots) s.wavesHeld = (s.wavesHeld ?? 0) + 1;
 
     const activeTile = this.state.activeWaveTileId
       ? this.tileMap.get(this.state.activeWaveTileId)

@@ -152,6 +152,9 @@ export type SkillEffectKey =
   | 'chain_overcharge'
   | 'chain_grounding'
   | 'chain_surge_speed'
+  | 'chain_return_stroke'
+  | 'chain_discharge'
+  | 'chain_paralyse'
   // Rail Penetration
   | 'pierce_count'
   | 'pierce_decay_reduction'
@@ -215,7 +218,29 @@ export type SkillEffectKey =
 /** Skill hash cost (placeholder): hash per wave for each boost unit on a skill, before Hash Efficiency. */
 export const SKILL_HASH_CONFIG = { costPerUnit: 25 };
 
+/** The seven growth curves (n = boost units on the banner). */
+export type GrowthCurve =
+  /** Each pick adds the same amount, up to a limit. */
+  | { kind: 'steady'; perUnit: number; limit: number }
+  /** Strong first picks; every unit closes `rate` of the gap that is left to the limit. */
+  | { kind: 'front_loaded'; base: number; limit: number; rate: number }
+  /** Little per unit, then jumps to a set value at each step. */
+  | { kind: 'milestone'; perUnit: number; steps: { at: number; value: number }[] }
+  /** Weak alone. Each unit matched by a unit on the tower's other banners adds `perMatched`. */
+  | { kind: 'linked'; perUnit: number; perMatched: number; limit: number }
+  /** Grows fast, but `drawback` grows with it. Both stop at `maxUnits`. */
+  | { kind: 'trade_off'; perUnit: number; drawbackPerUnit: number; maxUnits: number }
+  /** Grows every wave the banner is held. */
+  | { kind: 'veteran'; perUnit: number; perWave: number; limit: number };
+
+export const CURVE_NAMES: Record<GrowthCurve['kind'] | 'snowball', string> = {
+  snowball: 'Snowball', steady: 'Steady', front_loaded: 'Front-loaded', milestone: 'Milestone',
+  linked: 'Linked', trade_off: 'Trade-off', veteran: 'Veteran',
+};
+
 export interface TowerSkillDef {
+  /** How this banner grows. Without one, the older per-unit rules below apply. */
+  curve?: GrowthCurve;
   id: SkillEffectKey;
   towerType: AttackModifierId;
   name: string;
@@ -244,69 +269,54 @@ export interface TowerSkillDef {
 
 export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   // ==================== CHAIN LIGHTNING (10 skills) ====================
+  // Arc is an easy tower, so every Arc banner stops growing (plateaus). All limits are placeholders.
   chain_bounces: {
-    id: 'chain_bounces',
-    towerType: 'chain',
-    name: 'Bounces',
-    shortLabel: 'BOUNCE',
-    description: 'Arc stat A6, starts at 1.5. Each pick raises it by 10% of its current value per boost unit. The whole part is guaranteed bounces; the fraction is the chance of one more.',
-    accentHex: '#38bdf8',
-    tags: ['arc', 'multi'],
-    compound: true,
-    perBoostUnit: 0.1,
-    rarityTable: { common: 1, rare: 2, epic: 3, legendary: 5 },
-    unitLabel: 'bounces',
+    id: 'chain_bounces', towerType: 'chain', name: 'Bounces', shortLabel: 'BOUNCE',
+    description: 'Front-loaded. Lightning hits more creeps: starts at 1.5 bounces and gets close to 4. A fraction is the chance of one more.',
+    accentHex: '#38bdf8', tags: ['arc', 'multi'], perBoostUnit: 0.12,
+    curve: { kind: 'front_loaded', base: 1.5, limit: 4, rate: 0.12 }, unitLabel: 'bounces',
   },
   chain_decay_reduction: {
-    id: 'chain_decay_reduction',
-    towerType: 'chain',
-    name: 'Bounce Damage',
-    shortLabel: 'BNC DMG',
-    description: 'Arc stat A7, starts at 75%. Each bounce deals this share of the previous hit. Each pick raises it by 10% of its current value per boost unit.',
-    accentHex: '#0ea5e9',
-    tags: ['arc', 'amp'],
-    compound: true,
-    perBoostUnit: 0.1,
-    unitLabel: '%',
+    id: 'chain_decay_reduction', towerType: 'chain', name: 'Bounce Damage', shortLabel: 'BNC DMG',
+    description: 'Front-loaded. Each bounce deals 75% of the hit before it, and gets close to 100%.',
+    accentHex: '#0ea5e9', tags: ['arc', 'amp'], perBoostUnit: 0.1,
+    curve: { kind: 'front_loaded', base: 0.75, limit: 1, rate: 0.1 }, unitLabel: '%',
   },
   chain_jump_range: {
-    id: 'chain_jump_range',
-    towerType: 'chain',
-    name: 'Arc Reach',
-    shortLabel: 'REACH',
-    description: '+0.35 hex jump reach between chained targets per boost.',
-    accentHex: '#7dd3fc',
-    tags: ['arc', 'range'],
-    perBoostUnit: 0.35,
-    cap: 5.0,
-    capDirection: 'max',
-    unitLabel: 'hex',
+    id: 'chain_jump_range', towerType: 'chain', name: 'Arc Reach', shortLabel: 'REACH',
+    description: 'Steady. Lightning jumps 0.35 hex further per boost, up to 2.1.',
+    accentHex: '#7dd3fc', tags: ['arc', 'range'], perBoostUnit: 0.35,
+    curve: { kind: 'steady', perUnit: 0.35, limit: 2.1 }, unitLabel: 'hex',
   },
   chain_fork_chance: {
-    id: 'chain_fork_chance',
-    towerType: 'chain',
-    name: 'Fork Chance',
-    shortLabel: 'FORK',
-    description: '+10% chance per boost for each bounce to split into 2 arcs (max 100%).',
-    accentHex: '#bae6fd',
-    tags: ['arc', 'multi'],
-    perBoostUnit: 0.1,
-    cap: 1.0,
-    capDirection: 'max',
-    unitLabel: '%',
+    id: 'chain_fork_chance', towerType: 'chain', name: 'Fork Chance', shortLabel: 'FORK',
+    description: 'Milestone. 3% chance per boost for a bounce to split in two. Jumps to 60% at 6 boosts and 100% at 12.',
+    accentHex: '#bae6fd', tags: ['arc', 'multi'], perBoostUnit: 0.03,
+    curve: { kind: 'milestone', perUnit: 0.03, steps: [{ at: 6, value: 0.6 }, { at: 12, value: 1 }] }, unitLabel: '%',
   },
   chain_static_slow: {
-    id: 'chain_static_slow',
-    towerType: 'chain',
-    name: 'Static Shock',
-    shortLabel: 'STATIC',
-    description: 'Chained hits slow enemies by +6% per boost (max 60%).',
-    accentHex: '#60a5fa',
-    tags: ['control', 'arc'],
-    perBoostUnit: 0.06,
-    cap: 0.6,
-    capDirection: 'max',
-    unitLabel: '% slow',
+    id: 'chain_static_slow', towerType: 'chain', name: 'Static Shock', shortLabel: 'STATIC',
+    description: 'Front-loaded. Lightning slows every creep it hits, and gets close to 60%.',
+    accentHex: '#60a5fa', tags: ['control', 'arc'], perBoostUnit: 0.15,
+    curve: { kind: 'front_loaded', base: 0, limit: 0.6, rate: 0.15 }, unitLabel: '% slow',
+  },
+  chain_return_stroke: {
+    id: 'chain_return_stroke', towerType: 'chain', name: 'Return Stroke', shortLabel: 'RETURN',
+    description: 'Linked. With no new creep to jump to, lightning hits the first one again. 2% damage per boost, plus 10% for each boost matched by one on this tower\'s other banners (max 100%).',
+    accentHex: '#facc15', tags: ['arc', 'single'], perBoostUnit: 0.02,
+    curve: { kind: 'linked', perUnit: 0.02, perMatched: 0.1, limit: 1 }, unitLabel: '%',
+  },
+  chain_discharge: {
+    id: 'chain_discharge', towerType: 'chain', name: 'Discharge', shortLabel: 'DISCH',
+    description: 'Trade-off. Bounces deal 12% more per boost, but the first hit deals 6% less. Stops at 8 boosts.',
+    accentHex: '#f43f5e', tags: ['arc', 'amp'], perBoostUnit: 0.12,
+    curve: { kind: 'trade_off', perUnit: 0.12, drawbackPerUnit: 0.06, maxUnits: 8 }, unitLabel: '%',
+  },
+  chain_paralyse: {
+    id: 'chain_paralyse', towerType: 'chain', name: 'Paralyse', shortLabel: 'STUN',
+    description: 'Veteran. Each creep hit may stop for half a second: 1% per boost, plus 1% for every wave you hold this (max 20%). A creep cannot be stopped again for 2 seconds.',
+    accentHex: '#a78bfa', tags: ['arc', 'control'], perBoostUnit: 0.01,
+    curve: { kind: 'veteran', perUnit: 0.01, perWave: 0.01, limit: 0.2 }, unitLabel: '%',
   },
   chain_arc_damage: {
     id: 'chain_arc_damage',
@@ -1019,7 +1029,7 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
  * bounty). Stats now come from the rig tier, so these are never offered and have no effect.
  */
 export const RETIRED_SKILLS: ReadonlySet<SkillEffectKey> = new Set<SkillEffectKey>([
-  'chain_arc_damage', 'chain_conductor_crit', 'chain_overcharge', 'chain_surge_speed',
+  'chain_arc_damage', 'chain_conductor_crit', 'chain_overcharge', 'chain_surge_speed', 'chain_grounding',
   'pierce_armor_ignore', 'pierce_line_damage', 'pierce_shatter_crit', 'pierce_heavy_slug', 'pierce_velocity',
   'splash_focused_core',
   'dot_searing_amp', 'dot_ember_bounty',
@@ -1219,9 +1229,9 @@ const AUTHORED_COMBINATIONS: Record<string, AuthoredCombination> = {
     name: 'Storm Lattice',
     blurb: 'Rapidly branching lightning webs saturate dense waves.',
   },
-  [makeCombinationKey('chain', ['chain_static_slow', 'chain_grounding', 'range'])]: {
+  [makeCombinationKey('chain', ['chain_static_slow', 'chain_paralyse', 'chain_jump_range'])]: {
     name: 'Faraday Cage',
-    blurb: 'Pins down and strips armored packs across a wide perimeter.',
+    blurb: 'Pins creeps down across a wide perimeter.',
   },
   [makeCombinationKey('penetration', ['pierce_count', 'pierce_decay_reduction', 'damage'])]: {
     name: 'Gauss Lance',

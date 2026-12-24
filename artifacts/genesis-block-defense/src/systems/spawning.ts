@@ -191,6 +191,10 @@ export function tickEnemies(
     }
     enemy.slows = enemy.slows.filter((s) => s.remainingSec > 0);
 
+    const stunned = (enemy.stunSec ?? 0) > 0;
+    if (stunned) enemy.stunSec! -= dt;
+    if (enemy.stunImmuneSec) enemy.stunImmuneSec = Math.max(0, enemy.stunImmuneSec - dt);
+
     if (enemy.vuln) {
       enemy.vuln.remainingSec -= dt;
       if (enemy.vuln.remainingSec <= 0) enemy.vuln = null;
@@ -310,7 +314,7 @@ export function tickEnemies(
     }
 
     // 8. Move along waypoints
-    const slowFactor = 1 - getEffectiveSlow(enemy.slows);
+    const slowFactor = stunned ? 0 : 1 - getEffectiveSlow(enemy.slows);
     let moveRemaining = enemy.baseSpeed * slowFactor * dt;
 
     while (moveRemaining > 0 && enemy.waypointIdx < enemy.path.length) {

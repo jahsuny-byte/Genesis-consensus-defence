@@ -11,13 +11,15 @@ import {
   getSkillsForTowerType,
   isSkillRetired,
   isBannerLevel,
+  type SkillEffectKey,
   resolveCombinationInfo,
 } from '@/data/bannerRules';
 import { getRarityWeights } from '@/data/banners';
 import {
   buildOfferCard,
   evaluateGenericStat,
-  evaluateTowerSkill, compoundStatValue, getCompoundValue } from '@/systems/bannerSystem';
+  evaluateTowerSkill, compoundStatValue } from '@/systems/bannerSystem';
+import { STUN_CONFIG, applyStun, type CombatEnemy } from '@/systems/combat';
 
 function placeTestTower(engine: GameEngine, type: 'chain' | 'penetration' | 'splash' | 'aura' | 'dot' | 'armor_reduction' = 'chain', idx = 0) {
   const tile1 = engine.state.tiles[1];
@@ -65,9 +67,47 @@ describe('Banner Rules — Sections 1 to 5', () => {
     expect(compoundStatValue(0, 5, 0.1)).toBeCloseTo(0.15, 5);
     expect(compoundStatValue(0.11, 1, 0.1)).toBeCloseTo(0.121, 5);
     expect(compoundStatValue(1.5, 5, 0.1)).toBeCloseTo(2.25, 5);
-    expect(getCompoundValue([], 'chain_bounces')).toBeCloseTo(1.5, 5);
-    expect(getCompoundValue([], 'chain_decay_reduction')).toBeCloseTo(0.75, 5);
-    expect(getCompoundValue([{ entryId: 'chain_decay_reduction', kind: 'skill', boostTotal: 1, value: 0.825 }], 'chain_decay_reduction')).toBeCloseTo(0.825, 5);
+  });
+
+  it('Arc banner curves: each one grows its own way and every one plateaus', () => {
+    const d = DIFFICULTY_PRESETS.standard;
+    const v = (id: SkillEffectKey, n: number, ctx = {}) => evaluateTowerSkill(id, n, d, ctx).effectiveValue;
+    // Front-loaded: starts at the tower's own value and never passes the limit
+    expect(v('chain_bounces', 0)).toBeCloseTo(1.5, 5);
+    expect(v('chain_bounces', 6)).toBeCloseTo(2.84, 2);
+    expect(v('chain_bounces', 100)).toBeLessThanOrEqual(4);
+    expect(v('chain_decay_reduction', 0)).toBeCloseTo(0.75, 5);
+    expect(v('chain_decay_reduction', 6)).toBeCloseTo(0.87, 2);
+    // Steady, up to a limit
+    expect(v('chain_jump_range', 3)).toBeCloseTo(1.05, 5);
+    expect(v('chain_jump_range', 50)).toBeCloseTo(2.1, 5);
+    // Milestone
+    expect(v('chain_fork_chance', 5)).toBeCloseTo(0.15, 5);
+    expect(v('chain_fork_chance', 6)).toBeCloseTo(0.6, 5);
+    expect(v('chain_fork_chance', 12)).toBe(1);
+    // Linked: weak alone, strong when the other banners match it
+    expect(v('chain_return_stroke', 6)).toBeCloseTo(0.12, 5);
+    expect(v('chain_return_stroke', 6, { otherUnits: 6 })).toBeCloseTo(0.72, 5);
+    expect(v('chain_return_stroke', 50, { otherUnits: 50 })).toBe(1);
+    // Trade-off: the drawback grows with the gain
+    expect(evaluateTowerSkill('chain_discharge', 6, d)).toMatchObject({ effectiveValue: 0.72, drawback: 0.36 });
+    expect(evaluateTowerSkill('chain_discharge', 50, d)).toMatchObject({ effectiveValue: 0.96, drawback: 0.48 });
+    // Veteran: grows each wave it is held
+    expect(v('chain_paralyse', 6, { wavesHeld: 0 })).toBeCloseTo(0.06, 5);
+    expect(v('chain_paralyse', 6, { wavesHeld: 10 })).toBeCloseTo(0.16, 5);
+    expect(v('chain_paralyse', 6, { wavesHeld: 90 })).toBeCloseTo(0.2, 5);
+  });
+
+  it('a stun cannot be repeated until its immunity ends', () => {
+    const e = {} as CombatEnemy;
+    applyStun(e);
+    expect(e.stunSec).toBe(STUN_CONFIG.durationSec);
+    e.stunSec = 0;
+    applyStun(e);
+    expect(e.stunSec).toBe(0);
+    e.stunImmuneSec = 0;
+    applyStun(e);
+    expect(e.stunSec).toBe(STUN_CONFIG.durationSec);
   });
 
   it('awards level-up banners at levels [3, 6, 10, 15, 20, 25] and shifts rarity odds on higher waves', () => {
