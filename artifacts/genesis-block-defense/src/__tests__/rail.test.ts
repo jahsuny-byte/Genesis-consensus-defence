@@ -52,9 +52,9 @@ describe('Rail banners', () => {
     expect(hitCount(shoot([['pierce_heavy_slug', 6], ['pierce_count', 6]]))).toBe(2);
     expect(hitCount(shoot([['pierce_heavy_slug', 6], ['pierce_count', 12]]))).toBe(4);
     const speed = (n: number) => computeTowerStats(rail([['pierce_heavy_slug', n]])).attackSpeed / computeTowerStats(rail([])).attackSpeed;
-    expect(speed(1)).toBeCloseTo(0.75, 5);
-    expect(speed(8)).toBeCloseTo(0.4, 5);
-    expect(speed(20)).toBeCloseTo(0.4, 5);
+    expect(speed(1)).toBeCloseTo(0.88, 5);
+    expect(speed(8)).toBeCloseTo(0.74, 5);
+    expect(speed(20)).toBeCloseTo(0.74, 5);
   });
 
   it('knockback slides a creep back along its path, around corners, and has a cooldown', () => {

@@ -400,9 +400,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   pierce_heavy_slug: {
     id: 'pierce_heavy_slug', towerType: 'penetration', name: 'Heavy Slug', shortLabel: 'SLUG',
-    description: 'Trade-off. Knocks the creep back 0.25 hex per boost. A creep can be knocked back once every 2 seconds, 3 times in total. Rail gets 2 fewer pierces and shoots 20% slower, plus 5% per boost. Stops at 8 boosts.',
+    description: 'Trade-off. Knocks the creep back 0.25 hex per boost. A creep can be knocked back once every 2 seconds, 3 times in total. Rail gets 2 fewer pierces and shoots 10% slower, plus 2% per boost. Stops at 8 boosts.',
     accentHex: '#f43f5e', tags: ['control', 'single'], perBoostUnit: 0.25,
-    curve: { kind: 'trade_off', perUnit: 0.25, drawbackBase: 0.2, drawbackPerUnit: 0.05, drawbackLabel: 'attack speed', maxUnits: 8 }, unitLabel: 'hex',
+    curve: { kind: 'trade_off', perUnit: 0.25, drawbackBase: 0.1, drawbackPerUnit: 0.02, drawbackLabel: 'attack speed', maxUnits: 8 }, unitLabel: 'hex',
   },
   pierce_marksman: {
     id: 'pierce_marksman', towerType: 'penetration', name: 'Marksman', shortLabel: 'MARKS',
