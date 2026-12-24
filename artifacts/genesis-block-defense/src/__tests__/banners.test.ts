@@ -98,6 +98,27 @@ describe('Banner Rules — Sections 1 to 5', () => {
     expect(v('chain_paralyse', 6, { wavesHeld: 90 })).toBeCloseTo(0.2, 5);
   });
 
+  it('Thermal banner curves: Payload never plateaus, the rest do, and Heavy Shells trades away the direct hit', () => {
+    const d = DIFFICULTY_PRESETS.standard;
+    const v = (id: SkillEffectKey, n: number, ctx = {}) => evaluateTowerSkill(id, n, d, ctx).effectiveValue;
+    expect(v('splash_damage_ratio', 0)).toBe(1);
+    expect(v('splash_damage_ratio', 6)).toBeCloseTo(1.77, 2);
+    expect(v('splash_damage_ratio', 24) / v('splash_damage_ratio', 12)).toBeCloseTo(v('splash_damage_ratio', 12), 5);
+    expect(v('splash_radius', 50)).toBe(1);
+    expect(v('splash_cluster_bombs', 5)).toBeCloseTo(0.25, 5);
+    expect(v('splash_cluster_bombs', 6)).toBe(1);
+    expect(v('splash_cluster_bombs', 12)).toBe(3);
+    expect(v('splash_concussion_slow', 100)).toBeLessThanOrEqual(0.5);
+    expect(v('splash_shockwave', 6)).toBeCloseTo(0.12, 5);
+    expect(v('splash_shockwave', 6, { otherUnits: 12 })).toBeCloseTo(0.6, 5);
+    expect(v('splash_afterburn', 6, { wavesHeld: 90 })).toBeCloseTo(0.4, 5);
+    expect(v('splash_volatile_kills', 6)).toBeCloseTo(0.7, 2);
+
+    // Trade-off: blasts gain, the direct hit loses
+    expect(evaluateTowerSkill('splash_heavy_shells', 6, d)).toMatchObject({ effectiveValue: 1.2000000000000002, drawback: 0.30000000000000004 });
+    expect(evaluateTowerSkill('splash_heavy_shells', 50, d).drawback).toBeCloseTo(0.5, 5);
+  });
+
   it('a stun cannot be repeated until its immunity ends', () => {
     const e = {} as CombatEnemy;
     applyStun(e);

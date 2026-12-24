@@ -170,6 +170,9 @@ export function evaluateCurve(c: GrowthCurve, n: number, ctx: SkillContext = {})
   let atCap = false;
   let drawback: number | undefined;
   switch (c.kind) {
+    case 'snowball':
+      value = c.base * Math.pow(1 + c.rate, n);
+      break;
     case 'steady':
       cap = c.limit;
       value = Math.min(cap, n * c.perUnit);
@@ -567,7 +570,7 @@ export function buildOfferCard(
     const gain = after.effectiveValue - before.effectiveValue;
     effectDeltaText = `+${gain.toFixed(2)} ${def.unitLabel}`;
   }
-  if (after.drawback) effectDeltaText += `, first hit -${Math.round((after.drawback - (before.drawback ?? 0)) * 100)}%`;
+  if (after.drawback && def.curve?.kind === 'trade_off') effectDeltaText += `, ${def.curve.drawbackLabel} -${Math.round((after.drawback - (before.drawback ?? 0)) * 100)}%`;
 
   return {
     id: `card-${cardSeq}-${entryId}`,

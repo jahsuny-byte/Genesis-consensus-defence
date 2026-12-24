@@ -120,7 +120,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     name: 'Thermal Rig',
     shortLabel: 'THERMAL',
     description:
-      '1-hex blast deals 50% damage to nearby enemies. Upgrades expand radius and flatten damage falloff (density).',
+      'Slow, long-range shots. Each one blasts creeps within 1 hex for 50% damage. Needs the right banners to become strong.',
     ultimateName: 'Chain Detonation',
     ultimateDescription: 'Enemies killed by splash explode for a secondary blast.',
     maxLevel: 5,

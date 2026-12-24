@@ -366,7 +366,9 @@ export function resolveTowerAttack(
   const fullHit = (isCrit ? stats.damage * stats.critMultiplier : stats.damage) * primaryMult;
   // Arc's Discharge moves damage from the first hit to the bounces.
   const discharge = chainLevel > 0 ? getSlotSkillEval(tower, 'chain_discharge', difficulty) : null;
-  const rawHit = fullHit * (1 - (discharge?.drawback ?? 0));
+  // Thermal's Heavy Shells moves damage from the direct hit to the blasts.
+  const heavySkill = splashLevel > 0 ? getSlotSkillEval(tower, 'splash_heavy_shells', difficulty) : null;
+  const rawHit = fullHit * (1 - (discharge?.drawback ?? 0) - (heavySkill?.drawback ?? 0));
 
   if (chainLevel === 0 && pierceLevel === 0) {
     callbacks.onVfx({
@@ -557,17 +559,17 @@ export function resolveTowerAttack(
   if (splashLevel > 0) {
     const def = ATTACK_MODIFIERS.splash;
     const radiusSkill = getSlotSkillEval(tower, 'splash_radius', difficulty);
-    const densitySkill = getSlotSkillEval(tower, 'splash_density', difficulty);
+    const concussSkill = getSlotSkillEval(tower, 'splash_concussion_slow', difficulty);
     const payloadSkill = getSlotSkillEval(tower, 'splash_damage_ratio', difficulty);
     const clusterSkill = getSlotSkillEval(tower, 'splash_cluster_bombs', difficulty);
     const volatileSkill = getSlotSkillEval(tower, 'splash_volatile_kills', difficulty);
 
     const radiusHex = (def.params.splashRadiusHex ?? 1.0) + (radiusSkill?.effectiveValue ?? 0);
     const radiusPx = radiusHex * HEX_SIZE * Math.sqrt(3);
-    const baseSplashDmg = rawHit * ((def.params.splashDamageRatio ?? 0.5) + (payloadSkill?.effectiveValue ?? 0));
-    const edgeDecay = densitySkill ? densitySkill.effectiveValue : 0.5;
-    const density = Math.min(1, Math.max(0.25, 1 - edgeDecay));
-    const canChainExplode = Boolean(volatileSkill && volatileSkill.effectiveValue > 0);
+    const baseSplashDmg = fullHit * (def.params.splashDamageRatio ?? 0.5) * (payloadSkill?.effectiveValue ?? 1) * (1 + (heavySkill?.effectiveValue ?? 0));
+    const density = 0.5;
+    const detonation = volatileSkill?.effectiveValue ?? 0;
+    if (primaryTarget.alive && concussSkill) applySlow(primaryTarget, concussSkill.effectiveValue, CONCUSS_SEC);
 
     triggerSplash(
       { x: primaryTarget.x, y: primaryTarget.y },
@@ -580,11 +582,13 @@ export function resolveTowerAttack(
       allEnemies,
       rng,
       callbacks,
-      canChainExplode,
+      detonation,
       difficulty,
     );
 
-    const extraClusters = clusterSkill?.wholeSteps ?? 0;
+    // Whole blasts are guaranteed; the fraction is the chance of one more.
+    const clusters = clusterSkill?.effectiveValue ?? 0;
+    const extraClusters = Math.floor(clusters) + (rng.chance(clusters % 1) ? 1 : 0);
     for (let c = 0; c < extraClusters; c++) {
       triggerSplash(
         { x: primaryTarget.x + (c % 2 === 0 ? 18 : -18), y: primaryTarget.y + 12 },
@@ -597,16 +601,16 @@ export function resolveTowerAttack(
         allEnemies,
         rng,
         callbacks,
-        false,
+        0,
         difficulty,
       );
     }
 
-    if (primaryKilled && canChainExplode && volatileSkill) {
+    if (primaryKilled && detonation > 0) {
       triggerSplash(
         { x: primaryTarget.x, y: primaryTarget.y },
-        radiusPx * 0.65,
-        baseSplashDmg * (0.4 + volatileSkill.effectiveValue),
+        radiusPx,
+        baseSplashDmg * detonation,
         density,
         primaryTarget.id,
         tower,
@@ -614,12 +618,15 @@ export function resolveTowerAttack(
         allEnemies,
         rng,
         callbacks,
-        false,
+        0,
         difficulty,
       );
     }
   }
 }
+
+/** Seconds a Concussion slow lasts. Longer than the gap between Thermal's shots (about 2.5 s at tier 1). */
+const CONCUSS_SEC = 3;
 
 function triggerSplash(
   center: Point2D,
@@ -632,7 +639,8 @@ function triggerSplash(
   allEnemies: CombatEnemy[],
   rng: SeededRng,
   callbacks: CombatCallbacks,
-  canChainExplode: boolean,
+  /** Share of the blast damage a creep killed by it explodes for (0 = none). */
+  detonation: number,
   difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
 ): void {
   callbacks.onVfx({
@@ -645,7 +653,6 @@ function triggerSplash(
   });
 
   const concussSkill = getSlotSkillEval(tower, 'splash_concussion_slow', difficulty);
-  const shrapSkill = getSlotSkillEval(tower, 'splash_shrapnel_shred', difficulty);
   const shockSkill = getSlotSkillEval(tower, 'splash_shockwave', difficulty);
 
   const killedBySplash: CombatEnemy[] = [];
@@ -657,10 +664,7 @@ function triggerSplash(
       const falloff = 1 - (1 - density) * normalized * COMBAT_CONFIG.splashFalloffScale;
       const slowBonus = shockSkill && getEffectiveSlow(e.slows) > 0 ? 1 + shockSkill.effectiveValue : 1;
       if (concussSkill && concussSkill.effectiveValue > 0) {
-        applySlow(e, concussSkill.effectiveValue, 1.5);
-      }
-      if (shrapSkill && shrapSkill.effectiveValue > 0) {
-        e.armor = Math.max(0, e.armor - shrapSkill.effectiveValue * 0.35);
+        applySlow(e, concussSkill.effectiveValue, CONCUSS_SEC);
       }
       const killed = applyDirectDamage(
         e,
@@ -677,12 +681,12 @@ function triggerSplash(
     }
   }
 
-  if (canChainExplode) {
+  if (detonation > 0) {
     for (const dead of killedBySplash) {
       triggerSplash(
         { x: dead.x, y: dead.y },
-        radiusPx * 0.6,
-        baseDamage * 0.55,
+        radiusPx,
+        baseDamage * detonation,
         density,
         dead.id,
         tower,
@@ -690,7 +694,7 @@ function triggerSplash(
         allEnemies,
         rng,
         callbacks,
-        false,
+        0,
         difficulty,
       );
     }

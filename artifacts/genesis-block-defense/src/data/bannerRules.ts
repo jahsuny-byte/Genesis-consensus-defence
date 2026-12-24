@@ -177,6 +177,7 @@ export type SkillEffectKey =
   | 'splash_shrapnel_shred'
   | 'splash_shockwave'
   | 'splash_volatile_kills'
+  | 'splash_heavy_shells'
   // Consensus Aura
   | 'aura_slow_power'
   | 'aura_tick_damage'
@@ -220,6 +221,8 @@ export const SKILL_HASH_CONFIG = { costPerUnit: 25 };
 
 /** The seven growth curves (n = boost units on the banner). */
 export type GrowthCurve =
+  /** Each unit multiplies the current value. No limit. */
+  | { kind: 'snowball'; base: number; rate: number }
   /** Each pick adds the same amount, up to a limit. */
   | { kind: 'steady'; perUnit: number; limit: number }
   /** Strong first picks; every unit closes `rate` of the gap that is left to the limit. */
@@ -229,11 +232,11 @@ export type GrowthCurve =
   /** Weak alone. Each unit matched by a unit on the tower's other banners adds `perMatched`. */
   | { kind: 'linked'; perUnit: number; perMatched: number; limit: number }
   /** Grows fast, but `drawback` grows with it. Both stop at `maxUnits`. */
-  | { kind: 'trade_off'; perUnit: number; drawbackPerUnit: number; maxUnits: number }
+  | { kind: 'trade_off'; perUnit: number; drawbackPerUnit: number; drawbackLabel: string; maxUnits: number }
   /** Grows every wave the banner is held. */
   | { kind: 'veteran'; perUnit: number; perWave: number; limit: number };
 
-export const CURVE_NAMES: Record<GrowthCurve['kind'] | 'snowball', string> = {
+export const CURVE_NAMES: Record<GrowthCurve['kind'], string> = {
   snowball: 'Snowball', steady: 'Steady', front_loaded: 'Front-loaded', milestone: 'Milestone',
   linked: 'Linked', trade_off: 'Trade-off', veteran: 'Veteran',
 };
@@ -310,7 +313,7 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     id: 'chain_discharge', towerType: 'chain', name: 'Discharge', shortLabel: 'DISCH',
     description: 'Trade-off. Bounces deal 12% more per boost, but the first hit deals 6% less. Stops at 8 boosts.',
     accentHex: '#f43f5e', tags: ['arc', 'amp'], perBoostUnit: 0.12,
-    curve: { kind: 'trade_off', perUnit: 0.12, drawbackPerUnit: 0.06, maxUnits: 8 }, unitLabel: '%',
+    curve: { kind: 'trade_off', perUnit: 0.12, drawbackPerUnit: 0.06, drawbackLabel: 'first hit', maxUnits: 8 }, unitLabel: '%',
   },
   chain_paralyse: {
     id: 'chain_paralyse', towerType: 'chain', name: 'Paralyse', shortLabel: 'STUN',
@@ -503,18 +506,54 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
 
   // ==================== THERMAL SPLASH (10 skills) ====================
+  // Thermal is a harder tower: a slow start, then Payload (Snowball) never plateaus. All numbers are placeholders.
+  splash_damage_ratio: {
+    id: 'splash_damage_ratio', towerType: 'splash', name: 'Payload', shortLabel: 'PAYLOAD',
+    description: 'Snowball. Each boost multiplies blast damage by 1.1. It has no limit.',
+    accentHex: '#ea580c', tags: ['aoe', 'amp'], perBoostUnit: 0.1,
+    curve: { kind: 'snowball', base: 1, rate: 0.1 }, unitLabel: '% blast',
+  },
   splash_radius: {
-    id: 'splash_radius',
-    towerType: 'splash',
-    name: 'Blast Radius',
-    shortLabel: 'RADIUS',
-    description: '+0.22 hex explosion radius per boost (max +3.0 hex).',
-    accentHex: '#f97316',
-    tags: ['aoe', 'range'],
-    perBoostUnit: 0.22,
-    cap: 3.0,
-    capDirection: 'max',
-    unitLabel: 'hex',
+    id: 'splash_radius', towerType: 'splash', name: 'Blast Radius', shortLabel: 'RADIUS',
+    description: 'Steady. Blasts reach 0.08 hex further per boost, up to 1.',
+    accentHex: '#f97316', tags: ['aoe', 'range'], perBoostUnit: 0.08,
+    curve: { kind: 'steady', perUnit: 0.08, limit: 1 }, unitLabel: 'hex',
+  },
+  splash_cluster_bombs: {
+    id: 'splash_cluster_bombs', towerType: 'splash', name: 'Cluster Shells', shortLabel: 'CLUSTER',
+    description: 'Milestone. 5% chance per boost of an extra small blast. Jumps to 1 every shot at 6 boosts and 3 at 12.',
+    accentHex: '#f59e0b', tags: ['aoe', 'multi'], perBoostUnit: 0.05,
+    curve: { kind: 'milestone', perUnit: 0.05, steps: [{ at: 6, value: 1 }, { at: 12, value: 3 }] }, unitLabel: 'blasts',
+  },
+  splash_concussion_slow: {
+    id: 'splash_concussion_slow', towerType: 'splash', name: 'Concussion', shortLabel: 'CONCUSS',
+    description: 'Front-loaded. Slows every creep hit, and gets close to 50%.',
+    accentHex: '#60a5fa', tags: ['aoe', 'control'], perBoostUnit: 0.12,
+    curve: { kind: 'front_loaded', base: 0, limit: 0.5, rate: 0.12 }, unitLabel: '% slow',
+  },
+  splash_shockwave: {
+    id: 'splash_shockwave', towerType: 'splash', name: 'Shockwave', shortLabel: 'WAVE',
+    description: 'Linked. More blast damage to slowed creeps (any tower can slow them). 2% per boost, plus 8% for each boost matched by one on this tower\'s other banners (max 200%).',
+    accentHex: '#818cf8', tags: ['control', 'amp'], perBoostUnit: 0.02,
+    curve: { kind: 'linked', perUnit: 0.02, perMatched: 0.08, limit: 2 }, unitLabel: '%',
+  },
+  splash_heavy_shells: {
+    id: 'splash_heavy_shells', towerType: 'splash', name: 'Heavy Shells', shortLabel: 'HEAVY',
+    description: 'Trade-off. Blasts deal 20% more per boost, but the creep hit directly takes 5% less. Stops at 10 boosts.',
+    accentHex: '#f43f5e', tags: ['aoe', 'amp'], perBoostUnit: 0.2,
+    curve: { kind: 'trade_off', perUnit: 0.2, drawbackPerUnit: 0.05, drawbackLabel: 'direct hit', maxUnits: 10 }, unitLabel: '%',
+  },
+  splash_afterburn: {
+    id: 'splash_afterburn', towerType: 'splash', name: 'Thermite', shortLabel: 'BURN',
+    description: 'Veteran. Every creep hit burns for 3 seconds: 2% of the hit per second for each boost, plus 1% for every wave you hold this (max 40%).',
+    accentHex: '#10b981', tags: ['aoe', 'dot'], perBoostUnit: 0.02,
+    curve: { kind: 'veteran', perUnit: 0.02, perWave: 0.01, limit: 0.4 }, unitLabel: '%/s',
+  },
+  splash_volatile_kills: {
+    id: 'splash_volatile_kills', towerType: 'splash', name: 'Chain Detonation', shortLabel: 'DETONATE',
+    description: 'Front-loaded. Creeps killed by a shot explode for a share of its blast damage, which gets close to 150%.',
+    accentHex: '#f97316', tags: ['aoe', 'multi'], perBoostUnit: 0.1,
+    curve: { kind: 'front_loaded', base: 0, limit: 1.5, rate: 0.1 }, unitLabel: '%',
   },
   splash_density: {
     id: 'splash_density',
@@ -529,53 +568,6 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     cap: 0,
     capDirection: 'min',
     unitLabel: '% decay',
-  },
-  splash_damage_ratio: {
-    id: 'splash_damage_ratio',
-    towerType: 'splash',
-    name: 'Payload',
-    shortLabel: 'PAYLOAD',
-    description: '+10% splash damage ratio per boost.',
-    accentHex: '#ea580c',
-    tags: ['aoe', 'amp'],
-    perBoostUnit: 0.1,
-    unitLabel: '%',
-  },
-  splash_afterburn: {
-    id: 'splash_afterburn',
-    towerType: 'splash',
-    name: 'Thermite Burn',
-    shortLabel: 'BURN',
-    description: 'Splash ignites enemies for +10% hit damage/sec DoT per boost.',
-    accentHex: '#10b981',
-    tags: ['aoe', 'dot'],
-    perBoostUnit: 0.1,
-    unitLabel: '%/s',
-  },
-  splash_concussion_slow: {
-    id: 'splash_concussion_slow',
-    towerType: 'splash',
-    name: 'Concussion',
-    shortLabel: 'CONCUSS',
-    description: 'Blast wave slows enemies by +6% per boost (max 60%).',
-    accentHex: '#60a5fa',
-    tags: ['aoe', 'control'],
-    perBoostUnit: 0.06,
-    cap: 0.6,
-    capDirection: 'max',
-    unitLabel: '% slow',
-  },
-  splash_cluster_bombs: {
-    id: 'splash_cluster_bombs',
-    towerType: 'splash',
-    name: 'Cluster Shells',
-    shortLabel: 'CLUSTER',
-    description: 'Adds secondary bomblets (fractional progress builds whole bomblets).',
-    accentHex: '#f59e0b',
-    tags: ['aoe', 'multi'],
-    fractional: true,
-    perBoostUnit: 0.35,
-    unitLabel: 'shells',
   },
   splash_focused_core: {
     id: 'splash_focused_core',
@@ -598,28 +590,6 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     tags: ['aoe', 'shred'],
     perBoostUnit: 1.5,
     unitLabel: 'armor',
-  },
-  splash_shockwave: {
-    id: 'splash_shockwave',
-    towerType: 'splash',
-    name: 'Shockwave',
-    shortLabel: 'WAVE',
-    description: '+12% bonus blast damage against slowed enemies per boost.',
-    accentHex: '#818cf8',
-    tags: ['control', 'amp'],
-    perBoostUnit: 0.12,
-    unitLabel: '%',
-  },
-  splash_volatile_kills: {
-    id: 'splash_volatile_kills',
-    towerType: 'splash',
-    name: 'Chain Detonation',
-    shortLabel: 'DETONATE',
-    description: 'Enemies killed by splash explode for +25% damage per boost.',
-    accentHex: '#f97316',
-    tags: ['aoe', 'multi'],
-    perBoostUnit: 0.25,
-    unitLabel: '%',
   },
 
   // ==================== CONSENSUS AURA (10 skills) ====================
@@ -1031,7 +1001,7 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
 export const RETIRED_SKILLS: ReadonlySet<SkillEffectKey> = new Set<SkillEffectKey>([
   'chain_arc_damage', 'chain_conductor_crit', 'chain_overcharge', 'chain_surge_speed', 'chain_grounding',
   'pierce_armor_ignore', 'pierce_line_damage', 'pierce_shatter_crit', 'pierce_heavy_slug', 'pierce_velocity',
-  'splash_focused_core',
+  'splash_focused_core', 'splash_density', 'splash_shrapnel_shred',
   'dot_searing_amp', 'dot_ember_bounty',
   'shred_sunder_dmg', 'shred_brittle_crit', 'shred_breach_bounty',
   'relay_far_shot', 'relay_reach', 'relay_cadence',
@@ -1241,11 +1211,11 @@ const AUTHORED_COMBINATIONS: Record<string, AuthoredCombination> = {
     name: 'Zero-Day Rail',
     blurb: 'Armor-piercing critical slugs engineered to erase bosses.',
   },
-  [makeCombinationKey('splash', ['splash_radius', 'splash_density', 'damage'])]: {
+  [makeCombinationKey('splash', ['splash_radius', 'splash_damage_ratio', 'splash_heavy_shells'])]: {
     name: 'Thermobaric Core',
-    blurb: 'Massive flat-damage blasts turn choke points into craters.',
+    blurb: 'Massive blasts turn choke points into craters.',
   },
-  [makeCombinationKey('splash', ['splash_cluster_bombs', 'splash_afterburn', 'attack_speed'])]: {
+  [makeCombinationKey('splash', ['splash_cluster_bombs', 'splash_afterburn', 'splash_volatile_kills'])]: {
     name: 'Napalm Battery',
     blurb: 'Blankets the lane in overlapping cluster shells and lingering thermite.',
   },
