@@ -71,7 +71,7 @@ export function getTowerTypeDpsFactor(type: AttackModifierId, others: number): n
     }
     case 'dot':
       // Burn ticks a % of hit damage per second while it refreshes.
-      return 1 + (p.dotPercentPerSec ?? 0.2) / Math.max(0.1, BASE_TOWER_CONFIG.baseAttackSpeed);
+      return 1 + (p.dotPercentPerSec ?? 0.4) / Math.max(0.1, BASE_TOWER_CONFIG.baseAttackSpeed);
     default:
       return 1;
   }

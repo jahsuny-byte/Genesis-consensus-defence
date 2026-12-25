@@ -158,7 +158,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     name: 'Burn Rig',
     shortLabel: 'BURN',
     description:
-      'Applies 20% hit damage/sec for 3s (refreshes, no stack). DoT ignores half of enemy armor.',
+      'Hits set creeps on fire: 40% of the hit per second for 3 seconds. Fire ignores half of armor. Another hit renews the fire.',
     ultimateName: 'Mempool Contagion',
     ultimateDescription: 'Burning enemies spread their burn to nearby targets on death.',
     maxLevel: 5,
@@ -167,7 +167,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     color: 0x10b981,
     accentHex: '#10b981',
     params: {
-      dotPercentPerSec: 0.2,
+      dotPercentPerSec: 0.4,
       dotPercentPerLevel: 0.08,
       dotDurationSec: 3.0,
       dotSpreadRadiusHex: 1.6,

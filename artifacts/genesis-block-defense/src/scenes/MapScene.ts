@@ -816,7 +816,7 @@ export class MapScene extends Phaser.Scene {
         g.lineStyle(2, INK.cyan, 0.85);
         g.strokeCircle(enemy.x, enemy.y, r + 3);
       }
-      if (enemy.dot) {
+      if (enemy.dots.length > 0) {
         g.lineStyle(1.5, INK.vermilion, 0.7);
         g.strokeCircle(enemy.x, enemy.y, r + 4.5);
         if (Math.random() < 0.35) {

@@ -80,6 +80,7 @@ import {
   distancePx,
   resolvePoolAura,
   resolveTowerAttack,
+  spreadBurns,
   type CombatEnemy,
   type CombatTower,
 } from '@/systems/combat';
@@ -1091,18 +1092,8 @@ export class GameEngine {
       }
     }
 
-    // DoT ultimate: spread burn to nearby enemies on death
-    if (enemy.dot && enemy.dot.spreadOnDeath) {
-      for (const other of this.state.enemies) {
-        if (!other.alive || other.id === enemy.id) continue;
-        if (distancePx(enemy, other) <= enemy.dot.spreadRadiusPx) {
-          other.dot = {
-            ...enemy.dot,
-            remainingSec: 3.0,
-          };
-        }
-      }
-    }
+    // Contagion: its burns jump to nearby creeps and stack
+    spreadBurns(enemy, this.state.enemies);
 
     // Hard Fork: splits into two 50% HP copies on death
     if (def.flags.splits && !enemy.isClone) {

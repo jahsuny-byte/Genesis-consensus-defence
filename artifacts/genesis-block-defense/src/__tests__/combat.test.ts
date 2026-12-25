@@ -187,13 +187,13 @@ describe('combat damage, armor, evasion, and slow math', () => {
       false,
     );
     boss.hp = 1;
-    boss.dot = {
+    boss.dots = [{
+      id: 'b',
       damagePerSec: 1000,
       remainingSec: 2,
-      spreadOnDeath: false,
       spreadRadiusPx: 0,
       sourceTowerId: nearTowerA.id,
-    };
+    }];
 
     engine.state.phase = 'wave_active';
     engine.state.enemies.push(boss);

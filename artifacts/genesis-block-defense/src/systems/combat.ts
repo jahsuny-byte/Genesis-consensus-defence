@@ -18,12 +18,81 @@ import { COMBAT_CONFIG } from '@/data/simulation';
 import { evaluateTowerSkill, getSkillContext, getWorkingSlots, type TowerSlotEntry } from './bannerSystem';
 import { POOL_AURA_CONFIG, getPoolAura, poolHasNonce } from '@/data/pools';
 
+/** One burn on a creep. A creep can carry several, and each one ticks on its own. */
 export interface ActiveDot {
+  /** Kept when Contagion passes the burn on, so the same burn never stacks twice on one creep. */
+  id: string;
+  /** Damage per second before armor. */
   damagePerSec: number;
   remainingSec: number;
-  spreadOnDeath: boolean;
+  /** Contagion: how far it spreads when the creep dies. 0 = it does not spread. */
   spreadRadiusPx: number;
   sourceTowerId: string;
+  /** Came from a dying creep instead of a hit. */
+  caught?: boolean;
+  /** Smolder: share of extra damage gained for every second it has burned. */
+  growth?: number;
+  ageSec?: number;
+  /** Acidic Hash: armor the creep loses while this burns. */
+  armorLoss?: number;
+}
+
+/** Burn constants. Placeholders. */
+export const BURN_CONFIG = {
+  /** Smolder stops growing after this many seconds. */
+  growthSec: 6,
+  /** Seconds a burn lasts on a creep that caught it from another. */
+  caughtSec: 3,
+  /** Most burns a creep can catch from others. The strongest ones stay. */
+  maxCaught: 5,
+};
+
+export function burnDamagePerSec(b: ActiveDot): number {
+  return b.damagePerSec * (1 + (b.growth ?? 0) * Math.min(BURN_CONFIG.growthSec, b.ageSec ?? 0));
+}
+
+/** Armor after Acidic Hash. */
+export function getBurnedArmor(enemy: CombatEnemy): number {
+  let loss = 0;
+  for (const b of enemy.dots) loss = Math.max(loss, b.armorLoss ?? 0);
+  return Math.max(0, enemy.armor - loss);
+}
+
+/** A hit adds a burn until `maxBurns` from hits are on the creep. After that it renews them and lifts the weakest. */
+export function applyBurn(enemy: CombatEnemy, burn: Omit<ActiveDot, 'id'>, maxBurns: number): void {
+  const own = enemy.dots.filter((b) => !b.caught);
+  for (const b of own) {
+    b.remainingSec = Math.max(b.remainingSec, burn.remainingSec);
+    b.spreadRadiusPx = Math.max(b.spreadRadiusPx, burn.spreadRadiusPx);
+    b.growth = Math.max(b.growth ?? 0, burn.growth ?? 0);
+    b.armorLoss = Math.max(b.armorLoss ?? 0, burn.armorLoss ?? 0);
+  }
+  if (own.length < maxBurns) {
+    enemy.dots.push({ ...burn, id: `${enemy.id}:${own.length}` });
+    return;
+  }
+  const weakest = own.reduce((a, b) => (b.damagePerSec < a.damagePerSec ? b : a));
+  if (burn.damagePerSec > weakest.damagePerSec) {
+    weakest.damagePerSec = burn.damagePerSec;
+    weakest.sourceTowerId = burn.sourceTowerId;
+  }
+}
+
+/** Contagion: a dying creep's burns stack on top of whatever its neighbours already carry. */
+export function spreadBurns(dead: CombatEnemy, enemies: CombatEnemy[]): void {
+  for (const burn of dead.dots) {
+    if (burn.spreadRadiusPx <= 0) continue;
+    for (const other of enemies) {
+      if (!other.alive || other.id === dead.id || distancePx(dead, other) > burn.spreadRadiusPx) continue;
+      if (other.dots.some((b) => b.id === burn.id)) continue;
+      other.dots.push({ ...burn, caught: true, remainingSec: BURN_CONFIG.caughtSec });
+      const caught = other.dots.filter((b) => b.caught);
+      if (caught.length > BURN_CONFIG.maxCaught) {
+        const weakest = caught.reduce((a, b) => (burnDamagePerSec(b) < burnDamagePerSec(a) ? b : a));
+        other.dots.splice(other.dots.indexOf(weakest), 1);
+      }
+    }
+  }
 }
 
 export interface ActiveSlow {
@@ -82,7 +151,8 @@ export interface CombatEnemy {
   hasTeleported: boolean;
   hasDuplicated: boolean;
   droneSpawnTimer: number;
-  dot: ActiveDot | null;
+  /** Burns on this creep. */
+  dots: ActiveDot[];
   slows: ActiveSlow[];
   armorShred: ActiveArmorShred | null;
   /** Takes extra damage from all towers (Static pool aura, Relay mark). */
@@ -765,7 +835,7 @@ function applyDirectDamage(
   tower: CombatTower,
   stats: TowerEffectiveStats,
   isCrit: boolean,
-  _rng: SeededRng,
+  rng: SeededRng,
   callbacks: CombatCallbacks,
   applyOnHitEffects: boolean,
   difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
@@ -817,9 +887,10 @@ function applyDirectDamage(
   const sabotSkill = getSlotSkillEval(tower, 'pierce_armor_ignore', difficulty);
   // Corruption and Sabot Tip stack: both ignore a share of armor (max 100%).
   const armorIgnored = Math.min(1, (stats.corruption ?? 0) + (sabotSkill?.effectiveValue ?? 0));
-  const effectiveEnemyArmor = enemy.armor * Math.max(0, 1 - armorIgnored);
+  const effectiveEnemyArmor = getBurnedArmor(enemy) * Math.max(0, 1 - armorIgnored);
 
-  let finalDamage = calculateMitigatedDamage(rawDamage, effectiveEnemyArmor, false, enemy.armorShred);
+  const afterArmor = calculateMitigatedDamage(rawDamage, effectiveEnemyArmor, false, enemy.armorShred);
+  let finalDamage = afterArmor;
 
   // Vulnerability (Static aura, Relay mark)
   if (enemy.vuln && enemy.vuln.remainingSec > 0) finalDamage *= 1 + enemy.vuln.amount;
@@ -843,7 +914,7 @@ function applyDirectDamage(
 
   // Flashpoint burst if re-hitting burning target
   const flashSkill = getSlotSkillEval(tower, 'dot_volatile_pop', difficulty);
-  if (applyOnHitEffects && flashSkill && enemy.dot) {
+  if (applyOnHitEffects && flashSkill && enemy.dots.length > 0) {
     finalDamage *= 1 + flashSkill.effectiveValue;
   }
 
@@ -869,41 +940,33 @@ function applyDirectDamage(
   if (applyOnHitEffects && (dotLevel > 0 || afterburnSkill || corrosionSkill)) {
     const def = ATTACK_MODIFIERS.dot;
     const powerSkill = getSlotSkillEval(tower, 'dot_burn_power', difficulty);
-    const durSkill = getSlotSkillEval(tower, 'dot_duration', difficulty);
-    const spreadSkill = getSlotSkillEval(tower, 'dot_spread_radius', difficulty);
-    const smolderSkill = getSlotSkillEval(tower, 'dot_smolder_tick', difficulty);
-    const cautSkill = getSlotSkillEval(tower, 'dot_cauterize_slow', difficulty);
-
+    const flashFire = getSlotSkillEval(tower, 'dot_flash_fire', difficulty);
     const pct =
-      (dotLevel > 0 ? def.params.dotPercentPerSec ?? 0.2 : 0) +
-      (powerSkill?.effectiveValue ?? 0) +
-      (smolderSkill?.effectiveValue ?? 0) +
+      (dotLevel > 0 ? def.params.dotPercentPerSec ?? 0.4 : 0) * (powerSkill?.effectiveValue ?? 1) * (1 + (flashFire?.effectiveValue ?? 0)) +
       (afterburnSkill?.effectiveValue ?? 0) +
       (corrosionSkill?.effectiveValue ?? 0);
 
     if (pct > 0) {
-      const dps = Math.max(1, finalDamage * pct);
+      // Burn starts from the hit before armor; armor is applied once, on the burn itself (at half strength).
+      const hitBeforeArmor = afterArmor > 0 ? rawDamage * (finalDamage / afterArmor) : 0;
+      const spreadSkill = getSlotSkillEval(tower, 'dot_spread_radius', difficulty);
       const duration =
-        (def.params.dotDurationSec ?? 3.0) +
-        (durSkill?.effectiveValue ?? 0) +
-        (smolderSkill ? 1.0 : 0);
-      const spreadOnDeath = Boolean(spreadSkill && spreadSkill.effectiveValue > 0);
-      const spreadRadiusPx =
-        ((def.params.dotSpreadRadiusHex ?? 1.6) + (spreadSkill?.effectiveValue ?? 0)) *
-        HEX_SIZE *
-        Math.sqrt(3);
-
-      if (cautSkill && cautSkill.effectiveValue > 0) {
-        applySlow(enemy, cautSkill.effectiveValue, 1.4);
-      }
-
-      enemy.dot = {
-        damagePerSec: enemy.dot ? Math.max(enemy.dot.damagePerSec, dps) : dps,
-        remainingSec: duration,
-        spreadOnDeath: spreadOnDeath || Boolean(enemy.dot?.spreadOnDeath),
-        spreadRadiusPx,
-        sourceTowerId: tower.id,
-      };
+        ((def.params.dotDurationSec ?? 3.0) + (getSlotSkillEval(tower, 'dot_duration', difficulty)?.effectiveValue ?? 0)) *
+        (1 - (flashFire?.drawback ?? 0));
+      const spreadHex = spreadSkill ? (def.params.dotSpreadRadiusHex ?? 1.6) + spreadSkill.effectiveValue : 0;
+      const extraBurns = getSlotSkillEval(tower, 'dot_stack_cap', difficulty)?.effectiveValue ?? 0;
+      applyBurn(
+        enemy,
+        {
+          damagePerSec: Math.max(1, hitBeforeArmor * pct),
+          remainingSec: duration,
+          spreadRadiusPx: spreadHex * HEX_SIZE * Math.sqrt(3),
+          sourceTowerId: tower.id,
+          growth: getSlotSkillEval(tower, 'dot_smolder_tick', difficulty)?.effectiveValue ?? 0,
+          armorLoss: getSlotSkillEval(tower, 'dot_armor_pierce', difficulty)?.effectiveValue ?? 0,
+        },
+        1 + Math.floor(extraBurns + 1e-9) + (extraBurns % 1 > 0 && rng.chance(extraBurns % 1) ? 1 : 0),
+      );
     }
   }
 

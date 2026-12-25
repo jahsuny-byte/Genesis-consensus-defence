@@ -15,10 +15,12 @@ import { buildFullPixelPath } from './pathing';
 import {
   KNOCKBACK_CONFIG,
   slideBack,
+  burnDamagePerSec,
   calculateMitigatedDamage,
   distancePx,
   getEffectiveSlow,
   type CombatEnemy,
+  getBurnedArmor,
 } from './combat';
 import type { VisualEffect } from '@/core/events';
 
@@ -140,7 +142,7 @@ export function createEnemyInstance(
     hasTeleported: false,
     hasDuplicated: false,
     droneSpawnTimer: def.spawnIntervalSec ?? 3.5,
-    dot: null,
+    dots: [],
     slows: [],
     armorShred: null,
   };
@@ -210,15 +212,17 @@ export function tickEnemies(
       }
     }
 
-    // 3. Apply DoT tick (ignores half of armor)
-    if (enemy.dot) {
-      const tickRaw = enemy.dot.damagePerSec * dt;
-      const dmg = calculateMitigatedDamage(tickRaw, enemy.armor, true, enemy.armorShred);
-      enemy.hp -= dmg;
-      enemy.dot.remainingSec -= dt;
-      if (enemy.dot.remainingSec <= 0) {
-        enemy.dot = null;
+    // 3. Burns: armor counts at half strength, against the whole burn per second
+    if (enemy.dots.length > 0) {
+      let perSec = 0;
+      for (const b of enemy.dots) {
+        perSec += burnDamagePerSec(b);
+        b.ageSec = (b.ageSec ?? 0) + dt;
+        b.remainingSec -= dt;
       }
+      enemy.hp -= calculateMitigatedDamage(perSec, getBurnedArmor(enemy), true, enemy.armorShred) * dt;
+      // A creep killed by its last tick keeps its burns, so Contagion can still pass them on.
+      if (enemy.hp > 0) enemy.dots = enemy.dots.filter((b) => b.remainingSec > 0);
       if (enemy.hp <= 0) {
         enemy.hp = 0;
         enemy.alive = false;
