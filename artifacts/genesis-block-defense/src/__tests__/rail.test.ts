@@ -38,7 +38,7 @@ function shoot(slots: [string, number][], n = 10) {
 }
 const hitCount = (d: number[]) => d.filter((x) => x > 0).length;
 
-describe('Rail banners', () => {
+describe('Drill banners', () => {
   it('pierces one creep for half damage, and more with banners', () => {
     const base = shoot([]);
     expect(hitCount(base)).toBe(2);
@@ -47,7 +47,7 @@ describe('Rail banners', () => {
     expect(hitCount(shoot([['pierce_count', 12]]))).toBe(6);
   });
 
-  it('Heavy Slug takes 2 pierces away but blocks no banner', () => {
+  it('Hammer Drill takes 2 pierces away but blocks no banner', () => {
     expect(hitCount(shoot([['pierce_heavy_slug', 1]]))).toBe(1);
     expect(hitCount(shoot([['pierce_heavy_slug', 6], ['pierce_count', 6]]))).toBe(2);
     expect(hitCount(shoot([['pierce_heavy_slug', 6], ['pierce_count', 12]]))).toBe(4);
@@ -77,7 +77,7 @@ describe('Rail banners', () => {
     expect(c.pushCount).toBe(3);
   });
 
-  it('Executioner needs a wounded creep, Breach needs shred, Marksman needs repeat shots', () => {
+  it('Breakthrough needs a wounded creep, Fault Line needs shred, Deep Bore needs repeat shots', () => {
     const t = rail([['pierce_execute', 6], ['pierce_marksman', 5]]);
     const [c] = line(1);
     const stats = { ...computeTowerStats(t), critChance: 0, accuracy: 1 };

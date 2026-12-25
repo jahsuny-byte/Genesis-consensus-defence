@@ -35,6 +35,8 @@ export interface ActiveDot {
   ageSec?: number;
   /** Acidic Hash: armor the creep loses while this burns. */
   armorLoss?: number;
+  /** Extra Burn Stacks: how many more burns the creep can catch. */
+  catchBonus?: number;
 }
 
 /** Burn constants. Placeholders. */
@@ -45,6 +47,8 @@ export const BURN_CONFIG = {
   caughtSec: 3,
   /** Most burns a creep can catch from others. The strongest ones stay. */
   maxCaught: 5,
+  /** Extra Burn Stacks raises that limit by 1 per boost, up to this much. */
+  maxCaughtBonus: 10,
 };
 
 export function burnDamagePerSec(b: ActiveDot): number {
@@ -66,6 +70,7 @@ export function applyBurn(enemy: CombatEnemy, burn: Omit<ActiveDot, 'id'>, maxBu
     b.spreadRadiusPx = Math.max(b.spreadRadiusPx, burn.spreadRadiusPx);
     b.growth = Math.max(b.growth ?? 0, burn.growth ?? 0);
     b.armorLoss = Math.max(b.armorLoss ?? 0, burn.armorLoss ?? 0);
+    b.catchBonus = Math.max(b.catchBonus ?? 0, burn.catchBonus ?? 0);
   }
   if (own.length < maxBurns) {
     enemy.dots.push({ ...burn, id: `${enemy.id}:${own.length}` });
@@ -87,7 +92,8 @@ export function spreadBurns(dead: CombatEnemy, enemies: CombatEnemy[]): void {
       if (other.dots.some((b) => b.id === burn.id)) continue;
       other.dots.push({ ...burn, caught: true, remainingSec: BURN_CONFIG.caughtSec });
       const caught = other.dots.filter((b) => b.caught);
-      if (caught.length > BURN_CONFIG.maxCaught) {
+      const limit = BURN_CONFIG.maxCaught + Math.max(...other.dots.map((b) => b.catchBonus ?? 0));
+      if (caught.length > limit) {
         const weakest = caught.reduce((a, b) => (burnDamagePerSec(b) < burnDamagePerSec(a) ? b : a));
         other.dots.splice(other.dots.indexOf(weakest), 1);
       }
@@ -113,13 +119,13 @@ export interface CombatEnemy {
   stunSec?: number;
   /** Seconds until it can be stunned again. */
   stunImmuneSec?: number;
-  /** Pixels left to slide back along the path (Rail's Heavy Slug). */
+  /** Pixels left to slide back along the path (Drill's Hammer Drill). */
   pushPx?: number;
   /** Seconds until it can be knocked back again. */
   pushImmuneSec?: number;
   /** Times it has been knocked back. */
   pushCount?: number;
-  /** Shots each Rail with Marksman has landed on this creep. */
+  /** Shots each Drill with Deep Bore has landed on this creep. */
   shotsBy?: Record<string, number>;
   id: string;
   type: import('@/data/enemies').EnemyTypeId;
@@ -303,13 +309,13 @@ export function applyStun(enemy: CombatEnemy): void {
   enemy.stunImmuneSec = STUN_CONFIG.durationSec + STUN_CONFIG.immuneSec;
 }
 
-/** Rail banner constants. Placeholders. */
+/** Drill banner constants. Placeholders. */
 const CRYO_SEC = 2;
 const MARKSMAN_MAX_SHOTS = 10;
 export const HEAVY_SLUG_PIERCE_LOSS = 2;
 /**
  * A knocked back creep slides at this speed and can't be knocked back again for `immuneSec`.
- * `maxPerCreep` counts knockbacks from all towers, so a group of Rails can't hold a creep forever.
+ * `maxPerCreep` counts knockbacks from all towers, so a group of Drills can't hold a creep forever.
  */
 export const KNOCKBACK_CONFIG = { hexPerSec: 4, immuneSec: 2, maxPerCreep: 3 };
 
@@ -484,14 +490,14 @@ export function resolveTowerAttack(
   // Thermal's Heavy Shells moves damage from the direct hit to the blasts.
   const heavySkill = splashLevel > 0 ? getSlotSkillEval(tower, 'splash_heavy_shells', difficulty) : null;
   const hitBase = fullHit * (1 - (discharge?.drawback ?? 0) - (heavySkill?.drawback ?? 0));
-  // Rail: Executioner and Breach depend on the creep's state, so they are worked out per creep hit.
+  // Drill: Breakthrough and Fault Line depend on the creep's state, so they are worked out per creep hit.
   const executeSkill = pierceLevel > 0 ? getSlotSkillEval(tower, 'pierce_execute', difficulty) : null;
   const breachSkill = pierceLevel > 0 ? getSlotSkillEval(tower, 'pierce_breach', difficulty) : null;
   const railMult = (e: CombatEnemy) =>
     (1 + ((executeSkill?.effectiveValue ?? 1) - 1) * Math.max(0, 1 - e.hp / e.maxHp)) *
     (breachSkill && e.armorShred ? 1 + breachSkill.effectiveValue : 1);
   let rawHit = hitBase * railMult(primaryTarget);
-  // Marksman counts this tower's shots at each creep, so switching targets and coming back keeps the count.
+  // Deep Bore counts this tower's shots at each creep, so switching targets and coming back keeps the count.
   const marksSkill = pierceLevel > 0 ? getSlotSkillEval(tower, 'pierce_marksman', difficulty) : null;
   if (marksSkill) {
     const shots = (primaryTarget.shotsBy ??= {})[tower.id] ?? 0;
@@ -955,6 +961,7 @@ function applyDirectDamage(
         (1 - (flashFire?.drawback ?? 0));
       const spreadHex = spreadSkill ? (def.params.dotSpreadRadiusHex ?? 1.6) + spreadSkill.effectiveValue : 0;
       const extraBurns = getSlotSkillEval(tower, 'dot_stack_cap', difficulty)?.effectiveValue ?? 0;
+      const stackBoosts = extraBurns > 0 ? tower.slots?.find((s) => s.entryId === 'dot_stack_cap')?.boostTotal ?? 0 : 0;
       applyBurn(
         enemy,
         {
@@ -963,6 +970,7 @@ function applyDirectDamage(
           spreadRadiusPx: spreadHex * HEX_SIZE * Math.sqrt(3),
           sourceTowerId: tower.id,
           growth: getSlotSkillEval(tower, 'dot_smolder_tick', difficulty)?.effectiveValue ?? 0,
+          catchBonus: Math.min(BURN_CONFIG.maxCaughtBonus, stackBoosts),
           armorLoss: getSlotSkillEval(tower, 'dot_armor_pierce', difficulty)?.effectiveValue ?? 0,
         },
         1 + Math.floor(extraBurns + 1e-9) + (extraBurns % 1 > 0 && rng.chance(extraBurns % 1) ? 1 : 0),

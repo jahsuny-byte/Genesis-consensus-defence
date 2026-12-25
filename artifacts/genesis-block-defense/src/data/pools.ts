@@ -42,7 +42,7 @@ export type PoolAuraId = 'pure' | 'latency' | 'inferno' | 'acid' | 'static' | 'b
 /** Rig short names used to build pool names. */
 export const RIG_SHORT_NAME: Partial<Record<AttackModifierId, string>> = {
   chain: 'Arc',
-  penetration: 'Rail',
+  penetration: 'Drill',
   splash: 'Thermal',
   long_range: 'Relay',
   dot: 'Burn',

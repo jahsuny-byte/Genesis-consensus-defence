@@ -91,7 +91,7 @@ export function computeTowerStats(
   if (isPool) attackSpeed *= MERGE_CONFIG.poolSpeedMult;
   attackSpeed *= pct.attackSpeed / 100;
   if (support) attackSpeed *= 1 + support.speedBonus;
-  // Rail's Heavy Slug pays for its knockback with slower shots.
+  // Drill's Hammer Drill pays for its knockback with slower shots.
   const slug = getWorkingSlots(tower).find((s) => s.entryId === 'pierce_heavy_slug');
   if (slug) attackSpeed *= 1 - (evaluateTowerSkill('pierce_heavy_slug', slug.boostTotal, difficulty).drawback ?? 0);
   const spdCap = difficulty.statCapOverrides.attack_speed ?? 5.0;
@@ -208,7 +208,7 @@ export function createDefaultGroups(): TowerGroupRule[] {
     },
     {
       id: 'smart-penetration',
-      name: 'All Rail Rigs',
+      name: 'All Drill Rigs',
       isSmartGroup: true,
       smartModifierKey: 'penetration',
       targetingPriority: 'first',

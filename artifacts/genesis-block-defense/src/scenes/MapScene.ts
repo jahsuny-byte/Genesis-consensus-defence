@@ -981,7 +981,7 @@ export class MapScene extends Phaser.Scene {
           g.fillCircle(fx.points[p + 1].x, fx.points[p + 1].y, 3.5 * alpha + 1);
         }
       } else if (fx.kind === 'penetration') {
-        // Rail: straight luminous cyan beam with an ink edge
+        // Drill: straight luminous cyan beam with an ink edge
         g.lineStyle(7, INK.ink, alpha * 0.35);
         g.lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
         g.lineStyle(4, INK.cyan, alpha * 0.9);

@@ -155,7 +155,7 @@ export type SkillEffectKey =
   | 'chain_return_stroke'
   | 'chain_discharge'
   | 'chain_paralyse'
-  // Rail Penetration
+  // Drill (penetration)
   | 'pierce_count'
   | 'pierce_decay_reduction'
   | 'pierce_range_retain'
@@ -384,52 +384,52 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     unitLabel: '% spd',
   },
 
-  // ==================== RAIL PENETRATION (10 skills) ====================
-  // Rail is a harder tower: strong against armor and whales, weak against swarms. All numbers are placeholders.
+  // ==================== DRILL (penetration) (10 skills) ====================
+  // Drill is a harder tower: strong against armor and whales, weak against swarms. All numbers are placeholders.
   pierce_execute: {
-    id: 'pierce_execute', towerType: 'penetration', name: 'Executioner', shortLabel: 'EXEC',
-    description: 'Snowball. The more HP a creep has lost, the harder Rail hits it. Each boost multiplies the damage to an almost dead creep by 1.1. It has no limit.',
+    id: 'pierce_execute', towerType: 'penetration', name: 'Breakthrough', shortLabel: 'BREAK',
+    description: 'Snowball. The more HP a creep has lost, the harder Drill hits it. Each boost multiplies the damage to an almost dead creep by 1.1. It has no limit.',
     accentHex: '#f87171', tags: ['amp', 'single'], perBoostUnit: 0.1,
     curve: { kind: 'snowball', base: 1, rate: 0.1 }, unitLabel: '%',
   },
   pierce_breach: {
-    id: 'pierce_breach', towerType: 'penetration', name: 'Breach', shortLabel: 'BREACH',
+    id: 'pierce_breach', towerType: 'penetration', name: 'Fault Line', shortLabel: 'FAULT',
     description: 'Linked. More damage to creeps with shredded armor (needs a Shred tower). 4% per boost, plus 12% for each boost matched by one on this tower\'s other banners (max 300%).',
     accentHex: '#facc15', tags: ['amp', 'shred'], perBoostUnit: 0.04,
     curve: { kind: 'linked', perUnit: 0.04, perMatched: 0.12, limit: 3 }, unitLabel: '%',
   },
   pierce_heavy_slug: {
-    id: 'pierce_heavy_slug', towerType: 'penetration', name: 'Heavy Slug', shortLabel: 'SLUG',
-    description: 'Trade-off. Knocks the creep back 0.25 hex per boost. A creep can be knocked back once every 2 seconds, 3 times in total. Rail gets 2 fewer pierces and shoots 10% slower, plus 2% per boost. Stops at 8 boosts.',
+    id: 'pierce_heavy_slug', towerType: 'penetration', name: 'Hammer Drill', shortLabel: 'HAMMER',
+    description: 'Trade-off. Knocks the creep back 0.25 hex per boost. A creep can be knocked back once every 2 seconds, 3 times in total. Drill gets 2 fewer pierces and shoots 10% slower, plus 2% per boost. Stops at 8 boosts.',
     accentHex: '#f43f5e', tags: ['control', 'single'], perBoostUnit: 0.25,
     curve: { kind: 'trade_off', perUnit: 0.25, drawbackBase: 0.1, drawbackPerUnit: 0.02, drawbackLabel: 'attack speed', maxUnits: 8 }, unitLabel: 'hex',
   },
   pierce_marksman: {
-    id: 'pierce_marksman', towerType: 'penetration', name: 'Marksman', shortLabel: 'MARKS',
+    id: 'pierce_marksman', towerType: 'penetration', name: 'Deep Bore', shortLabel: 'BORE',
     description: 'Veteran. Each shot at the same creep hits harder than the last, for up to 10 shots. Bonus per shot: 2% per boost, plus 0.5% for every wave you hold this (max 20%).',
     accentHex: '#a78bfa', tags: ['amp', 'single'], perBoostUnit: 0.02,
     curve: { kind: 'veteran', perUnit: 0.02, perWave: 0.005, limit: 0.2 }, unitLabel: '% per shot',
   },
   pierce_count: {
-    id: 'pierce_count', towerType: 'penetration', name: 'Extra Pierces', shortLabel: 'PIERCE+',
+    id: 'pierce_count', towerType: 'penetration', name: 'Long Bit', shortLabel: 'LONG BIT',
     description: 'Milestone. 10% chance per boost to pierce one more creep. Jumps to 2 more at 6 boosts and 4 more at 12.',
     accentHex: '#22d3ee', tags: ['line', 'multi'], perBoostUnit: 0.1,
     curve: { kind: 'milestone', perUnit: 0.1, steps: [{ at: 6, value: 2 }, { at: 12, value: 4 }] }, unitLabel: 'pierces',
   },
   pierce_decay_reduction: {
-    id: 'pierce_decay_reduction', towerType: 'penetration', name: 'Pierce Damage', shortLabel: 'PRC DMG',
+    id: 'pierce_decay_reduction', towerType: 'penetration', name: 'Diamond Tip', shortLabel: 'DIAMOND',
     description: 'Front-loaded. Each pierce deals 50% of the hit before it, and gets close to 100%.',
     accentHex: '#06b6d4', tags: ['line', 'amp'], perBoostUnit: 0.12,
     curve: { kind: 'front_loaded', base: 0.5, limit: 1, rate: 0.12 }, unitLabel: '%',
   },
   pierce_overpen: {
-    id: 'pierce_overpen', towerType: 'penetration', name: 'Overpenetration', shortLabel: 'OVERPEN',
+    id: 'pierce_overpen', towerType: 'penetration', name: 'Spin-Up', shortLabel: 'SPIN-UP',
     description: 'Steady. Each pierce deals 3% more damage per boost, on top of the pierce before it, up to 30%.',
     accentHex: '#0ea5e9', tags: ['multi', 'amp'], perBoostUnit: 0.03,
     curve: { kind: 'steady', perUnit: 0.03, limit: 0.3 }, unitLabel: '%',
   },
   pierce_cryo_slow: {
-    id: 'pierce_cryo_slow', towerType: 'penetration', name: 'Cryo Lance', shortLabel: 'CRYO',
+    id: 'pierce_cryo_slow', towerType: 'penetration', name: 'Coolant', shortLabel: 'COOLANT',
     description: 'Front-loaded. Slows every creep the shot hits, and gets close to 50%.',
     accentHex: '#38bdf8', tags: ['control', 'line'], perBoostUnit: 0.12,
     curve: { kind: 'front_loaded', base: 0, limit: 0.5, rate: 0.12 }, unitLabel: '% slow',
@@ -437,7 +437,7 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   pierce_range_retain: {
     id: 'pierce_range_retain',
     towerType: 'penetration',
-    name: 'Rail Extension',
+    name: 'Drill Extension',
     shortLabel: 'EXTEND',
     description: '+8% pierce range retention per boost (max 95%).',
     accentHex: '#67e8f9',
@@ -463,7 +463,7 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   pierce_line_damage: {
     id: 'pierce_line_damage',
     towerType: 'penetration',
-    name: 'Kinetic Rail',
+    name: 'Kinetic Drill',
     shortLabel: 'KINETIC',
     description: '+15% damage per boost to all targets along the rail beam.',
     accentHex: '#22d3ee',
@@ -716,7 +716,7 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   dot_spread_radius: {
     id: 'dot_spread_radius', towerType: 'dot', name: 'Contagion', shortLabel: 'SPREAD',
-    description: 'Steady. When a burning creep dies, its burn jumps to creeps within 1.6 hex, plus 0.2 per boost (max +2), and stacks with the burn they already have. A creep can catch 5 burns, and never the same one twice.',
+    description: 'Steady. When a burning creep dies, its burn jumps to creeps within 1.6 hex, plus 0.2 per boost (max +2), and stacks with the burn they already have. A creep can catch 5 burns (more with Extra Burn Stacks), and never the same one twice.',
     accentHex: '#2dd4bf', tags: ['dot', 'aoe'], perBoostUnit: 0.2,
     curve: { kind: 'steady', perUnit: 0.2, limit: 2 }, unitLabel: 'hex',
   },
@@ -728,7 +728,7 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   dot_stack_cap: {
     id: 'dot_stack_cap', towerType: 'dot', name: 'Extra Burn Stacks', shortLabel: 'STACKS',
-    description: 'Milestone. Each boost gives a hit a 10% chance to put a 2nd burn on the same creep. At 6 boosts the 2nd burn is certain, and at 12 a 3rd is too.',
+    description: 'Milestone. Each boost gives a hit a 10% chance to put a 2nd burn on the same creep. At 6 boosts the 2nd burn is certain, and at 12 a 3rd is too. A creep can also catch 1 more Contagion burn per boost (max +10).',
     accentHex: '#059669', tags: ['dot', 'multi'], perBoostUnit: 0.1,
     curve: { kind: 'milestone', perUnit: 0.1, steps: [{ at: 6, value: 1 }, { at: 12, value: 2 }] }, unitLabel: 'burns',
   },
@@ -955,7 +955,7 @@ export const CARD_TEXT: Partial<Record<SkillEffectKey | GenericStatId, string>> 
   chain_return_stroke: 'Hits a lone creep again.',
   chain_discharge: 'Stronger bounces, weaker first hit.',
   chain_paralyse: 'Can stun. Grows each wave.',
-  // Rail
+  // Drill
   pierce_execute: 'Hurts wounded creeps more. No limit.',
   pierce_breach: 'Hurts shredded creeps more.',
   pierce_heavy_slug: 'Knocks creeps back. −2 pierces.',
@@ -989,7 +989,7 @@ export const CARD_TEXT: Partial<Record<SkillEffectKey | GenericStatId, string>> 
   dot_duration: 'Burn lasts longer.',
   dot_spread_radius: 'Burn jumps when a creep dies, and stacks.',
   dot_armor_pierce: 'Burning creeps lose armor.',
-  dot_stack_cap: 'More burns per creep. Jumps at 6 and 12.',
+  dot_stack_cap: 'Raises max burns per creep. Jumps at 6 and 12.',
   dot_flash_fire: 'Much stronger burn that ends sooner.',
   dot_volatile_pop: 'Hits burning creeps harder. Needs other banners.',
   dot_smolder_tick: 'Burn grows while it burns. Grows each wave.',
@@ -1192,7 +1192,7 @@ export function makeCombinationKey(towerType: AttackModifierId, entryIds: string
 
 export const TOWER_TYPE_DISPLAY_PREFIX: Record<AttackModifierId, string> = {
   chain: 'Arc',
-  penetration: 'Rail',
+  penetration: 'Drill',
   splash: 'Thermal',
   aura: 'Aura',
   dot: 'Burn',
@@ -1215,12 +1215,12 @@ const AUTHORED_COMBINATIONS: Record<string, AuthoredCombination> = {
     blurb: 'Pins creeps down across a wide perimeter.',
   },
   [makeCombinationKey('penetration', ['pierce_count', 'pierce_decay_reduction', 'pierce_overpen'])]: {
-    name: 'Gauss Lance',
-    blurb: 'Punches clean through entire columns without losing kinetic punch.',
+    name: 'Tunnel Borer',
+    blurb: 'Punches clean through entire columns without slowing down.',
   },
   [makeCombinationKey('penetration', ['pierce_execute', 'pierce_heavy_slug', 'pierce_marksman'])]: {
-    name: 'Zero-Day Rail',
-    blurb: 'Heavy slugs hold a whale in place and hit harder with every shot.',
+    name: 'Bedrock Breaker',
+    blurb: 'Hammers a whale back and digs deeper with every hit.',
   },
   [makeCombinationKey('splash', ['splash_radius', 'splash_damage_ratio', 'splash_heavy_shells'])]: {
     name: 'Thermobaric Core',

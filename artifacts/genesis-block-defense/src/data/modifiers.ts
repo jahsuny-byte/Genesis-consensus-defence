@@ -95,11 +95,11 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
   },
   penetration: {
     id: 'penetration',
-    name: 'Rail Rig',
-    shortLabel: 'RAIL',
+    name: 'Drill Rig',
+    shortLabel: 'DRILL',
     description:
       'The shot pierces one more creep in a straight line, within half its range, for 50% damage.',
-    ultimateName: 'Cryo Lance',
+    ultimateName: 'Coolant',
     ultimateDescription:
       'First enemy hit is slowed by 50%, decaying by half on each subsequent pierced target.',
     maxLevel: 5,

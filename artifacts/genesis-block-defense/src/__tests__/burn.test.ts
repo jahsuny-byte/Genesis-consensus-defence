@@ -94,6 +94,18 @@ describe('Burn', () => {
     expect(Math.min(...near.dots.map((b) => b.damagePerSec))).toBe(4);
   });
 
+  it('Extra Burn Stacks lets a creep catch 1 more burn per boost', () => {
+    const t = burnTower([['dot_stack_cap', 2]]);
+    const near = creep('near');
+    t.hit(near);
+    for (let i = 1; i <= 12; i++) {
+      const d = creep(`d${i}`);
+      d.dots = [burn(`d${i}:0`, i, 1.6)];
+      spreadBurns(d, [near]);
+    }
+    expect(near.dots.filter((b) => b.caught)).toHaveLength(BURN_CONFIG.maxCaught + 2);
+  });
+
   it('Smolder grows while it burns, and Flash Fire burns harder but ends sooner', () => {
     expect(burnDamagePerSec(burn('b', 10, 0, { growth: 0.1, ageSec: 3 }))).toBeCloseTo(13, 5);
     expect(burnDamagePerSec(burn('b', 10, 0, { growth: 0.1, ageSec: 99 }))).toBeCloseTo(16, 5);
