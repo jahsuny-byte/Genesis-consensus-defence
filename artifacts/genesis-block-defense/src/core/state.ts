@@ -80,6 +80,7 @@ import {
 import {
   distancePx,
   resolvePoolAura,
+  isJammed,
   resolveTowerAttack,
   spreadBurns,
   type CombatEnemy,
@@ -927,7 +928,7 @@ export class GameEngine {
 
     // 3. Tick towers (check Regulator aura, targeting rules, fire)
     const regulators = this.state.enemies.filter(
-      (e) => e.alive && ENEMY_DEFINITIONS[e.type].flags.slowsTowers,
+      (e) => e.alive && ENEMY_DEFINITIONS[e.type].flags.slowsTowers && !isJammed(e),
     );
 
     const supports = this.computeTowerSupports();
@@ -1042,7 +1043,7 @@ export class GameEngine {
     }
 
     // Leech steals coin on leak
-    if (def.flags.stealsCoin && def.coinStealAmount) {
+    if (def.flags.stealsCoin && def.coinStealAmount && !isJammed(enemy)) {
       const stolen = Math.min(this.state.economy.coin, def.coinStealAmount);
       this.state.economy.coin = Number(
         Math.max(0, this.state.economy.coin - stolen).toFixed(3),
@@ -1101,7 +1102,7 @@ export class GameEngine {
     spreadBurns(enemy, this.state.enemies);
 
     // Hard Fork: splits into two 50% HP copies on death
-    if (def.flags.splits && !enemy.isClone) {
+    if (def.flags.splits && !enemy.isClone && !isJammed(enemy)) {
       for (let i = 0; i < 2; i++) {
         const copy = createEnemyInstance(
           `enemy-${this.state.nextEntitySeq++}`,

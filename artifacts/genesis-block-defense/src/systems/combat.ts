@@ -14,6 +14,7 @@ import {
   type SkillEffectKey,
 } from '@/data/bannerRules';
 import type { AutoPickFallback, BannerToken } from '@/data/banners';
+import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import { COMBAT_CONFIG } from '@/data/simulation';
 import { evaluateTowerSkill, getSkillContext, getWorkingSlots, type TowerSlotEntry } from './bannerSystem';
 import { POOL_AURA_CONFIG, getPoolAura, poolHasNonce } from '@/data/pools';
@@ -113,7 +114,25 @@ export interface ActiveArmorShred {
   slowPerStack: number;
 }
 
+/** Left by a Relay hit. Several Relays share one mark and keep the best of each value. */
+export interface ActiveMark {
+  remainingSec: number;
+  /** Extra damage from every tower (Target Mark). */
+  vuln: number;
+  /** Extra damage from every tower (Spook). Adds to `vuln`. */
+  spook: number;
+  /** Extra walking speed (Spook's downside). */
+  haste: number;
+  /** Dodge chance taken away (Tracer). */
+  dodgeLoss: number;
+}
+
 export interface CombatEnemy {
+  mark?: ActiveMark | null;
+  /** Seconds its special power is switched off (Relay's Jammer). */
+  jamSec?: number;
+  /** Seconds until it can be jammed again. */
+  jamImmuneSec?: number;
   /** Seconds left standing still (Arc's Paralyse). */
   stunSec?: number;
   /** Seconds until it can be stunned again. */
@@ -128,7 +147,7 @@ export interface CombatEnemy {
   charge?: { damage: number; remainingSec: number } | null;
   /** Damage left over from the killing hit, before armor (Drill's Overrun). */
   overkill?: number;
-  /** Shots each Drill with Deep Bore has landed on this creep. */
+  /** Shots each Drill with Deep Bore, or Relay with Opening Shot, has landed on this creep. */
   shotsBy?: Record<string, number>;
   id: string;
   type: import('@/data/enemies').EnemyTypeId;
@@ -164,7 +183,7 @@ export interface CombatEnemy {
   dots: ActiveDot[];
   slows: ActiveSlow[];
   armorShred: ActiveArmorShred | null;
-  /** Takes extra damage from all towers (Static pool aura, Relay mark). */
+  /** Takes extra damage from all towers (Static pool aura). */
   vuln?: { amount: number; remainingSec: number } | null;
 }
 
@@ -243,6 +262,14 @@ function getSlotSkillEval(
   return evaluateTowerSkill(skillId, slot.boostTotal, difficulty, getSkillContext(slots, skillId));
 }
 
+/** Exposed Core, Target Mark and Spook add up, and stop here together. */
+const MAX_EXTRA_DAMAGE = 1;
+
+/** Extra damage this creep takes from every tower, without Exposed Core. */
+export function getExtraDamage(enemy: CombatEnemy): number {
+  return (enemy.mark?.vuln ?? 0) + (enemy.mark?.spook ?? 0) + (enemy.vuln && enemy.vuln.remainingSec > 0 ? enemy.vuln.amount : 0);
+}
+
 /**
  * Armor blocks a share of every hit: armor / (armor + 25). 25 armor blocks half and 50 blocks two thirds.
  * Shred strips armor first. Then `ignored` takes away a share of what is left (Drill, Corruption).
@@ -254,15 +281,18 @@ export function calculateMitigatedDamage(
   isDot: boolean = false,
   armorShred: ActiveArmorShred | null = null,
   ignored: number = 0,
+  /** Extra damage from every tower besides Exposed Core (see getExtraDamage). */
+  extra: number = 0,
 ): number {
   if (rawDamage <= 0) return 0;
   let armor = Math.max(0, baseArmor);
-  let multiplier = 1;
+  let exposed = 0;
   if (armorShred && armorShred.stacks > 0) {
     armor = Math.max(0, armor - armorShred.stacks * armorShred.stripPerStack);
-    if (armorShred.stacks >= armorShred.maxStacks) multiplier += armorShred.vuln;
+    if (armorShred.stacks >= armorShred.maxStacks) exposed = armorShred.vuln;
   }
   armor *= (1 - Math.min(1, ignored)) * (isDot ? COMBAT_CONFIG.dotArmorFactor : 1);
+  const multiplier = 1 + Math.min(MAX_EXTRA_DAMAGE, exposed + extra);
   return (rawDamage * multiplier * COMBAT_CONFIG.armorHalfPoint) / (COMBAT_CONFIG.armorHalfPoint + armor);
 }
 
@@ -345,6 +375,38 @@ export function slideBack(enemy: CombatEnemy, distance: number): void {
       return;
     }
   }
+}
+
+/** Damage of Split Signal's extra shots. */
+const SPLIT_SIGNAL_DAMAGE = 0.3;
+
+/** Dodge chance after Tracer. */
+export function getDodge(enemy: CombatEnemy): number {
+  return Math.max(0, enemy.evasion - (enemy.mark?.dodgeLoss ?? 0));
+}
+
+export function applyMark(enemy: CombatEnemy, hit: ActiveMark): void {
+  const now = enemy.mark;
+  enemy.mark = {
+    remainingSec: Math.max(now?.remainingSec ?? 0, hit.remainingSec),
+    vuln: Math.max(now?.vuln ?? 0, hit.vuln),
+    spook: Math.max(now?.spook ?? 0, hit.spook),
+    haste: Math.max(now?.haste ?? 0, hit.haste),
+    dodgeLoss: Math.max(now?.dodgeLoss ?? 0, hit.dodgeLoss),
+  };
+}
+
+/** A jam lasts at most this share of the time between two shots, so one Relay can't jam a creep all the time. */
+export const JAM_CONFIG = { maxShotShare: 0.75, immuneSec: 3 };
+
+export function applyJam(enemy: CombatEnemy, seconds: number): void {
+  if ((enemy.jamImmuneSec ?? 0) > 0 || seconds <= 0 || ENEMY_DEFINITIONS[enemy.type].flags.boss) return;
+  enemy.jamSec = seconds;
+  enemy.jamImmuneSec = seconds + JAM_CONFIG.immuneSec;
+}
+
+export function isJammed(enemy: CombatEnemy): boolean {
+  return (enemy.jamSec ?? 0) > 0;
 }
 
 /** Slow from shred stacks stops here (Cripple). */
@@ -466,7 +528,41 @@ export function resolveTowerAttack(
   if (!primaryTarget || !primaryTarget.alive) return;
 
   const trueSight = stats.accuracy >= 1.0;
-  const hitSuccess = rollHit(primaryTarget.evasion, stats.accuracy, trueSight, rng);
+  const relayLevel = tower.attackModifiers.long_range ?? 0;
+  /** Opening Shot and Cross-Check, worked out before the hit lands. */
+  const relayMult = (e: CombatEnemy, aimed: boolean) => {
+    if (relayLevel <= 0) return 1;
+    let mult = 1;
+    const opening = getSlotSkillEval(tower, 'relay_opening', difficulty);
+    if (opening && aimed) {
+      const shots = (e.shotsBy ??= {})[tower.id] ?? 0;
+      if (shots === 0) mult *= opening.effectiveValue;
+      e.shotsBy[tower.id] = shots + 1;
+    }
+    const cross = getSlotSkillEval(tower, 'relay_cross_check', difficulty);
+    if (cross) mult *= 1 + cross.effectiveValue * (Number(getCreepSlow(e) > 0) + Number(!!e.armorShred) + Number(e.dots.length > 0));
+    return mult;
+  };
+  // Split Signal: weaker shots at the creeps furthest along the path. Each one rolls its own dodge and crit, and does not count for Opening Shot.
+  const split = relayLevel > 0 ? getSlotSkillEval(tower, 'relay_split_signal', difficulty)?.effectiveValue ?? 0 : 0;
+  if (split > 0) {
+    const count = Math.floor(split) + (split % 1 > 0 && rng.chance(split % 1) ? 1 : 0);
+    const left = (e: CombatEnemy) => e.totalPathLength - e.distanceTraveled;
+    const others = allEnemies
+      .filter((e) => e.alive && e !== primaryTarget && distancePx(tower, e) <= stats.rangePx)
+      .sort((a, b) => left(a) - left(b))
+      .slice(0, count);
+    for (const e of others) {
+      const hit = rollHit(getDodge(e), stats.accuracy, trueSight, rng);
+      callbacks.onVfx({ kind: 'shot', from: { x: tower.x, y: tower.y }, to: { x: e.x, y: e.y }, color: hit ? 0xe2e8f0 : 0x94a3b8, ttl: 0.14, maxTtl: 0.14 });
+      if (!hit) continue;
+      const crit = rng.chance(Math.min(1, stats.critChance));
+      const damage = stats.damage * (crit ? stats.critMultiplier : 1) * SPLIT_SIGNAL_DAMAGE * relayMult(e, false);
+      applyDirectDamage(e, damage, tower, stats, crit, rng, callbacks, true, difficulty, allEnemies);
+    }
+  }
+
+  const hitSuccess = rollHit(getDodge(primaryTarget), stats.accuracy, trueSight, rng);
 
   // Basic shot visual if no overriding beam/chain
   const chainLevel = tower.attackModifiers.chain ?? 0;
@@ -518,7 +614,7 @@ export function resolveTowerAttack(
   const railMult = (e: CombatEnemy) =>
     (1 + ((executeSkill?.effectiveValue ?? 1) - 1) * Math.max(0, 1 - e.hp / e.maxHp)) *
     (breachSkill && e.armorShred ? 1 + breachSkill.effectiveValue : 1);
-  let rawHit = hitBase * railMult(primaryTarget);
+  let rawHit = hitBase * railMult(primaryTarget) * relayMult(primaryTarget, true);
   // Deep Bore counts this tower's shots at each creep, so switching targets and coming back keeps the count.
   const marksSkill = pierceLevel > 0 ? getSlotSkillEval(tower, 'pierce_marksman', difficulty) : null;
   if (marksSkill) {
@@ -897,10 +993,19 @@ function applyDirectDamage(
     }
   }
 
-  // Relay mark: the hit target takes extra damage from all towers for a short time.
-  const markSkill = getSlotSkillEval(tower, 'relay_mark', difficulty);
-  if (applyOnHitEffects && markSkill && markSkill.effectiveValue > 0) {
-    applyVulnerability(enemy, markSkill.effectiveValue, 2);
+  // Every Relay hit marks the creep. The mark does nothing until a banner gives it an effect.
+  if (applyOnHitEffects && (tower.attackModifiers.long_range ?? 0) > 0) {
+    const skill = (id: SkillEffectKey) => getSlotSkillEval(tower, id, difficulty);
+    const spook = skill('relay_spook');
+    applyMark(enemy, {
+      remainingSec: skill('relay_long_signal')?.effectiveValue ?? ATTACK_MODIFIERS.long_range.params.markDurationSec ?? 2,
+      vuln: skill('relay_mark')?.effectiveValue ?? 0,
+      spook: spook?.effectiveValue ?? 0,
+      haste: spook?.drawback ?? 0,
+      dodgeLoss: skill('relay_tracer')?.effectiveValue ?? 0,
+    });
+    const jam = skill('relay_jammer');
+    if (jam) applyJam(enemy, Math.min(jam.effectiveValue, JAM_CONFIG.maxShotShare / Math.max(0.01, stats.attackSpeed)));
   }
 
   const sabotSkill = getSlotSkillEval(tower, 'pierce_armor_ignore', difficulty);
@@ -908,11 +1013,8 @@ function applyDirectDamage(
   const drillIgnores = (tower.attackModifiers.penetration ?? 0) > 0 ? ATTACK_MODIFIERS.penetration.params.armorIgnoreRatio ?? 0 : 0;
   const armorIgnored = 1 - (1 - drillIgnores) * (1 - Math.min(1, (stats.corruption ?? 0) + (sabotSkill?.effectiveValue ?? 0)));
 
-  const afterArmor = calculateMitigatedDamage(rawDamage, getBurnedArmor(enemy), false, enemy.armorShred, armorIgnored);
+  const afterArmor = calculateMitigatedDamage(rawDamage, getBurnedArmor(enemy), false, enemy.armorShred, armorIgnored, getExtraDamage(enemy));
   let finalDamage = afterArmor;
-
-  // Vulnerability (Static aura, Relay mark)
-  if (enemy.vuln && enemy.vuln.remainingSec > 0) finalDamage *= 1 + enemy.vuln.amount;
 
   // Nonce stacking (Nonce pool): consecutive hits on one target ramp up.
   if (applyOnHitEffects && poolHasNonce(tower.poolTypes)) {
@@ -948,7 +1050,7 @@ function applyDirectDamage(
 
   // Static Charge: a hit from another type of tower sets it off.
   if (applyOnHitEffects && enemy.charge && !(tower.attackModifiers.chain ?? 0)) {
-    finalDamage += calculateMitigatedDamage(enemy.charge.damage, getBurnedArmor(enemy), false, enemy.armorShred);
+    finalDamage += calculateMitigatedDamage(enemy.charge.damage, getBurnedArmor(enemy), false, enemy.armorShred, 0, getExtraDamage(enemy));
     enemy.charge = null;
     callbacks.onVfx({ kind: 'chain', points: [{ x: enemy.x - 9, y: enemy.y - 9 }, { x: enemy.x + 3, y: enemy.y - 2 }, { x: enemy.x - 3, y: enemy.y + 2 }, { x: enemy.x + 9, y: enemy.y + 9 }], color: ATTACK_MODIFIERS.chain.color, ttl: 0.2, maxTtl: 0.2, forked: false });
   }

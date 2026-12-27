@@ -424,12 +424,20 @@ function formatSkillValue(skillId: SkillEffectKey, evalRes: SkillEvalResult): st
   return `${evalRes.effectiveValue.toFixed(2)} ${def.unitLabel}`;
 }
 
+function formatDrawback(c: Extract<GrowthCurve, { kind: 'trade_off' }>, value: number): string {
+  const pct = `${Math.round(value * 100)}%`;
+  return c.drawbackSuffix ? `${c.drawbackLabel} ${pct} ${c.drawbackSuffix}` : `${c.drawbackLabel} −${pct}`;
+}
+
 /** Card value: a bare percentage, or a number with its unit. */
 function formatCardValue(skillId: SkillEffectKey, value: number, second?: number): string {
   const { unitLabel: unit, second: extra } = TOWER_SKILLS[skillId];
   if (extra && second !== undefined) return `${Math.round(value * 100)}%, ${Number(second.toFixed(1))}${extra.unit}`;
   if (skillId === 'shred_corrosion') return `−${Number(value.toFixed(2))} armor`;
   if (skillId === 'shred_cripple_slow') return `${Number((value * 100).toFixed(1))}% per stack`;
+  if (skillId === 'relay_cross_check') return `${Math.round(value * 100)}% per effect`;
+  if (skillId === 'relay_tracer') return `−${Math.round(value * 100)}% dodge`;
+  if (skillId === 'relay_split_signal' && value < 1) return `${Math.round(value * 100)}% for +1`;
   if (skillId === 'pierce_overpen') return `${Number((value * 100).toFixed(1))}%`;
   if (unit.includes('%')) return `${Math.round(value * 100)}%${unit.startsWith('%/s') ? '/s' : ''}`;
   return `${Number(value.toFixed(2))} ${unit}`;
@@ -608,7 +616,7 @@ export function buildOfferCard(
     const gain = after.effectiveValue - before.effectiveValue;
     effectDeltaText = `+${gain.toFixed(2)} ${def.unitLabel}`;
   }
-  if (after.drawback && def.curve?.kind === 'trade_off') effectDeltaText += `, ${def.curve.drawbackLabel} -${Math.round((after.drawback - (before.drawback ?? 0)) * 100)}%`;
+  if (after.drawback && def.curve?.kind === 'trade_off') effectDeltaText += `, ${formatDrawback(def.curve, after.drawback - (before.drawback ?? 0))}`;
 
   return {
     id: `card-${cardSeq}-${entryId}`,
@@ -622,7 +630,7 @@ export function buildOfferCard(
     cardText: CARD_TEXT[skillId] ?? def.description,
     valueBefore: before.effectiveValue > 0 ? formatCardValue(skillId, shown(before.effectiveValue), before.second) : undefined,
     valueAfter: formatCardValue(skillId, shown(after.effectiveValue), after.second),
-    drawbackText: after.drawback && def.curve?.kind === 'trade_off' ? `${def.curve.drawbackLabel} −${Math.round(after.drawback * 100)}%` : undefined,
+    drawbackText: after.drawback && def.curve?.kind === 'trade_off' ? formatDrawback(def.curve, after.drawback) : undefined,
     accentHex: def.accentHex,
     rarity,
     boostDelta,

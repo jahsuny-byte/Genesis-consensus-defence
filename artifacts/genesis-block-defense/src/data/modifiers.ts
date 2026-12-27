@@ -54,6 +54,7 @@ export interface AttackModifierDef {
     armorMaxStacks?: number;
     stackingBonusPerHit?: number;
     longRangeBonusHex?: number;
+    markDurationSec?: number;
     relayDamageMult?: number;
     relaySpeedMult?: number;
   };
@@ -216,7 +217,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     name: 'Relay Rig',
     shortLabel: 'RELAY',
     description:
-      'Long range, single target. Heavy, slow shots.',
+      'Long range, single target. Heavy, slow shots that mark the creep for 2 seconds. Banners give the mark its effects.',
     ultimateName: 'Tile-Wide Watchtower',
     ultimateDescription: 'Tile-wide range prioritizing highest HP.',
     maxLevel: 5,
@@ -224,7 +225,9 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     implemented: true,
     color: 0x94a3b8,
     accentHex: '#94a3b8',
-    params: {},
+    params: {
+      markDurationSec: 2,
+    },
   },
 };
 

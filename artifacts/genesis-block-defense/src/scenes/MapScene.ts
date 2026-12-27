@@ -20,7 +20,7 @@ import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import { ATTACK_MODIFIERS } from '@/data/modifiers';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
 import { computeTowerStats, getPrimaryModifierKey } from '@/systems/targeting';
-import { getCreepSlow } from '@/systems/combat';
+import { isJammed, getCreepSlow } from '@/systems/combat';
 import type { Match } from '@/systems/match';
 import { rotateToWedge } from '@/core/wedge';
 import { TRI_SIDE } from '@/core/tri';
@@ -802,12 +802,12 @@ export class MapScene extends Phaser.Scene {
       }
       this.lastHp.set(enemy.id, enemy.hp);
 
-      if (def.flags.slowsTowers) {
+      if (def.flags.slowsTowers && !isJammed(enemy)) {
         const auraPx = (def.auraRadiusHex ?? 2) * HEX_SIZE * Math.sqrt(3);
         g.lineStyle(1, INK.sepiaDark, 0.3);
         g.strokeCircle(enemy.x, enemy.y, auraPx);
       }
-      if (def.flags.heals) {
+      if (def.flags.heals && !isJammed(enemy)) {
         const healPx = (def.healRadiusHex ?? 2.2) * HEX_SIZE * Math.sqrt(3);
         g.lineStyle(1, INK.verdigris, 0.35);
         g.strokeCircle(enemy.x, enemy.y, healPx);
@@ -864,6 +864,14 @@ export class MapScene extends Phaser.Scene {
       if (flashing) {
         g.lineStyle(2, INK.vermilion, 0.9);
         g.strokeCircle(enemy.x, enemy.y, r + 2);
+      }
+
+      // Relay mark: four ticks around the creep, red while its power is jammed
+      if (enemy.mark) {
+        g.lineStyle(1.8, isJammed(enemy) ? INK.vermilion : INK.verdigris, 0.95);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          g.lineBetween(enemy.x + dx * (r + 3), enemy.y + dy * (r + 3), enemy.x + dx * (r + 8), enemy.y + dy * (r + 8));
+        }
       }
 
       // HP bar: ink trough, pigment fill

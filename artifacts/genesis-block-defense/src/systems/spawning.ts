@@ -19,7 +19,7 @@ import {
   burnDamagePerSec,
   calculateMitigatedDamage,
   distancePx,
-  getCreepSlow,
+  getExtraDamage, isJammed, getCreepSlow,
   type CombatEnemy,
   getBurnedArmor,
 } from './combat';
@@ -215,6 +215,11 @@ export function tickEnemies(
       if (enemy.vuln.remainingSec <= 0) enemy.vuln = null;
     }
 
+    if (enemy.mark && (enemy.mark.remainingSec -= dt) <= 0) enemy.mark = null;
+    if (enemy.jamSec) enemy.jamSec = Math.max(0, enemy.jamSec - dt);
+    if (enemy.jamImmuneSec) enemy.jamImmuneSec = Math.max(0, enemy.jamImmuneSec - dt);
+    const jammed = isJammed(enemy);
+
     if (enemy.charge) {
       enemy.charge.remainingSec -= dt;
       if (enemy.charge.remainingSec <= 0) enemy.charge = null;
@@ -236,7 +241,7 @@ export function tickEnemies(
         b.ageSec = (b.ageSec ?? 0) + dt;
         b.remainingSec -= dt;
       }
-      enemy.hp -= calculateMitigatedDamage(perSec, getBurnedArmor(enemy), true, enemy.armorShred) * dt;
+      enemy.hp -= calculateMitigatedDamage(perSec, getBurnedArmor(enemy), true, enemy.armorShred, 0, getExtraDamage(enemy)) * dt;
       // A creep killed by its last tick keeps its burns, so Contagion can still pass them on.
       if (enemy.hp > 0) enemy.dots = enemy.dots.filter((b) => b.remainingSec > 0);
       if (enemy.hp <= 0) {
@@ -250,6 +255,7 @@ export function tickEnemies(
     // 4. Rug Puller: at <= 50% HP vanishes and reappears further down the path
     if (
       def.flags.teleports &&
+      !jammed &&
       !enemy.hasTeleported &&
       enemy.hp <= enemy.maxHp * 0.5 &&
       enemy.waypointIdx < enemy.path.length - 1
@@ -278,6 +284,7 @@ export function tickEnemies(
     // 5. Double-Spender: spawns a half-HP clone at 25% of its path
     if (
       def.flags.duplicates &&
+      !jammed &&
       !enemy.hasDuplicated &&
       !enemy.isClone &&
       enemy.totalPathLength > 0 &&
@@ -303,7 +310,7 @@ export function tickEnemies(
     }
 
     // 6. Market Maker: heals nearby enemies 5% max HP per second
-    if (def.flags.heals) {
+    if (def.flags.heals && !jammed) {
       const healRadiusPx = (def.healRadiusHex ?? 2.2) * HEX_SIZE * Math.sqrt(3);
       const healPct = (def.healPercentPerSec ?? 0.05) * dt;
       for (const ally of enemies) {
@@ -344,7 +351,7 @@ export function tickEnemies(
       enemy.pushPx! -= back;
     }
     const slowFactor = stunned || pushed ? 0 : 1 - getCreepSlow(enemy);
-    let moveRemaining = enemy.baseSpeed * slowFactor * dt;
+    let moveRemaining = enemy.baseSpeed * (1 + (enemy.mark?.haste ?? 0)) * slowFactor * dt;
 
     while (moveRemaining > 0 && enemy.waypointIdx < enemy.path.length) {
       const target = enemy.path[enemy.waypointIdx];

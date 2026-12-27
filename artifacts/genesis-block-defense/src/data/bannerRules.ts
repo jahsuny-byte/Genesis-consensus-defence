@@ -218,6 +218,13 @@ export type SkillEffectKey =
   | 'relay_far_shot'
   | 'relay_reach'
   | 'relay_mark'
+  | 'relay_opening'
+  | 'relay_tracer'
+  | 'relay_jammer'
+  | 'relay_cross_check'
+  | 'relay_long_signal'
+  | 'relay_spook'
+  | 'relay_split_signal'
   | 'relay_cadence';
 
 /** Skill hash cost (placeholder): hash per wave for each boost unit on a skill, before Hash Efficiency. */
@@ -236,7 +243,7 @@ export type GrowthCurve =
   /** Weak alone. Each unit matched by a unit on the tower's other banners adds `perMatched`. */
   | { kind: 'linked'; perUnit: number; perMatched: number; limit: number }
   /** Grows fast, but `drawback` grows with it. Both stop at `maxUnits`. */
-  | { kind: 'trade_off'; perUnit: number; /** Drawback from the first boost. */ drawbackBase?: number; drawbackPerUnit: number; drawbackLabel: string; maxUnits: number }
+  | { kind: 'trade_off'; perUnit: number; /** Drawback from the first boost. */ drawbackBase?: number; drawbackPerUnit: number; drawbackLabel: string; /** Shown instead of a minus sign, for downsides that go up. */ drawbackSuffix?: string; maxUnits: number }
   /** Grows every wave the banner is held. */
   | { kind: 'veteran'; perUnit: number; perWave: number; limit: number };
 
@@ -861,7 +868,7 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     unitLabel: '%',
   },
 
-  // ==================== RELAY (4 skills) ====================
+  // ==================== RELAY ====================
   relay_far_shot: {
     id: 'relay_far_shot',
     towerType: 'long_range',
@@ -886,16 +893,52 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     unitLabel: 'hex',
   },
   relay_mark: {
-    id: 'relay_mark',
-    towerType: 'long_range',
-    name: 'Target Mark',
-    shortLabel: 'MARK',
-    description: 'Hit target takes +6% damage from all towers for 2s, per boost (max 30%).',
-    accentHex: '#e2e8f0',
-    tags: ['relay', 'support'],
-    perBoostUnit: 0.06,
-    cap: 0.3,
-    unitLabel: '%',
+    id: 'relay_mark', towerType: 'long_range', name: 'Target Mark', shortLabel: 'MARK',
+    description: 'Front-loaded. Marked creeps take more damage from every tower. The first boosts are strong, and it gets close to 40%.',
+    accentHex: '#e2e8f0', tags: ['relay', 'support'], perBoostUnit: 0.1,
+    curve: { kind: 'front_loaded', base: 0, limit: 0.4, rate: 0.1 }, unitLabel: '%',
+  },
+  relay_opening: {
+    id: 'relay_opening', towerType: 'long_range', name: 'Opening Shot', shortLabel: 'OPENING',
+    description: 'Snowball. The first aimed hit of this tower on each creep deals more damage. Each boost multiplies it by 1.08. It has no limit. Split Signal shots do not count.',
+    accentHex: '#f59e0b', tags: ['relay', 'amp'], perBoostUnit: 0.08,
+    curve: { kind: 'snowball', base: 1, rate: 0.08 }, unitLabel: '%',
+  },
+  relay_tracer: {
+    id: 'relay_tracer', towerType: 'long_range', name: 'Tracer', shortLabel: 'TRACER',
+    description: 'Veteran. Marked creeps dodge less, for every tower: 4 points per boost, plus 1 for every wave you hold this (max 60).',
+    accentHex: '#a78bfa', tags: ['relay', 'support'], perBoostUnit: 0.04,
+    curve: { kind: 'veteran', perUnit: 0.04, perWave: 0.01, limit: 0.6 }, unitLabel: '%',
+  },
+  relay_jammer: {
+    id: 'relay_jammer', towerType: 'long_range', name: 'Jammer', shortLabel: 'JAMMER',
+    description: 'Steady. A hit switches off the creep\'s special power for 0.2 seconds per boost: no teleporting, splitting, healing, copying, stealing or slowing towers. It stops at 1.2 seconds, and at 75% of the time between two shots. The creep is then immune for 3 seconds. The 51% Attacker is always immune.',
+    accentHex: '#f87171', tags: ['relay', 'control'], perBoostUnit: 0.2,
+    curve: { kind: 'steady', perUnit: 0.2, limit: 1.2 }, unitLabel: 'sec',
+  },
+  relay_cross_check: {
+    id: 'relay_cross_check', towerType: 'long_range', name: 'Cross-Check', shortLabel: 'CROSS',
+    description: 'Linked. This tower hits harder for each different effect on the creep: slowed, shredded or burning. 3% per boost, plus 7% for each boost matched by one on this tower\'s other banners (max 100% per effect).',
+    accentHex: '#34d399', tags: ['relay', 'amp'], perBoostUnit: 0.03,
+    curve: { kind: 'linked', perUnit: 0.03, perMatched: 0.07, limit: 1 }, unitLabel: '% per effect',
+  },
+  relay_long_signal: {
+    id: 'relay_long_signal', towerType: 'long_range', name: 'Long Signal', shortLabel: 'SIGNAL',
+    description: 'Front-loaded. The mark lasts longer: starts at 2 seconds and gets close to 8.',
+    accentHex: '#67e8f9', tags: ['relay', 'duration'], perBoostUnit: 0.12,
+    curve: { kind: 'front_loaded', base: 2, limit: 8, rate: 0.12 }, unitLabel: 'sec',
+  },
+  relay_spook: {
+    id: 'relay_spook', towerType: 'long_range', name: 'Spook', shortLabel: 'SPOOK',
+    description: 'Trade-off. Marked creeps take 8% more damage from every tower per boost, but walk 4% faster per boost. Stops at 8 boosts.',
+    accentHex: '#fb7185', tags: ['relay', 'support'], perBoostUnit: 0.08,
+    curve: { kind: 'trade_off', perUnit: 0.08, drawbackPerUnit: 0.04, drawbackLabel: 'creeps walk', drawbackSuffix: 'faster', maxUnits: 8 }, unitLabel: '%',
+  },
+  relay_split_signal: {
+    id: 'relay_split_signal', towerType: 'long_range', name: 'Split Signal', shortLabel: 'SPLIT',
+    description: 'Milestone. This tower also shoots other creeps in range, for 30% damage each. 10% chance of one more per boost. Jumps to 2 more at 6 boosts and 4 more at 12.',
+    accentHex: '#22d3ee', tags: ['relay', 'multi'], perBoostUnit: 0.1,
+    curve: { kind: 'milestone', perUnit: 0.1, steps: [{ at: 6, value: 2 }, { at: 12, value: 4 }] }, unitLabel: 'creeps',
   },
   relay_cadence: {
     id: 'relay_cadence',
@@ -972,7 +1015,14 @@ export const CARD_TEXT: Partial<Record<SkillEffectKey | GenericStatId, string>> 
   shred_corrosion: 'Each hit removes armor for good.',
   shred_splinter: 'Hits creeps without armor harder.',
   // Relay
-  relay_mark: 'Target takes more damage from all towers.',
+  relay_mark: 'Every tower hurts marked creeps more.',
+  relay_opening: 'First hit on each creep is stronger.',
+  relay_tracer: 'Marked creeps dodge less.',
+  relay_jammer: 'Switches off creep powers for a moment.',
+  relay_cross_check: 'Hits slowed, shredded or burning creeps harder.',
+  relay_long_signal: 'The mark lasts longer.',
+  relay_spook: 'Every tower hurts marked creeps more.',
+  relay_split_signal: 'Shoots more creeps for 30% damage.',
 };
 
 /**
