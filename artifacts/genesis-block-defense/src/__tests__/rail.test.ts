@@ -86,7 +86,7 @@ describe('Drill banners', () => {
     expect(hit()).toBeCloseTo(1.1, 2);
     c.hp = 5e5;
     c.shotsBy = {};
-    expect(hit()).toBeCloseTo(1 + (1.1 ** 6 - 1) / 2, 2);
+    expect(hit()).toBeCloseTo(1 + (1.075 ** 6 - 1) / 2, 2);
     expect(shoot([['pierce_breach', 6]])[0]).toBeCloseTo(1, 3);
   });
 });

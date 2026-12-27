@@ -390,9 +390,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   // Drill is a harder tower: strong against armor and whales, weak against swarms. All numbers are placeholders.
   pierce_execute: {
     id: 'pierce_execute', towerType: 'penetration', name: 'Breakthrough', shortLabel: 'BREAK',
-    description: 'Snowball. The more HP a creep has lost, the harder Drill hits it. Each boost multiplies the damage to an almost dead creep by 1.1. It has no limit.',
-    accentHex: '#f87171', tags: ['amp', 'single'], perBoostUnit: 0.1,
-    curve: { kind: 'snowball', base: 1, rate: 0.1 }, unitLabel: '%',
+    description: 'Snowball. The more HP a creep has lost, the harder Drill hits it. Each boost multiplies the damage to an almost dead creep by 1.075. It has no limit.',
+    accentHex: '#f87171', tags: ['amp', 'single'], perBoostUnit: 0.075,
+    curve: { kind: 'snowball', base: 1, rate: 0.075 }, unitLabel: '%',
   },
   pierce_breach: {
     id: 'pierce_breach', towerType: 'penetration', name: 'Fault Line', shortLabel: 'FAULT',
@@ -402,9 +402,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   pierce_heavy_slug: {
     id: 'pierce_heavy_slug', towerType: 'penetration', name: 'Hammer Drill', shortLabel: 'HAMMER',
-    description: 'Trade-off. Knocks the creep back 0.25 hex per boost. A creep can be knocked back once every 2 seconds, 3 times in total. Drill gets 2 fewer pierces and shoots 10% slower, plus 2% per boost. Stops at 8 boosts.',
-    accentHex: '#f43f5e', tags: ['control', 'single'], perBoostUnit: 0.25,
-    curve: { kind: 'trade_off', perUnit: 0.25, drawbackBase: 0.1, drawbackPerUnit: 0.02, drawbackLabel: 'attack speed', maxUnits: 8 }, unitLabel: 'hex',
+    description: 'Trade-off. Knocks the creep back 0.75 hex per boost. A creep can be knocked back once every 2 seconds, 3 times in total. Drill gets 2 fewer pierces and shoots 10% slower, plus 2% per boost. Stops at 8 boosts.',
+    accentHex: '#f43f5e', tags: ['control', 'single'], perBoostUnit: 0.75,
+    curve: { kind: 'trade_off', perUnit: 0.75, drawbackBase: 0.1, drawbackPerUnit: 0.02, drawbackLabel: 'attack speed', maxUnits: 8 }, unitLabel: 'hex',
   },
   pierce_marksman: {
     id: 'pierce_marksman', towerType: 'penetration', name: 'Deep Bore', shortLabel: 'BORE',
@@ -538,9 +538,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   splash_afterburn: {
     id: 'splash_afterburn', towerType: 'splash', name: 'Thermite', shortLabel: 'BURN',
-    description: 'Veteran. Every creep hit burns for 3 seconds: 2% of the hit per second for each boost, plus 1% for every wave you hold this (max 40%).',
+    description: 'Veteran. Every creep hit burns for 3 seconds: 2% of the hit per second for each boost, plus 0.5% for every wave you hold this (max 40%).',
     accentHex: '#10b981', tags: ['aoe', 'dot'], perBoostUnit: 0.02,
-    curve: { kind: 'veteran', perUnit: 0.02, perWave: 0.01, limit: 0.4 }, unitLabel: '%/s',
+    curve: { kind: 'veteran', perUnit: 0.02, perWave: 0.005, limit: 0.4 }, unitLabel: '%/s',
   },
   splash_volatile_kills: {
     id: 'splash_volatile_kills', towerType: 'splash', name: 'Chain Detonation', shortLabel: 'DETONATE',
