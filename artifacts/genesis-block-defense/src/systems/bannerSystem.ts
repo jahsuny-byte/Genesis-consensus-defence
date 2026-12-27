@@ -59,6 +59,8 @@ export interface SkillEvalResult {
   atCap: boolean;
   /** What a Trade-off banner takes away. */
   drawback?: number;
+  /** The banner's second value, if it has one. */
+  second?: number;
 }
 
 /**
@@ -223,7 +225,11 @@ export function evaluateTowerSkill(
 ): SkillEvalResult {
   const def = TOWER_SKILLS[skillId];
   const scale = difficulty.skillMagnitudeScale;
-  if (def.curve) return evaluateCurve(def.curve, boostTotal * scale, ctx);
+  if (def.curve) {
+    const res = evaluateCurve(def.curve, boostTotal * scale, ctx);
+    if (def.second) res.second = Math.min(def.second.limit, def.second.base + def.second.perUnit * boostTotal * scale);
+    return res;
+  }
   const rawProgress = boostTotal * def.perBoostUnit * scale;
 
   if (def.capDirection === 'min' && typeof def.baseValue === 'number') {
@@ -419,8 +425,10 @@ function formatSkillValue(skillId: SkillEffectKey, evalRes: SkillEvalResult): st
 }
 
 /** Card value: a bare percentage, or a number with its unit. */
-function formatCardValue(skillId: SkillEffectKey, value: number): string {
-  const unit = TOWER_SKILLS[skillId].unitLabel;
+function formatCardValue(skillId: SkillEffectKey, value: number, second?: number): string {
+  const { unitLabel: unit, second: extra } = TOWER_SKILLS[skillId];
+  if (extra && second !== undefined) return `${Math.round(value * 100)}%, ${Number(second.toFixed(1))}${extra.unit}`;
+  if (skillId === 'pierce_overpen') return `${Number((value * 100).toFixed(1))}%`;
   if (unit.includes('%')) return `${Math.round(value * 100)}%${unit.startsWith('%/s') ? '/s' : ''}`;
   return `${Number(value.toFixed(2))} ${unit}`;
 }
@@ -598,8 +606,8 @@ export function buildOfferCard(
     shortLabel: def.shortLabel,
     description: def.description,
     cardText: CARD_TEXT[skillId] ?? def.description,
-    valueBefore: before.effectiveValue > 0 ? formatCardValue(skillId, before.effectiveValue) : undefined,
-    valueAfter: formatCardValue(skillId, after.effectiveValue),
+    valueBefore: before.effectiveValue > 0 ? formatCardValue(skillId, before.effectiveValue, before.second) : undefined,
+    valueAfter: formatCardValue(skillId, after.effectiveValue, after.second),
     drawbackText: after.drawback && def.curve?.kind === 'trade_off' ? `${def.curve.drawbackLabel} −${Math.round(after.drawback * 100)}%` : undefined,
     accentHex: def.accentHex,
     rarity,

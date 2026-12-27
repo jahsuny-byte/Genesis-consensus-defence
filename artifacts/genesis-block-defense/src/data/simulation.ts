@@ -12,8 +12,8 @@ export const SIMULATION_CONFIG = {
 } as const;
 
 export const COMBAT_CONFIG = {
-  /** Minimum fraction of raw damage dealt even against very high armor */
-  armorDamageFloorRatio: 0.2,
+  /** Armor that blocks half of a hit. Blocked share = armor / (armor + this). Placeholder. */
+  armorHalfPoint: 25,
   /** Fraction of enemy armor applied to DoT ticks (0.5 = ignores half of armor) */
   dotArmorFactor: 0.5,
   /** Maximum effective enemy evasion chance after tower accuracy */

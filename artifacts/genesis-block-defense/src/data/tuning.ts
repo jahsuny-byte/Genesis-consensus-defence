@@ -17,6 +17,8 @@ export const TUNING = {
   towerCost: 1,
   /** Multiplies how many waves apart banner level-ups are (applied to the thresholds). */
   bannerLevelScale: 1,
+  /** 1 = every wave is the test wave (see testWave.ts). For testing towers and banners. */
+  testWave: 0,
 };
 
 /** Bot tuning. Personalities are rolled when a match starts. */

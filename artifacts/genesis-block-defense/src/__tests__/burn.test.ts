@@ -16,11 +16,11 @@ function creep(id: string, x = 10, armor = 0): CombatEnemy {
   Object.assign(c, { x, y: 0, hp: 1e6, maxHp: 1e6, armor, evasion: 0 });
   return c;
 }
-function burnTower(slots: [string, number][]) {
+function burnTower(slots: [string, number][], id = 't') {
   const e = new GameEngine(1337);
   e.state.economy.fiat = 1e6;
   const t = e.placeTower(getTileCellsOf(e.state.tiles[1]).find((c) => e.canPlaceTowerAt(c))!, 'dot')!;
-  Object.assign(t, { x: 0, y: 0, powerShare: 1, slots: slots.map(([entryId, boostTotal]) => ({ entryId, kind: 'skill', boostTotal })) });
+  Object.assign(t, { id, x: 0, y: 0, powerShare: 1, slots: slots.map(([entryId, boostTotal]) => ({ entryId, kind: 'skill', boostTotal })) });
   const stats = { ...computeTowerStats(t), critChance: 0, accuracy: 1 };
   const rng = new SeededRng(1);
   return { damage: stats.damage, hit: (c: CombatEnemy) => resolveTowerAttack(t, stats, c, [c], rng, cb) };
@@ -37,7 +37,7 @@ describe('Burn', () => {
   it('armor counts at half strength per second, not on every tick', () => {
     const c = creep('a', 10, 10);
     c.dots = [burn('b', 60)];
-    expect(burnFor(c, 3)).toBeCloseTo((60 - 5) * 3, 0);
+    expect(burnFor(c, 3)).toBeCloseTo(60 * (25 / 30) * 3, 0);
   });
 
   it('a hit burns for 40% per second and a second hit only renews it', () => {
@@ -62,11 +62,22 @@ describe('Burn', () => {
   it('Acidic Hash lowers armor for hits from every tower', () => {
     const acid = burnTower([['dot_armor_pierce', 12]]);
     const plain = burnTower([]);
-    const c = creep('a', 10, 8);
+    const c = creep('a', 10, 50);
     const loss = () => { const hp = c.hp; plain.hit(c); return hp - c.hp; };
     const before = loss();
     acid.hit(c);
-    expect(loss() - before).toBeCloseTo(8 * (1 - 0.88 ** 12), 3);
+    const left = 50 - 20 * (1 - 0.88 ** 12);
+    expect(loss() / before).toBeCloseTo(75 / (left + 25), 3);
+  });
+
+  it('each Burn tower has its own burn on a creep', () => {
+    const one = burnTower([]);
+    const two = burnTower([], 'other');
+    const c = creep('a');
+    one.hit(c);
+    two.hit(c);
+    one.hit(c);
+    expect(c.dots).toHaveLength(2);
   });
 
   it('Contagion stacks on the burn a creep already has, but the same burn never stacks twice', () => {
@@ -112,7 +123,7 @@ describe('Burn', () => {
     const t = burnTower([['dot_flash_fire', 5]]);
     const c = creep('a');
     t.hit(c);
-    expect(c.dots[0].damagePerSec).toBeCloseTo(t.damage * 0.4 * 2.25, 3);
+    expect(c.dots[0].damagePerSec).toBeCloseTo(t.damage * 0.4 * 1.75, 3);
     expect(c.dots[0].remainingSec).toBeCloseTo(3 * 0.7, 3);
   });
 

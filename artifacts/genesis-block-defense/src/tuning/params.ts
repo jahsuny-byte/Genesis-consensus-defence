@@ -129,6 +129,7 @@ export const PARAMS: TuneParam[] = [
   { id: 'tower.range', label: 'Tower range (hexes)', section: S[0], min: 0.5, max: 5, step: 0.05, level: -1, help: 'Base range before banners. 1 = adjacent cells only.', ...field(BASE_TOWER_CONFIG, 'baseRangeHex') },
   { id: 'creep.speed', label: 'Creep move speed (cells/s)', section: S[0], min: 0.2, max: 6, step: 0.05, level: 1, ...field(WAVE_CONFIG, 'baseMoveSpeedCellsPerSec') },
   { id: 'creep.count', label: 'Wave budget (x)', section: S[0], min: 0.1, max: 6, step: 0.05, level: 1, help: 'More points = more creeps and longer waves.', ...field(TUNING, 'creepCount') },
+  { id: 'creep.testWave', label: 'Test wave (0 = off, 1 = on)', section: S[0], min: 0, max: 1, step: 1, int: true, help: 'Every wave becomes the same mix of groups, runners, armor and whales. HP still grows each wave.', ...field(TUNING, 'testWave') },
   { id: 'creep.countGrowth', label: 'Wave budget growth per wave', section: S[0], min: 0, max: 0.5, step: 0.005, slope: 1, help: '+8% = 0.08', ...field(WAVE_CONFIG, 'countGrowthPerWave') },
   { id: 'creep.startCountMult', label: 'Wave 1 size (x)', section: S[0], min: 0.1, max: 1, step: 0.01, help: 'Early waves are smaller; grows to full size.', ...field(WAVE_CONFIG, 'startCountMult') },
   { id: 'creep.countMultGrowth', label: 'Early wave size growth per wave', section: S[0], min: 0, max: 0.5, step: 0.005, ...field(WAVE_CONFIG, 'countMultGrowthPerWave') },

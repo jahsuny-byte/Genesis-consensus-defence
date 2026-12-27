@@ -1,3 +1,4 @@
+import { COMBAT_CONFIG } from '@/data/simulation';
 import { ENEMY_DEFINITIONS, type EnemyTypeId } from '@/data/enemies';
 import { SEND_CONFIG } from '@/data/sends';
 import type { SeededRng } from '@/core/rng';
@@ -6,7 +7,7 @@ import { getWaveCreepTypes } from './spawning';
 /** Rough toughness of one creep: HP, then armor and evasion on top. */
 export function getCreepToughness(type: EnemyTypeId): number {
   const d = ENEMY_DEFINITIONS[type];
-  return (d.hpMultiplier * (1 + d.armor * 0.1)) / Math.max(0.05, 1 - d.evasion);
+  return (d.hpMultiplier * (1 + d.armor / COMBAT_CONFIG.armorHalfPoint)) / Math.max(0.05, 1 - d.evasion);
 }
 
 /** The wave's creep types, weakest first (bosses left out if configured). */

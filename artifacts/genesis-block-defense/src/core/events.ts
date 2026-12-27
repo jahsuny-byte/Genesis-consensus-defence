@@ -24,7 +24,6 @@ export type VisualEffect =
       color: number;
       ttl: number;
       maxTtl: number;
-      slowed?: boolean;
     }
   | {
       kind: 'splash';

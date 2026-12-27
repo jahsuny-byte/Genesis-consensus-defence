@@ -146,7 +146,7 @@ export type SkillEffectKey =
   | 'chain_decay_reduction'
   | 'chain_jump_range'
   | 'chain_fork_chance'
-  | 'chain_static_slow'
+  | 'chain_static_charge'
   | 'chain_arc_damage'
   | 'chain_conductor_crit'
   | 'chain_overcharge'
@@ -160,7 +160,7 @@ export type SkillEffectKey =
   | 'pierce_decay_reduction'
   | 'pierce_range_retain'
   | 'pierce_armor_ignore'
-  | 'pierce_cryo_slow'
+  | 'pierce_overrun'
   | 'pierce_line_damage'
   | 'pierce_shatter_crit'
   | 'pierce_overpen'
@@ -247,6 +247,8 @@ export const CURVE_NAMES: Record<GrowthCurve['kind'], string> = {
 export interface TowerSkillDef {
   /** How this banner grows. Without one, the older per-unit rules below apply. */
   curve?: GrowthCurve;
+  /** A second value that grows with the banner (Concussion: how long the slow lasts). */
+  second?: { base: number; perUnit: number; limit: number; unit: string };
   id: SkillEffectKey;
   towerType: AttackModifierId;
   name: string;
@@ -300,11 +302,11 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     accentHex: '#bae6fd', tags: ['arc', 'multi'], perBoostUnit: 0.03,
     curve: { kind: 'milestone', perUnit: 0.03, steps: [{ at: 6, value: 0.6 }, { at: 12, value: 1 }] }, unitLabel: '%',
   },
-  chain_static_slow: {
-    id: 'chain_static_slow', towerType: 'chain', name: 'Static Shock', shortLabel: 'STATIC',
-    description: 'Front-loaded. Lightning slows every creep it hits, and gets close to 60%.',
-    accentHex: '#60a5fa', tags: ['control', 'arc'], perBoostUnit: 0.15,
-    curve: { kind: 'front_loaded', base: 0, limit: 0.6, rate: 0.15 }, unitLabel: '% slow',
+  chain_static_charge: {
+    id: 'chain_static_charge', towerType: 'chain', name: 'Static Charge', shortLabel: 'CHARGE',
+    description: 'Front-loaded. Lightning leaves a charge on every creep it hits, for 4 seconds. The next hit from another type of tower sets it off for extra damage, close to 150% of Arc\'s damage.',
+    accentHex: '#60a5fa', tags: ['arc', 'support'], perBoostUnit: 0.15,
+    curve: { kind: 'front_loaded', base: 0, limit: 1.5, rate: 0.15 }, unitLabel: '%',
   },
   chain_return_stroke: {
     id: 'chain_return_stroke', towerType: 'chain', name: 'Return Stroke', shortLabel: 'RETURN',
@@ -424,15 +426,15 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   pierce_overpen: {
     id: 'pierce_overpen', towerType: 'penetration', name: 'Spin-Up', shortLabel: 'SPIN-UP',
-    description: 'Steady. Each pierce deals 3% more damage per boost, on top of the pierce before it, up to 30%.',
-    accentHex: '#0ea5e9', tags: ['multi', 'amp'], perBoostUnit: 0.03,
-    curve: { kind: 'steady', perUnit: 0.03, limit: 0.3 }, unitLabel: '%',
+    description: 'Steady. Every creep pierced makes Drill shoot 1.5% faster per boost for 3 seconds, up to 12%. Stacks 5 times.',
+    accentHex: '#0ea5e9', tags: ['multi', 'speed'], perBoostUnit: 0.015,
+    curve: { kind: 'steady', perUnit: 0.015, limit: 0.12 }, unitLabel: '% per creep',
   },
-  pierce_cryo_slow: {
-    id: 'pierce_cryo_slow', towerType: 'penetration', name: 'Coolant', shortLabel: 'COOLANT',
-    description: 'Front-loaded. Slows every creep the shot hits, and gets close to 50%.',
-    accentHex: '#38bdf8', tags: ['control', 'line'], perBoostUnit: 0.12,
-    curve: { kind: 'front_loaded', base: 0, limit: 0.5, rate: 0.12 }, unitLabel: '% slow',
+  pierce_overrun: {
+    id: 'pierce_overrun', towerType: 'penetration', name: 'Overrun', shortLabel: 'OVERRUN',
+    description: 'Front-loaded. Damage left over from a kill hits the next creep in line, even past the last pierce. Carries close to 100% of it.',
+    accentHex: '#38bdf8', tags: ['multi', 'line'], perBoostUnit: 0.15,
+    curve: { kind: 'front_loaded', base: 0, limit: 1, rate: 0.15 }, unitLabel: '%',
   },
   pierce_range_retain: {
     id: 'pierce_range_retain',
@@ -518,9 +520,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   splash_concussion_slow: {
     id: 'splash_concussion_slow', towerType: 'splash', name: 'Concussion', shortLabel: 'CONCUSS',
-    description: 'Front-loaded. Slows every creep hit, and gets close to 50%.',
-    accentHex: '#60a5fa', tags: ['aoe', 'control'], perBoostUnit: 0.12,
-    curve: { kind: 'front_loaded', base: 0, limit: 0.5, rate: 0.12 }, unitLabel: '% slow',
+    description: 'Front-loaded. Slows every creep hit, close to 50%. The slow lasts 1 second, plus 0.2 per boost, up to 3.',
+    accentHex: '#60a5fa', tags: ['aoe', 'control'], perBoostUnit: 0.2, second: { base: 1, perUnit: 0.2, limit: 3, unit: 's' },
+    curve: { kind: 'front_loaded', base: 0, limit: 0.5, rate: 0.2 }, unitLabel: '% slow',
   },
   splash_shockwave: {
     id: 'splash_shockwave', towerType: 'splash', name: 'Shockwave', shortLabel: 'WAVE',
@@ -710,9 +712,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   dot_duration: {
     id: 'dot_duration', towerType: 'dot', name: 'Fuel Reserves', shortLabel: 'FUEL',
-    description: 'Steady. Burn lasts 0.5 seconds longer per boost (max +5).',
-    accentHex: '#34d399', tags: ['dot', 'duration'], perBoostUnit: 0.5,
-    curve: { kind: 'steady', perUnit: 0.5, limit: 5 }, unitLabel: 'sec',
+    description: 'Steady. Burn lasts 0.25 seconds longer per boost (max +3).',
+    accentHex: '#34d399', tags: ['dot', 'duration'], perBoostUnit: 0.25,
+    curve: { kind: 'steady', perUnit: 0.25, limit: 3 }, unitLabel: 'sec',
   },
   dot_spread_radius: {
     id: 'dot_spread_radius', towerType: 'dot', name: 'Contagion', shortLabel: 'SPREAD',
@@ -722,9 +724,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   dot_armor_pierce: {
     id: 'dot_armor_pierce', towerType: 'dot', name: 'Acidic Hash', shortLabel: 'ACID',
-    description: 'Front-loaded. Creeps lose armor while they burn, close to 8. This helps every tower.',
+    description: 'Front-loaded. Creeps lose armor while they burn, close to 20. This helps every tower.',
     accentHex: '#facc15', tags: ['dot', 'shred'], perBoostUnit: 0.12,
-    curve: { kind: 'front_loaded', base: 0, limit: 8, rate: 0.12 }, unitLabel: 'armor',
+    curve: { kind: 'front_loaded', base: 0, limit: 20, rate: 0.12 }, unitLabel: 'armor',
   },
   dot_stack_cap: {
     id: 'dot_stack_cap', towerType: 'dot', name: 'Extra Burn Stacks', shortLabel: 'STACKS',
@@ -734,9 +736,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   dot_volatile_pop: {
     id: 'dot_volatile_pop', towerType: 'dot', name: 'Flashpoint', shortLabel: 'FLASH',
-    description: 'Linked. Hits on a creep that is already burning deal more damage. 4% per boost, plus 8% for each boost matched by one on this tower\'s other banners (max 100%).',
+    description: 'Linked. Hits on a creep that is already burning deal more damage. 4% per boost, plus 5% for each boost matched by one on this tower\'s other banners (max 80%).',
     accentHex: '#f97316', tags: ['dot', 'single'], perBoostUnit: 0.04,
-    curve: { kind: 'linked', perUnit: 0.04, perMatched: 0.08, limit: 1 }, unitLabel: '%',
+    curve: { kind: 'linked', perUnit: 0.04, perMatched: 0.05, limit: 0.8 }, unitLabel: '%',
   },
   dot_smolder_tick: {
     id: 'dot_smolder_tick', towerType: 'dot', name: 'Smolder', shortLabel: 'SMOLD',
@@ -746,9 +748,9 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
   },
   dot_flash_fire: {
     id: 'dot_flash_fire', towerType: 'dot', name: 'Flash Fire', shortLabel: 'FLARE',
-    description: 'Trade-off. Burn deals 25% more damage per boost, but ends 6% sooner. Stops at 10 boosts.',
-    accentHex: '#f43f5e', tags: ['dot', 'amp'], perBoostUnit: 0.25,
-    curve: { kind: 'trade_off', perUnit: 0.25, drawbackPerUnit: 0.06, drawbackLabel: 'burn time', maxUnits: 10 }, unitLabel: '%',
+    description: 'Trade-off. Burn deals 15% more damage per boost, but ends 6% sooner. Stops at 10 boosts.',
+    accentHex: '#f43f5e', tags: ['dot', 'amp'], perBoostUnit: 0.15,
+    curve: { kind: 'trade_off', perUnit: 0.15, drawbackPerUnit: 0.06, drawbackLabel: 'burn time', maxUnits: 10 }, unitLabel: '%',
   },
   dot_searing_amp: {
     id: 'dot_searing_amp',
@@ -779,7 +781,7 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     towerType: 'armor_reduction',
     name: 'Deep Shred',
     shortLabel: 'SHRED+',
-    description: '+1.5 flat armor stripped per hit per boost.',
+    description: '+1.5 armor stripped per hit per boost.',
     accentHex: '#facc15',
     tags: ['shred', 'amp'],
     perBoostUnit: 1.5,
@@ -951,7 +953,7 @@ export const CARD_TEXT: Partial<Record<SkillEffectKey | GenericStatId, string>> 
   chain_decay_reduction: 'Bounces keep more damage.',
   chain_jump_range: 'Lightning jumps further.',
   chain_fork_chance: 'Bounces can split. Jumps at 6 and 12.',
-  chain_static_slow: 'Slows creeps.',
+  chain_static_charge: 'Charges creeps. Another tower type sets it off.',
   chain_return_stroke: 'Hits a lone creep again.',
   chain_discharge: 'Stronger bounces, weaker first hit.',
   chain_paralyse: 'Can stun. Grows each wave.',
@@ -962,13 +964,13 @@ export const CARD_TEXT: Partial<Record<SkillEffectKey | GenericStatId, string>> 
   pierce_marksman: 'Each shot at the same creep hits harder. Grows each wave.',
   pierce_count: 'Hits more creeps in a line. Jumps at 6 and 12.',
   pierce_decay_reduction: 'Pierces keep more damage.',
-  pierce_overpen: 'Each pierce hits harder.',
-  pierce_cryo_slow: 'Slows creeps.',
+  pierce_overpen: 'Shoots faster for every creep pierced.',
+  pierce_overrun: 'Leftover kill damage hits the next creep.',
   // Thermal
   splash_damage_ratio: 'Stronger blasts. No limit.',
   splash_radius: 'Bigger blasts.',
   splash_cluster_bombs: 'Extra small blasts. Jumps at 6 and 12.',
-  splash_concussion_slow: 'Slows creeps.',
+  splash_concussion_slow: 'Slows creeps, more and for longer.',
   splash_shockwave: 'Blasts hurt slowed creeps more.',
   splash_heavy_shells: 'Stronger blasts, weaker direct hit.',
   splash_afterburn: 'Burns creeps. Grows each wave.',
@@ -1210,9 +1212,9 @@ const AUTHORED_COMBINATIONS: Record<string, AuthoredCombination> = {
     name: 'Storm Lattice',
     blurb: 'Rapidly branching lightning webs saturate dense waves.',
   },
-  [makeCombinationKey('chain', ['chain_static_slow', 'chain_paralyse', 'chain_jump_range'])]: {
+  [makeCombinationKey('chain', ['chain_static_charge', 'chain_paralyse', 'chain_jump_range'])]: {
     name: 'Faraday Cage',
-    blurb: 'Pins creeps down across a wide perimeter.',
+    blurb: 'Stuns creeps across a wide perimeter and leaves them charged.',
   },
   [makeCombinationKey('penetration', ['pierce_count', 'pierce_decay_reduction', 'pierce_overpen'])]: {
     name: 'Tunnel Borer',

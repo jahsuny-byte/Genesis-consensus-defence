@@ -94,6 +94,9 @@ export function computeTowerStats(
   // Drill's Hammer Drill pays for its knockback with slower shots.
   const slug = getWorkingSlots(tower).find((s) => s.entryId === 'pierce_heavy_slug');
   if (slug) attackSpeed *= 1 - (evaluateTowerSkill('pierce_heavy_slug', slug.boostTotal, difficulty).drawback ?? 0);
+  // Drill's Spin-Up: faster for every creep it pierced lately.
+  const spin = tower.spin ? getWorkingSlots(tower).find((s) => s.entryId === 'pierce_overpen') : undefined;
+  if (spin) attackSpeed *= 1 + evaluateTowerSkill('pierce_overpen', spin.boostTotal, difficulty).effectiveValue * tower.spin!.stacks;
   const spdCap = difficulty.statCapOverrides.attack_speed ?? 5.0;
   attackSpeed = Math.min(spdCap, attackSpeed);
   if (regulatorSlowed) {

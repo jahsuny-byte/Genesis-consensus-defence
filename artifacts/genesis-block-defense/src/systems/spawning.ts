@@ -10,6 +10,7 @@ import {
   getWaveComposition,
 } from '@/data/waves';
 import { SPAWN_AND_ECON_CONFIG } from '@/data/simulation';
+import { TEST_WAVE, TEST_WAVE_HP, getTestGroup } from '@/data/testWave';
 import type { TileData } from './tileGen';
 import { buildFullPixelPath } from './pathing';
 import {
@@ -101,6 +102,16 @@ export function buildWaveSpawnQueue(
     entranceIndex: idx % entranceCount,
     delayRemainingSec: idx === 0 ? SPAWN_AND_ECON_CONFIG.initialSpawnDelaySec : gapSec,
     hpMultiplier: tileHpMult,
+  }));
+}
+
+/** The fixed wave for testing towers and banners. It never uses luck. */
+export function buildTestWaveQueue(entrances: number): PendingSpawn[] {
+  return TEST_WAVE.map(([type, delayRemainingSec], i) => ({
+    type,
+    entranceIndex: i % Math.max(1, entrances),
+    delayRemainingSec,
+    hpMultiplier: TEST_WAVE_HP[getTestGroup(type)],
   }));
 }
 
@@ -204,6 +215,11 @@ export function tickEnemies(
       if (enemy.vuln.remainingSec <= 0) enemy.vuln = null;
     }
 
+    if (enemy.charge) {
+      enemy.charge.remainingSec -= dt;
+      if (enemy.charge.remainingSec <= 0) enemy.charge = null;
+    }
+
     // 2. Update armor shred
     if (enemy.armorShred) {
       enemy.armorShred.remainingSec -= dt;
@@ -212,7 +228,7 @@ export function tickEnemies(
       }
     }
 
-    // 3. Burns: armor counts at half strength, against the whole burn per second
+    // 3. Burns ignore half of armor
     if (enemy.dots.length > 0) {
       let perSec = 0;
       for (const b of enemy.dots) {

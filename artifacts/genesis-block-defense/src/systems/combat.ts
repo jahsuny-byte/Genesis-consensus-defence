@@ -62,25 +62,21 @@ export function getBurnedArmor(enemy: CombatEnemy): number {
   return Math.max(0, enemy.armor - loss);
 }
 
-/** A hit adds a burn until `maxBurns` from hits are on the creep. After that it renews them and lifts the weakest. */
+/**
+ * Every tower keeps its own burn on a creep, so its burn banners only change its own burn.
+ * A hit adds a burn until that tower has `maxBurns` on the creep. After that it renews them and lifts the weakest.
+ */
 export function applyBurn(enemy: CombatEnemy, burn: Omit<ActiveDot, 'id'>, maxBurns: number): void {
-  const own = enemy.dots.filter((b) => !b.caught);
+  const own = enemy.dots.filter((b) => !b.caught && b.sourceTowerId === burn.sourceTowerId);
   for (const b of own) {
-    b.remainingSec = Math.max(b.remainingSec, burn.remainingSec);
-    b.spreadRadiusPx = Math.max(b.spreadRadiusPx, burn.spreadRadiusPx);
-    b.growth = Math.max(b.growth ?? 0, burn.growth ?? 0);
-    b.armorLoss = Math.max(b.armorLoss ?? 0, burn.armorLoss ?? 0);
-    b.catchBonus = Math.max(b.catchBonus ?? 0, burn.catchBonus ?? 0);
+    Object.assign(b, { ...burn, damagePerSec: b.damagePerSec, remainingSec: Math.max(b.remainingSec, burn.remainingSec) });
   }
   if (own.length < maxBurns) {
-    enemy.dots.push({ ...burn, id: `${enemy.id}:${own.length}` });
+    enemy.dots.push({ ...burn, id: `${enemy.id}:${burn.sourceTowerId}:${own.length}` });
     return;
   }
   const weakest = own.reduce((a, b) => (b.damagePerSec < a.damagePerSec ? b : a));
-  if (burn.damagePerSec > weakest.damagePerSec) {
-    weakest.damagePerSec = burn.damagePerSec;
-    weakest.sourceTowerId = burn.sourceTowerId;
-  }
+  weakest.damagePerSec = Math.max(weakest.damagePerSec, burn.damagePerSec);
 }
 
 /** Contagion: a dying creep's burns stack on top of whatever its neighbours already carry. */
@@ -125,6 +121,10 @@ export interface CombatEnemy {
   pushImmuneSec?: number;
   /** Times it has been knocked back. */
   pushCount?: number;
+  /** Arc's Static Charge: extra damage waiting for a hit from another type of tower. */
+  charge?: { damage: number; remainingSec: number } | null;
+  /** Damage left over from the killing hit, before armor (Drill's Overrun). */
+  overkill?: number;
   /** Shots each Drill with Deep Bore has landed on this creep. */
   shotsBy?: Record<string, number>;
   id: string;
@@ -224,6 +224,8 @@ export interface CombatTower {
   /** Nonce stacking: current target and stacks. */
   nonceTargetId?: string | null;
   nonceStacks?: number;
+  /** Drill's Spin-Up: speed stacks from pierced creeps. */
+  spin?: { stacks: number; remainingSec: number };
   pendingLevelUps: number;
 }
 
@@ -239,35 +241,30 @@ function getSlotSkillEval(
 }
 
 /**
- * Core damage & armor math:
- * - Armor subtracts a flat amount from each hit, with a floor of 20% of the raw hit.
- * - DoT ticks ignore half of effective armor.
- * - Armor shred ultimate at max stacks sets effective armor to 0 and amplifies damage by +25%.
+ * Armor blocks a share of every hit: armor / (armor + 25). 25 armor blocks half and 50 blocks two thirds.
+ * Shred strips armor first. Then `ignored` takes away a share of what is left (Drill, Corruption).
+ * Burns also ignore half. With Exposed Core, full shred sets armor to 0 and adds 25% damage.
  */
 export function calculateMitigatedDamage(
   rawDamage: number,
   baseArmor: number,
   isDot: boolean = false,
   armorShred: ActiveArmorShred | null = null,
+  ignored: number = 0,
 ): number {
   if (rawDamage <= 0) return 0;
-
-  let effectiveArmor = Math.max(0, baseArmor);
-  let damageMultiplier = 1.0;
-
+  let armor = Math.max(0, baseArmor);
+  let multiplier = 1;
   if (armorShred && armorShred.stacks > 0) {
     if (armorShred.ultimateVuln && armorShred.stacks >= armorShred.maxStacks) {
-      effectiveArmor = 0;
-      damageMultiplier = 1 + (ATTACK_MODIFIERS.armor_reduction.params.armorUltimateVulnBonus ?? 0.25);
+      armor = 0;
+      multiplier = 1 + (ATTACK_MODIFIERS.armor_reduction.params.armorUltimateVulnBonus ?? 0.25);
     } else {
-      effectiveArmor = Math.max(0, effectiveArmor - armorShred.stacks * armorShred.stripPerStack);
+      armor = Math.max(0, armor - armorShred.stacks * armorShred.stripPerStack);
     }
   }
-
-  const appliedArmor = isDot ? effectiveArmor * COMBAT_CONFIG.dotArmorFactor : effectiveArmor;
-  const floorDamage = rawDamage * COMBAT_CONFIG.armorDamageFloorRatio;
-  const mitigated = Math.max(floorDamage, rawDamage - appliedArmor);
-  return mitigated * damageMultiplier;
+  armor *= (1 - Math.min(1, ignored)) * (isDot ? COMBAT_CONFIG.dotArmorFactor : 1);
+  return (rawDamage * multiplier * COMBAT_CONFIG.armorHalfPoint) / (COMBAT_CONFIG.armorHalfPoint + armor);
 }
 
 /**
@@ -310,7 +307,10 @@ export function applyStun(enemy: CombatEnemy): void {
 }
 
 /** Drill banner constants. Placeholders. */
-const CRYO_SEC = 2;
+/** Seconds a Static Charge waits on a creep. */
+const CHARGE_SEC = 4;
+/** Spin-Up: seconds a stack lasts, and the most stacks. A new stack renews them all. */
+export const SPIN_CONFIG = { durationSec: 3, maxStacks: 5 };
 const MARKSMAN_MAX_SHOTS = 10;
 export const HEAVY_SLUG_PIERCE_LOSS = 2;
 /**
@@ -534,7 +534,7 @@ export function resolveTowerAttack(
     const def = ATTACK_MODIFIERS.chain;
     const jumpSkill = getSlotSkillEval(tower, 'chain_jump_range', difficulty);
     const forkSkill = getSlotSkillEval(tower, 'chain_fork_chance', difficulty);
-    const staticSkill = getSlotSkillEval(tower, 'chain_static_slow', difficulty);
+    const chargeSkill = getSlotSkillEval(tower, 'chain_static_charge', difficulty);
     const returnSkill = getSlotSkillEval(tower, 'chain_return_stroke', difficulty);
     const stunSkill = getSlotSkillEval(tower, 'chain_paralyse', difficulty);
 
@@ -546,9 +546,9 @@ export function resolveTowerAttack(
     const bounceRatio = getSlotSkillEval(tower, 'chain_decay_reduction', difficulty)?.effectiveValue ?? def.params.bounceDamageRatio ?? 0.75;
     const jumpRangePx = stats.rangePx + (jumpSkill?.effectiveValue ?? 0) * HEX_SIZE * Math.sqrt(3);
 
-    /** Slow and stun land on every creep the lightning hits, the first one included. */
+    /** Charge and stun land on every creep the lightning hits, the first one included. */
     const shock = (e: CombatEnemy) => {
-      if (staticSkill && staticSkill.effectiveValue > 0) applySlow(e, staticSkill.effectiveValue, 1.5);
+      if (chargeSkill && e.alive) e.charge = { damage: Math.max(e.charge?.damage ?? 0, stats.damage * chargeSkill.effectiveValue), remainingSec: CHARGE_SEC };
       if (stunSkill && rng.chance(stunSkill.effectiveValue)) applyStun(e);
     };
     shock(primaryTarget);
@@ -618,15 +618,14 @@ export function resolveTowerAttack(
   // 3. PENETRATION modifier
   if (pierceLevel > 0) {
     const def = ATTACK_MODIFIERS.penetration;
-    const cryoSkill = getSlotSkillEval(tower, 'pierce_cryo_slow', difficulty);
+    const overrunSkill = getSlotSkillEval(tower, 'pierce_overrun', difficulty);
+    const spinSkill = getSlotSkillEval(tower, 'pierce_overpen', difficulty);
     const slugSkill = getSlotSkillEval(tower, 'pierce_heavy_slug', difficulty);
 
     // Whole pierces are guaranteed; the fraction is the chance of one more.
     const pierces = 1 + (getSlotSkillEval(tower, 'pierce_count', difficulty)?.effectiveValue ?? 0) - (slugSkill ? HEAVY_SLUG_PIERCE_LOSS : 0);
     const maxPierces = pierces > 0 ? Math.floor(pierces + 1e-9) + (rng.chance(pierces % 1) ? 1 : 0) : 0;
-    const pierceRatio =
-      (getSlotSkillEval(tower, 'pierce_decay_reduction', difficulty)?.effectiveValue ?? def.params.pierceDamageRatio ?? 0.5) *
-      (1 + (getSlotSkillEval(tower, 'pierce_overpen', difficulty)?.effectiveValue ?? 0));
+    const pierceRatio = getSlotSkillEval(tower, 'pierce_decay_reduction', difficulty)?.effectiveValue ?? def.params.pierceDamageRatio ?? 0.5;
 
     if (slugSkill && primaryTarget.alive) applyKnockback(primaryTarget, slugSkill.effectiveValue);
 
@@ -635,10 +634,6 @@ export function resolveTowerAttack(
     const len = Math.hypot(dx, dy) || 1;
     const dirX = dx / len;
     const dirY = dy / len;
-
-    if (cryoSkill && cryoSkill.effectiveValue > 0) {
-      applySlow(primaryTarget, cryoSkill.effectiveValue, CRYO_SEC);
-    }
 
     const hitSet = new Set<string>([primaryTarget.id]);
     let lastPos: Point2D = { x: primaryTarget.x, y: primaryTarget.y };
@@ -649,7 +644,12 @@ export function resolveTowerAttack(
       y: primaryTarget.y + dirY * searchRange,
     };
 
-    for (let p = 0; p < maxPierces; p++) {
+    // Overrun: what a kill leaves over goes on to the next creep in line, even past the last pierce.
+    const leftover = (e: CombatEnemy, killed: boolean) => (overrunSkill && killed ? (e.overkill ?? 0) * overrunSkill.effectiveValue : 0);
+    let carried = leftover(primaryTarget, primaryKilled);
+    let pierced = 0;
+
+    for (let p = 0; p < maxPierces || carried > 0.01; p++) {
       let bestCandidate: CombatEnemy | null = null;
       let bestProj = Infinity;
 
@@ -668,11 +668,16 @@ export function resolveTowerAttack(
 
       if (!bestCandidate) break;
       hitSet.add(bestCandidate.id);
-      pierceDmg *= pierceRatio;
-      applyDirectDamage(bestCandidate, pierceDmg * railMult(bestCandidate), tower, stats, false, rng, callbacks, true, difficulty);
-      if (cryoSkill) applySlow(bestCandidate, cryoSkill.effectiveValue, CRYO_SEC);
+      pierced += 1;
+      pierceDmg = p < maxPierces ? pierceDmg * pierceRatio : 0;
+      const killed = applyDirectDamage(bestCandidate, pierceDmg * railMult(bestCandidate) + carried, tower, stats, false, rng, callbacks, true, difficulty);
+      carried = leftover(bestCandidate, killed);
       lastPos = { x: bestCandidate.x, y: bestCandidate.y };
       endPos = lastPos;
+    }
+
+    if (spinSkill && pierced > 0) {
+      tower.spin = { stacks: Math.min(SPIN_CONFIG.maxStacks, (tower.spin?.stacks ?? 0) + pierced), remainingSec: SPIN_CONFIG.durationSec };
     }
 
     callbacks.onVfx({
@@ -682,7 +687,6 @@ export function resolveTowerAttack(
       color: def.color,
       ttl: 0.22,
       maxTtl: 0.22,
-      slowed: Boolean(cryoSkill),
     });
   }
 
@@ -700,7 +704,7 @@ export function resolveTowerAttack(
     const baseSplashDmg = fullHit * (def.params.splashDamageRatio ?? 0.5) * (payloadSkill?.effectiveValue ?? 1) * (1 + (heavySkill?.effectiveValue ?? 0));
     const density = 0.5;
     const detonation = volatileSkill?.effectiveValue ?? 0;
-    if (primaryTarget.alive && concussSkill) applySlow(primaryTarget, concussSkill.effectiveValue, CONCUSS_SEC);
+    if (primaryTarget.alive && concussSkill) applySlow(primaryTarget, concussSkill.effectiveValue, concussSkill.second ?? 1);
 
     triggerSplash(
       { x: primaryTarget.x, y: primaryTarget.y },
@@ -756,9 +760,6 @@ export function resolveTowerAttack(
   }
 }
 
-/** Seconds a Concussion slow lasts. Longer than the gap between Thermal's shots (about 2.5 s at tier 1). */
-const CONCUSS_SEC = 3;
-
 function triggerSplash(
   center: Point2D,
   radiusPx: number,
@@ -793,10 +794,9 @@ function triggerSplash(
     if (d <= radiusPx) {
       const normalized = d / Math.max(1, radiusPx);
       const falloff = 1 - (1 - density) * normalized * COMBAT_CONFIG.splashFalloffScale;
+      // The slow lands first, so Shockwave works with this tower's own Concussion.
+      if (concussSkill) applySlow(e, concussSkill.effectiveValue, concussSkill.second ?? 1);
       const slowBonus = shockSkill && getEffectiveSlow(e.slows) > 0 ? 1 + shockSkill.effectiveValue : 1;
-      if (concussSkill && concussSkill.effectiveValue > 0) {
-        applySlow(e, concussSkill.effectiveValue, CONCUSS_SEC);
-      }
       const killed = applyDirectDamage(
         e,
         baseDamage * falloff * slowBonus,
@@ -858,7 +858,7 @@ function applyDirectDamage(
     const vulnSkill = getSlotSkillEval(tower, 'shred_vuln_amp', difficulty);
     const crippleSkill = getSlotSkillEval(tower, 'shred_cripple_slow', difficulty);
 
-    const stripPerStack = (def.params.armorStripPerHit ?? 2) + (stripSkill?.effectiveValue ?? 0);
+    const stripPerStack = (def.params.armorStripPerHit ?? 5) + (stripSkill?.effectiveValue ?? 0);
     const maxStacks = (def.params.armorMaxStacks ?? 5) + (stacksSkill?.wholeSteps ?? 0);
     const duration = (def.params.armorStripDurationSec ?? 4.0) + (durSkill?.effectiveValue ?? 0);
     const ultimateVuln = Boolean(vulnSkill && vulnSkill.effectiveValue > 0);
@@ -891,11 +891,11 @@ function applyDirectDamage(
   }
 
   const sabotSkill = getSlotSkillEval(tower, 'pierce_armor_ignore', difficulty);
-  // Corruption and Sabot Tip stack: both ignore a share of armor (max 100%).
-  const armorIgnored = Math.min(1, (stats.corruption ?? 0) + (sabotSkill?.effectiveValue ?? 0));
-  const effectiveEnemyArmor = getBurnedArmor(enemy) * Math.max(0, 1 - armorIgnored);
+  // Drill ignores half of armor. Corruption then ignores a share of the rest.
+  const drillIgnores = (tower.attackModifiers.penetration ?? 0) > 0 ? ATTACK_MODIFIERS.penetration.params.armorIgnoreRatio ?? 0 : 0;
+  const armorIgnored = 1 - (1 - drillIgnores) * (1 - Math.min(1, (stats.corruption ?? 0) + (sabotSkill?.effectiveValue ?? 0)));
 
-  const afterArmor = calculateMitigatedDamage(rawDamage, effectiveEnemyArmor, false, enemy.armorShred);
+  const afterArmor = calculateMitigatedDamage(rawDamage, getBurnedArmor(enemy), false, enemy.armorShred, armorIgnored);
   let finalDamage = afterArmor;
 
   // Vulnerability (Static aura, Relay mark)
@@ -922,6 +922,16 @@ function applyDirectDamage(
   const flashSkill = getSlotSkillEval(tower, 'dot_volatile_pop', difficulty);
   if (applyOnHitEffects && flashSkill && enemy.dots.length > 0) {
     finalDamage *= 1 + flashSkill.effectiveValue;
+  }
+
+  // Burns start from the hit before armor; armor counts once, on the burn itself.
+  const burnFrom = afterArmor > 0 ? rawDamage * (finalDamage / afterArmor) : 0;
+
+  // Static Charge: a hit from another type of tower sets it off.
+  if (applyOnHitEffects && enemy.charge && !(tower.attackModifiers.chain ?? 0)) {
+    finalDamage += calculateMitigatedDamage(enemy.charge.damage, getBurnedArmor(enemy), false, enemy.armorShred);
+    enemy.charge = null;
+    callbacks.onVfx({ kind: 'chain', points: [{ x: enemy.x - 9, y: enemy.y - 9 }, { x: enemy.x + 3, y: enemy.y - 2 }, { x: enemy.x - 3, y: enemy.y + 2 }, { x: enemy.x + 9, y: enemy.y + 9 }], color: ATTACK_MODIFIERS.chain.color, ttl: 0.2, maxTtl: 0.2, forked: false });
   }
 
   enemy.hp -= finalDamage;
@@ -953,8 +963,6 @@ function applyDirectDamage(
       (corrosionSkill?.effectiveValue ?? 0);
 
     if (pct > 0) {
-      // Burn starts from the hit before armor; armor is applied once, on the burn itself (at half strength).
-      const hitBeforeArmor = afterArmor > 0 ? rawDamage * (finalDamage / afterArmor) : 0;
       const spreadSkill = getSlotSkillEval(tower, 'dot_spread_radius', difficulty);
       const duration =
         ((def.params.dotDurationSec ?? 3.0) + (getSlotSkillEval(tower, 'dot_duration', difficulty)?.effectiveValue ?? 0)) *
@@ -965,7 +973,7 @@ function applyDirectDamage(
       applyBurn(
         enemy,
         {
-          damagePerSec: Math.max(1, hitBeforeArmor * pct),
+          damagePerSec: Math.max(1, burnFrom * pct),
           remainingSec: duration,
           spreadRadiusPx: spreadHex * HEX_SIZE * Math.sqrt(3),
           sourceTowerId: tower.id,
@@ -979,6 +987,7 @@ function applyDirectDamage(
   }
 
   if (enemy.hp <= 0) {
+    enemy.overkill = finalDamage > 0 ? rawDamage * (-enemy.hp / finalDamage) : 0;
     enemy.hp = 0;
     enemy.alive = false;
     tower.kills += 1;

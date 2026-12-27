@@ -40,6 +40,7 @@ export interface EnemyDefinition {
   description: string;
   hpMultiplier: number;
   speed: number; // relative to 1.0 (cells per second baseline)
+  /** Blocks armor / (armor + 25) of every hit. Highest today: 50 (Whale). */
   armor: number;
   evasion: number; // 0..1
   bounty: number; // coin per kill
@@ -128,7 +129,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     description: 'Vanishes at 50% HP and reappears further down the path.',
     hpMultiplier: 0.8,
     speed: 1.0,
-    armor: 1,
+    armor: 5,
     evasion: 0.1,
     bounty: 0.25,
     expReward: 18,
@@ -147,7 +148,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     description: 'Climbs across adjacent non-path hexes to cut corners.',
     hpMultiplier: 1.0,
     speed: 1.1,
-    armor: 1,
+    armor: 5,
     evasion: 0,
     bounty: 0.2,
     expReward: 15,
@@ -183,7 +184,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     description: 'Splits into two 50% HP copies on death.',
     hpMultiplier: 1.5,
     speed: 0.9,
-    armor: 2,
+    armor: 15,
     evasion: 0,
     bounty: 0.3,
     expReward: 24,
@@ -201,7 +202,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     description: 'Spawns a half-HP clone at 25% of its path.',
     hpMultiplier: 1.2,
     speed: 1.0,
-    armor: 1,
+    armor: 5,
     evasion: 0,
     bounty: 0.26,
     expReward: 20,
@@ -219,7 +220,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     description: 'Heals nearby enemies 5% max HP per second.',
     hpMultiplier: 1.5,
     speed: 0.9,
-    armor: 1,
+    armor: 10,
     evasion: 0,
     bounty: 0.4,
     expReward: 28,
@@ -239,7 +240,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     description: 'Heavily armored; towers within 2 hexes lose 20% attack speed.',
     hpMultiplier: 3.0,
     speed: 0.6,
-    armor: 8,
+    armor: 30,
     evasion: 0,
     bounty: 0.55,
     expReward: 40,
@@ -259,7 +260,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     description: 'Steals coin from your treasury if it leaks into the base.',
     hpMultiplier: 2.0,
     speed: 1.0,
-    armor: 2,
+    armor: 15,
     evasion: 0,
     bounty: 0.35,
     expReward: 26,
@@ -278,7 +279,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     description: 'Massive armored juggernaut with huge HP.',
     hpMultiplier: 6.0,
     speed: 0.4,
-    armor: 12,
+    armor: 50,
     evasion: 0,
     bounty: 1.2,
     expReward: 85,
@@ -297,7 +298,7 @@ export const ENEMY_DEFINITIONS: Record<EnemyTypeId, EnemyDefinition> = {
     description: 'Boss unit that periodically spawns Drones.',
     hpMultiplier: 15.0,
     speed: 0.5,
-    armor: 10,
+    armor: 40,
     evasion: 0,
     bounty: 3.5,
     expReward: 200,

@@ -1,3 +1,4 @@
+import { TUNING } from '@/data/tuning';
 import { getCirculatingCoin, getHeightAtWave } from '@/systems/chain';
 import { CHAIN_CONFIG } from '@/data/chain';
 import { EventBus, type VisualEffect } from './events';
@@ -117,6 +118,7 @@ import {
   type WaveEconomySettlement,
 } from '@/systems/economy';
 import {
+  buildTestWaveQueue,
   buildWaveSpawnQueue,
   createEnemyInstance,
   createPathForEnemyType,
@@ -829,7 +831,9 @@ export class GameEngine {
       MAZE_CONFIG.shortestShareMin + this.rng.next() * (MAZE_CONFIG.shortestShareMax - MAZE_CONFIG.shortestShareMin);
 
     // Queue spawns from all entrances on the newly revealed tile
-    this.state.spawnQueue = buildWaveSpawnQueue(nextWave, revealed, this.rng, getWaveCountMult(nextWave));
+    this.state.spawnQueue = TUNING.testWave
+      ? buildTestWaveQueue(revealed.entrances.length)
+      : buildWaveSpawnQueue(nextWave, revealed, this.rng, getWaveCountMult(nextWave));
     this.state.respawnQueue = [];
     this.state.waveOriginals = this.state.spawnQueue.length;
     this.state.waveSignatures = 0;
@@ -939,6 +943,7 @@ export class GameEngine {
         return distancePx(tower, reg) <= radHex * HEX_SIZE * Math.sqrt(3);
       });
 
+      if (tower.spin && (tower.spin.remainingSec -= dt) <= 0) tower.spin = undefined;
       const stats = computeTowerStats(tower, regulatorSlowed, this.state.difficultyConfig, supports.get(tower.id));
       if (tower.auraFreezeTimer > 0) {
         tower.auraFreezeTimer = Math.max(0, tower.auraFreezeTimer - dt);

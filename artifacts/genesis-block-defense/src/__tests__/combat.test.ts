@@ -16,23 +16,23 @@ import { selectTarget } from '@/systems/targeting';
 import { generateTile } from '@/systems/tileGen';
 
 describe('combat damage, armor, evasion, and slow math', () => {
-  it('subtracts flat armor with a 20% damage floor', () => {
-    // 20 raw - 8 armor = 12
-    expect(calculateMitigatedDamage(20, 8, false, null)).toBe(12);
-    // 10 raw - 12 armor -> floored to 20% of 10 = 2
-    expect(calculateMitigatedDamage(10, 12, false, null)).toBe(2);
+  it('armor blocks a share of every hit, and less per point as it grows', () => {
+    // 25 armor blocks half
+    expect(calculateMitigatedDamage(20, 25, false, null)).toBeCloseTo(10, 5);
+    // 50 armor (a whale) blocks two thirds
+    expect(calculateMitigatedDamage(30, 50, false, null)).toBeCloseTo(10, 5);
     // 0 armor -> full damage
     expect(calculateMitigatedDamage(25, 0, false, null)).toBe(25);
   });
 
   it('DoT ticks ignore half of armor', () => {
-    // 20 raw vs 10 armor -> half armor = 5 -> 15 dmg
-    expect(calculateMitigatedDamage(20, 10, true, null)).toBe(15);
-    // Still respects 20% floor: 5 raw vs 20 armor (half=10) -> floor 1
-    expect(calculateMitigatedDamage(5, 20, true, null)).toBe(1);
+    // 50 armor counts as 25
+    expect(calculateMitigatedDamage(20, 50, true, null)).toBeCloseTo(10, 5);
+    // A hit that also ignores half of armor (Drill)
+    expect(calculateMitigatedDamage(20, 50, false, null, 0.5)).toBeCloseTo(10, 5);
   });
 
-  it('armor shred strips flat armor and triggers +25% vulnerability at max stacks ultimate', () => {
+  it('armor shred strips armor and triggers +25% vulnerability at max stacks ultimate', () => {
     const partialShred: ActiveArmorShred = {
       stacks: 2,
       stripPerStack: 3,
@@ -40,8 +40,8 @@ describe('combat damage, armor, evasion, and slow math', () => {
       remainingSec: 3,
       ultimateVuln: true,
     };
-    // 10 armor - 6 = 4 effective armor -> 20 - 4 = 16
-    expect(calculateMitigatedDamage(20, 10, false, partialShred)).toBe(16);
+    // 31 armor - 6 = 25 effective armor -> half
+    expect(calculateMitigatedDamage(20, 31, false, partialShred)).toBeCloseTo(10, 5);
 
     const maxShred: ActiveArmorShred = {
       stacks: 5,

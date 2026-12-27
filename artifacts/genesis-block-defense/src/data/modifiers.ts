@@ -47,6 +47,8 @@ export interface AttackModifierDef {
     dotPercentPerLevel?: number;
     dotDurationSec?: number;
     dotSpreadRadiusHex?: number;
+    /** Share of armor this tower's hits ignore. */
+    armorIgnoreRatio?: number;
     armorStripPerHit?: number;
     armorStripDurationSec?: number;
     armorMaxStacks?: number;
@@ -98,7 +100,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     name: 'Drill Rig',
     shortLabel: 'DRILL',
     description:
-      'The shot pierces one more creep in a straight line, within half its range, for 50% damage.',
+      'The shot pierces one more creep in a straight line, within half its range, for 50% damage. Ignores half of armor.',
     ultimateName: 'Coolant',
     ultimateDescription:
       'First enemy hit is slowed by 50%, decaying by half on each subsequent pierced target.',
@@ -110,6 +112,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     params: {
       pierceDamageRatio: 0.5,
       pierceRangeRatio: 0.5,
+      armorIgnoreRatio: 0.5,
       pierceUltimateSlow: 0.5,
     },
   },
@@ -178,7 +181,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     name: 'Shred Rig',
     shortLabel: 'SHRED',
     description:
-      'Each hit strips flat armor for 4s, stacking up to a cap.',
+      'Each hit strips 5 armor for 4 seconds, up to 5 times.',
     ultimateName: 'Zero-Knowledge Breach',
     ultimateDescription: 'At max stacks, target armor becomes 0 and it takes +25% damage.',
     maxLevel: 5,
@@ -187,7 +190,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     color: 0xfacc15,
     accentHex: '#facc15',
     params: {
-      armorStripPerHit: 2,
+      armorStripPerHit: 5,
       armorStripDurationSec: 4.0,
       armorMaxStacks: 5,
       armorUltimateVulnBonus: 0.25,
