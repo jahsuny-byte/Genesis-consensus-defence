@@ -20,7 +20,7 @@ import { ENEMY_DEFINITIONS } from '@/data/enemies';
 import { ATTACK_MODIFIERS } from '@/data/modifiers';
 import { BASE_TOWER_CONFIG } from '@/data/towers';
 import { computeTowerStats, getPrimaryModifierKey } from '@/systems/targeting';
-import { getEffectiveSlow } from '@/systems/combat';
+import { getCreepSlow } from '@/systems/combat';
 import type { Match } from '@/systems/match';
 import { rotateToWedge } from '@/core/wedge';
 import { TRI_SIDE } from '@/core/tri';
@@ -812,7 +812,7 @@ export class MapScene extends Phaser.Scene {
         g.lineStyle(1, INK.verdigris, 0.35);
         g.strokeCircle(enemy.x, enemy.y, healPx);
       }
-      if (getEffectiveSlow(enemy.slows) > 0.05) {
+      if (getCreepSlow(enemy) > 0.05) {
         g.lineStyle(2, INK.cyan, 0.85);
         g.strokeCircle(enemy.x, enemy.y, r + 3);
       }

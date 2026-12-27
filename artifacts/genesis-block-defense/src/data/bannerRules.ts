@@ -212,7 +212,8 @@ export type SkillEffectKey =
   | 'shred_cripple_slow'
   | 'shred_brittle_crit'
   | 'shred_sunder_dmg'
-  | 'shred_corrosion_dot'
+  | 'shred_corrosion'
+  | 'shred_splinter'
   | 'shred_breach_bounty'
   | 'relay_far_shot'
   | 'relay_reach'
@@ -775,64 +776,54 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     unitLabel: '%',
   },
 
-  // ==================== ARMOR SHRED (10 skills) ====================
+  // ==================== SHRED ====================
   shred_strip_amount: {
-    id: 'shred_strip_amount',
-    towerType: 'armor_reduction',
-    name: 'Deep Shred',
-    shortLabel: 'SHRED+',
-    description: '+1.5 armor stripped per hit per boost.',
-    accentHex: '#facc15',
-    tags: ['shred', 'amp'],
-    perBoostUnit: 1.5,
-    unitLabel: 'armor',
+    id: 'shred_strip_amount', towerType: 'armor_reduction', name: 'Deep Shred', shortLabel: 'SHRED+',
+    description: 'Snowball. Each hit strips more armor. It starts at 5 armor, and each boost multiplies it by 1.1. It has no limit.',
+    accentHex: '#facc15', tags: ['shred', 'amp'], perBoostUnit: 0.1,
+    curve: { kind: 'snowball', base: 5, rate: 0.1 }, unitLabel: 'armor per hit',
   },
   shred_max_stacks: {
-    id: 'shred_max_stacks',
-    towerType: 'armor_reduction',
-    name: 'Max Stacks',
-    shortLabel: 'STACKS',
-    description: 'Raises max armor shred stacks (fractional progress builds whole stacks).',
-    accentHex: '#eab308',
-    tags: ['shred', 'multi'],
-    fractional: true,
-    perBoostUnit: 0.45,
-    unitLabel: 'stacks',
-  },
-  shred_duration: {
-    id: 'shred_duration',
-    towerType: 'armor_reduction',
-    name: 'Fracture Hold',
-    shortLabel: 'HOLD',
-    description: '+0.8s shred duration per boost.',
-    accentHex: '#fde047',
-    tags: ['shred', 'duration'],
-    perBoostUnit: 0.8,
-    unitLabel: 'sec',
+    id: 'shred_max_stacks', towerType: 'armor_reduction', name: 'Max Stacks', shortLabel: 'STACKS',
+    description: 'Milestone. Shred can stack more than 5 times: half a stack more per boost (whole numbers count), 4 more at 6 boosts and 8 more at 12.',
+    accentHex: '#eab308', tags: ['shred', 'multi'], perBoostUnit: 0.5,
+    curve: { kind: 'milestone', perUnit: 0.5, steps: [{ at: 6, value: 4 }, { at: 12, value: 8 }] }, unitLabel: 'stacks',
   },
   shred_vuln_amp: {
-    id: 'shred_vuln_amp',
-    towerType: 'armor_reduction',
-    name: 'Exposed Core',
-    shortLabel: 'VULN',
-    description: 'Targets at max shred take +10% bonus damage per boost.',
-    accentHex: '#f87171',
-    tags: ['shred', 'amp'],
-    perBoostUnit: 0.1,
-    unitLabel: '%',
+    id: 'shred_vuln_amp', towerType: 'armor_reduction', name: 'Exposed Core', shortLabel: 'EXPOSED',
+    description: 'Linked. A creep at full shred stacks takes more damage from every tower. 2% per boost, plus 5% for each boost matched by one on this tower\'s other banners (max 60%).',
+    accentHex: '#f87171', tags: ['shred', 'amp'], perBoostUnit: 0.02,
+    curve: { kind: 'linked', perUnit: 0.02, perMatched: 0.05, limit: 0.6 }, unitLabel: '%',
   },
   shred_splash_fracture: {
-    id: 'shred_splash_fracture',
-    towerType: 'armor_reduction',
-    name: 'Fracture Spray',
-    shortLabel: 'SPRAY',
-    description: 'Shred splashes to nearby enemies (+0.35 hex radius per boost).',
-    accentHex: '#fb923c',
-    tags: ['shred', 'aoe'],
-    perBoostUnit: 0.35,
-    cap: 3.0,
-    capDirection: 'max',
-    unitLabel: 'hex',
+    id: 'shred_splash_fracture', towerType: 'armor_reduction', name: 'Fracture Spray', shortLabel: 'SPRAY',
+    description: 'Steady. Each hit also puts 1 shred stack on every creep near the target. It reaches 0.2 hex further per boost (max 1.6).',
+    accentHex: '#fb923c', tags: ['shred', 'aoe'], perBoostUnit: 0.2,
+    curve: { kind: 'steady', perUnit: 0.2, limit: 1.6 }, unitLabel: 'hex',
+  },
+  shred_duration: {
+    id: 'shred_duration', towerType: 'armor_reduction', name: 'Fracture Hold', shortLabel: 'HOLD',
+    description: 'Front-loaded. Shred lasts longer: starts at 4 seconds and gets close to 10.',
+    accentHex: '#fde047', tags: ['shred', 'duration'], perBoostUnit: 0.15,
+    curve: { kind: 'front_loaded', base: 4, limit: 10, rate: 0.15 }, unitLabel: 'sec',
+  },
+  shred_cripple_slow: {
+    id: 'shred_cripple_slow', towerType: 'armor_reduction', name: 'Cripple', shortLabel: 'CRIPPLE',
+    description: 'Veteran. Each shred stack slows the creep by 1% per boost, plus 0.25% for every wave you hold this (max 8% per stack). The slow stops at 60%.',
+    accentHex: '#60a5fa', tags: ['shred', 'control'], perBoostUnit: 0.01,
+    curve: { kind: 'veteran', perUnit: 0.01, perWave: 0.0025, limit: 0.08 }, unitLabel: '% per stack',
+  },
+  shred_corrosion: {
+    id: 'shred_corrosion', towerType: 'armor_reduction', name: 'Corrosion', shortLabel: 'CORRODE',
+    description: 'Trade-off. Each hit also removes 0.5 armor per boost for good, but shred ends 8% sooner per boost. Stops at 8 boosts.',
+    accentHex: '#10b981', tags: ['shred', 'permanent'], perBoostUnit: 0.5,
+    curve: { kind: 'trade_off', perUnit: 0.5, drawbackPerUnit: 0.08, drawbackLabel: 'shred time', maxUnits: 8 }, unitLabel: 'armor',
+  },
+  shred_splinter: {
+    id: 'shred_splinter', towerType: 'armor_reduction', name: 'Splinter', shortLabel: 'SPLINTER',
+    description: 'Front-loaded. Shred hits creeps with no armor left much harder, close to +150%.',
+    accentHex: '#ef4444', tags: ['single', 'amp'], perBoostUnit: 0.12,
+    curve: { kind: 'front_loaded', base: 0, limit: 1.5, rate: 0.12 }, unitLabel: '%',
   },
   shred_sunder_dmg: {
     id: 'shred_sunder_dmg',
@@ -844,19 +835,6 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     tags: ['single', 'amp'],
     perBoostUnit: 0.24,
     unitLabel: '%',
-  },
-  shred_cripple_slow: {
-    id: 'shred_cripple_slow',
-    towerType: 'armor_reduction',
-    name: 'Cripple',
-    shortLabel: 'CRIP',
-    description: 'Shredded hits slow enemies by +6% per boost (max 55%).',
-    accentHex: '#60a5fa',
-    tags: ['shred', 'control'],
-    perBoostUnit: 0.06,
-    cap: 0.55,
-    capDirection: 'max',
-    unitLabel: '% slow',
   },
   shred_brittle_crit: {
     id: 'shred_brittle_crit',
@@ -870,17 +848,6 @@ export const TOWER_SKILLS: Record<SkillEffectKey, TowerSkillDef> = {
     cap: 1.0,
     capDirection: 'max',
     unitLabel: '% crit',
-  },
-  shred_corrosion_dot: {
-    id: 'shred_corrosion_dot',
-    towerType: 'armor_reduction',
-    name: 'Corrosion',
-    shortLabel: 'CORR',
-    description: 'Hits also apply +8% hit damage/sec corrosive DoT per boost.',
-    accentHex: '#10b981',
-    tags: ['shred', 'dot'],
-    perBoostUnit: 0.08,
-    unitLabel: '%/s',
   },
   shred_breach_bounty: {
     id: 'shred_breach_bounty',
@@ -997,12 +964,13 @@ export const CARD_TEXT: Partial<Record<SkillEffectKey | GenericStatId, string>> 
   dot_smolder_tick: 'Burn grows while it burns. Grows each wave.',
   // Shred
   shred_strip_amount: 'Strips more armor.',
-  shred_max_stacks: 'One more shred stack at each whole number.',
+  shred_max_stacks: 'Shred stacks higher. Whole stacks count.',
   shred_duration: 'Shred lasts longer.',
-  shred_vuln_amp: 'Extra damage at full shred.',
+  shred_vuln_amp: 'Every tower hurts fully shredded creeps more.',
   shred_splash_fracture: 'Shred spreads to nearby creeps.',
-  shred_cripple_slow: 'Slows shredded creeps.',
-  shred_corrosion_dot: 'Hits also burn.',
+  shred_cripple_slow: 'Each shred stack slows the creep.',
+  shred_corrosion: 'Each hit removes armor for good.',
+  shred_splinter: 'Hits creeps without armor harder.',
   // Relay
   relay_mark: 'Target takes more damage from all towers.',
 };

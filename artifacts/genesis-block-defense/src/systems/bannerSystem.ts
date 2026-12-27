@@ -428,6 +428,8 @@ function formatSkillValue(skillId: SkillEffectKey, evalRes: SkillEvalResult): st
 function formatCardValue(skillId: SkillEffectKey, value: number, second?: number): string {
   const { unitLabel: unit, second: extra } = TOWER_SKILLS[skillId];
   if (extra && second !== undefined) return `${Math.round(value * 100)}%, ${Number(second.toFixed(1))}${extra.unit}`;
+  if (skillId === 'shred_corrosion') return `−${Number(value.toFixed(2))} armor`;
+  if (skillId === 'shred_cripple_slow') return `${Number((value * 100).toFixed(1))}% per stack`;
   if (skillId === 'pierce_overpen') return `${Number((value * 100).toFixed(1))}%`;
   if (unit.includes('%')) return `${Math.round(value * 100)}%${unit.startsWith('%/s') ? '/s' : ''}`;
   return `${Number(value.toFixed(2))} ${unit}`;

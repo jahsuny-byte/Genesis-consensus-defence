@@ -19,7 +19,7 @@ import {
   burnDamagePerSec,
   calculateMitigatedDamage,
   distancePx,
-  getEffectiveSlow,
+  getCreepSlow,
   type CombatEnemy,
   getBurnedArmor,
 } from './combat';
@@ -343,7 +343,7 @@ export function tickEnemies(
       slideBack(enemy, back);
       enemy.pushPx! -= back;
     }
-    const slowFactor = stunned || pushed ? 0 : 1 - getEffectiveSlow(enemy.slows);
+    const slowFactor = stunned || pushed ? 0 : 1 - getCreepSlow(enemy);
     let moveRemaining = enemy.baseSpeed * slowFactor * dt;
 
     while (moveRemaining > 0 && enemy.waypointIdx < enemy.path.length) {

@@ -32,13 +32,14 @@ describe('combat damage, armor, evasion, and slow math', () => {
     expect(calculateMitigatedDamage(20, 50, false, null, 0.5)).toBeCloseTo(10, 5);
   });
 
-  it('armor shred strips armor and triggers +25% vulnerability at max stacks ultimate', () => {
+  it('armor shred strips armor, and Exposed Core adds damage at full stacks', () => {
     const partialShred: ActiveArmorShred = {
       stacks: 2,
       stripPerStack: 3,
       maxStacks: 5,
       remainingSec: 3,
-      ultimateVuln: true,
+      vuln: 0.25,
+      slowPerStack: 0,
     };
     // 31 armor - 6 = 25 effective armor -> half
     expect(calculateMitigatedDamage(20, 31, false, partialShred)).toBeCloseTo(10, 5);
@@ -48,9 +49,10 @@ describe('combat damage, armor, evasion, and slow math', () => {
       stripPerStack: 3,
       maxStacks: 5,
       remainingSec: 3,
-      ultimateVuln: true,
+      vuln: 0.25,
+      slowPerStack: 0,
     };
-    // Armor becomes 0, +25% damage -> 20 * 1.25 = 25
+    // 15 stripped, no armor left, +25% damage
     expect(calculateMitigatedDamage(20, 10, false, maxShred)).toBe(25);
   });
 

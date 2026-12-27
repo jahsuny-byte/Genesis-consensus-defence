@@ -52,7 +52,6 @@ export interface AttackModifierDef {
     armorStripPerHit?: number;
     armorStripDurationSec?: number;
     armorMaxStacks?: number;
-    armorUltimateVulnBonus?: number;
     stackingBonusPerHit?: number;
     longRangeBonusHex?: number;
     relayDamageMult?: number;
@@ -183,7 +182,7 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
     description:
       'Each hit strips 5 armor for 4 seconds, up to 5 times.',
     ultimateName: 'Zero-Knowledge Breach',
-    ultimateDescription: 'At max stacks, target armor becomes 0 and it takes +25% damage.',
+    ultimateDescription: 'With Exposed Core, a creep at full stacks takes more damage from every tower.',
     maxLevel: 5,
     baseCostFiat: 28,
     implemented: true,
@@ -193,7 +192,6 @@ export const ATTACK_MODIFIERS: Record<AttackModifierId, AttackModifierDef> = {
       armorStripPerHit: 5,
       armorStripDurationSec: 4.0,
       armorMaxStacks: 5,
-      armorUltimateVulnBonus: 0.25,
     },
   },
   stacking_damage: {

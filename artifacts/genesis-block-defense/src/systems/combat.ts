@@ -107,7 +107,10 @@ export interface ActiveArmorShred {
   stripPerStack: number;
   maxStacks: number;
   remainingSec: number;
-  ultimateVuln: boolean;
+  /** Extra damage from every tower at full stacks (Exposed Core). */
+  vuln: number;
+  /** Slow for each stack (Cripple). */
+  slowPerStack: number;
 }
 
 export interface CombatEnemy {
@@ -243,7 +246,7 @@ function getSlotSkillEval(
 /**
  * Armor blocks a share of every hit: armor / (armor + 25). 25 armor blocks half and 50 blocks two thirds.
  * Shred strips armor first. Then `ignored` takes away a share of what is left (Drill, Corruption).
- * Burns also ignore half. With Exposed Core, full shred sets armor to 0 and adds 25% damage.
+ * Burns also ignore half. With Exposed Core, a creep at full shred stacks takes more damage.
  */
 export function calculateMitigatedDamage(
   rawDamage: number,
@@ -256,12 +259,8 @@ export function calculateMitigatedDamage(
   let armor = Math.max(0, baseArmor);
   let multiplier = 1;
   if (armorShred && armorShred.stacks > 0) {
-    if (armorShred.ultimateVuln && armorShred.stacks >= armorShred.maxStacks) {
-      armor = 0;
-      multiplier = 1 + (ATTACK_MODIFIERS.armor_reduction.params.armorUltimateVulnBonus ?? 0.25);
-    } else {
-      armor = Math.max(0, armor - armorShred.stacks * armorShred.stripPerStack);
-    }
+    armor = Math.max(0, armor - armorShred.stacks * armorShred.stripPerStack);
+    if (armorShred.stacks >= armorShred.maxStacks) multiplier += armorShred.vuln;
   }
   armor *= (1 - Math.min(1, ignored)) * (isDot ? COMBAT_CONFIG.dotArmorFactor : 1);
   return (rawDamage * multiplier * COMBAT_CONFIG.armorHalfPoint) / (COMBAT_CONFIG.armorHalfPoint + armor);
@@ -348,6 +347,29 @@ export function slideBack(enemy: CombatEnemy, distance: number): void {
   }
 }
 
+/** Slow from shred stacks stops here (Cripple). */
+const MAX_SHRED_SLOW = 0.6;
+
+/** Adds 1 shred stack. Shred from several towers shares its stacks and keeps the best of each value. */
+export function addShred(enemy: CombatEnemy, hit: ActiveArmorShred): void {
+  const now = enemy.armorShred;
+  const maxStacks = Math.max(now?.maxStacks ?? 0, hit.maxStacks);
+  enemy.armorShred = {
+    stacks: Math.min(maxStacks, (now?.stacks ?? 0) + 1),
+    stripPerStack: Math.max(now?.stripPerStack ?? 0, hit.stripPerStack),
+    maxStacks,
+    remainingSec: Math.max(now?.remainingSec ?? 0, hit.remainingSec),
+    vuln: Math.max(now?.vuln ?? 0, hit.vuln),
+    slowPerStack: Math.max(now?.slowPerStack ?? 0, hit.slowPerStack),
+  };
+}
+
+/** The strongest slow on a creep: from slowing hits, or from shred stacks (Cripple). */
+export function getCreepSlow(enemy: CombatEnemy): number {
+  const shred = enemy.armorShred;
+  return Math.max(getEffectiveSlow(enemy.slows), shred ? Math.min(MAX_SHRED_SLOW, shred.stacks * shred.slowPerStack) : 0);
+}
+
 export function applySlow(enemy: CombatEnemy, amount: number, durationSec: number): void {
   const clamped = Math.min(GLOBAL_MAX_SLOW, Math.max(0, amount));
   enemy.slows.push({ amount: clamped, remainingSec: durationSec });
@@ -414,7 +436,7 @@ export function resolveTowerAttack(
         if (!enemy.alive) continue;
         if (distancePx(tower, enemy) <= stats.rangePx) {
           hitAny = true;
-          const alreadySlowed = getEffectiveSlow(enemy.slows) > 0;
+          const alreadySlowed = getCreepSlow(enemy) > 0;
           applySlow(enemy, slowAmt, slowDur);
           if (sapSkill && sapSkill.effectiveValue > 0) {
             enemy.armor = Math.max(0, enemy.armor - sapSkill.effectiveValue * 0.25);
@@ -527,6 +549,7 @@ export function resolveTowerAttack(
     callbacks,
     true,
     difficulty,
+    allEnemies,
   );
 
   // 2. CHAIN modifier: bounces to furthest target within tower range measured from enemy hit
@@ -796,7 +819,7 @@ function triggerSplash(
       const falloff = 1 - (1 - density) * normalized * COMBAT_CONFIG.splashFalloffScale;
       // The slow lands first, so Shockwave works with this tower's own Concussion.
       if (concussSkill) applySlow(e, concussSkill.effectiveValue, concussSkill.second ?? 1);
-      const slowBonus = shockSkill && getEffectiveSlow(e.slows) > 0 ? 1 + shockSkill.effectiveValue : 1;
+      const slowBonus = shockSkill && getCreepSlow(e) > 0 ? 1 + shockSkill.effectiveValue : 1;
       const killed = applyDirectDamage(
         e,
         baseDamage * falloff * slowBonus,
@@ -845,42 +868,32 @@ function applyDirectDamage(
   callbacks: CombatCallbacks,
   applyOnHitEffects: boolean,
   difficulty: DifficultyConfig = DIFFICULTY_PRESETS.standard,
+  /** Every creep on the board, for hits that spread (Fracture Spray). */
+  allEnemies: CombatEnemy[] = [],
 ): boolean {
   if (!enemy.alive) return false;
 
   // Armor Reduction applies before/on hit
   const shredLevel = tower.attackModifiers.armor_reduction ?? 0;
   if (applyOnHitEffects && shredLevel > 0) {
-    const def = ATTACK_MODIFIERS.armor_reduction;
-    const stripSkill = getSlotSkillEval(tower, 'shred_strip_amount', difficulty);
-    const stacksSkill = getSlotSkillEval(tower, 'shred_max_stacks', difficulty);
-    const durSkill = getSlotSkillEval(tower, 'shred_duration', difficulty);
-    const vulnSkill = getSlotSkillEval(tower, 'shred_vuln_amp', difficulty);
-    const crippleSkill = getSlotSkillEval(tower, 'shred_cripple_slow', difficulty);
-
-    const stripPerStack = (def.params.armorStripPerHit ?? 5) + (stripSkill?.effectiveValue ?? 0);
-    const maxStacks = (def.params.armorMaxStacks ?? 5) + (stacksSkill?.wholeSteps ?? 0);
-    const duration = (def.params.armorStripDurationSec ?? 4.0) + (durSkill?.effectiveValue ?? 0);
-    const ultimateVuln = Boolean(vulnSkill && vulnSkill.effectiveValue > 0);
-
-    if (crippleSkill && crippleSkill.effectiveValue > 0) {
-      applySlow(enemy, crippleSkill.effectiveValue, 1.5);
-    }
-
-    if (!enemy.armorShred) {
-      enemy.armorShred = {
-        stacks: 1,
-        stripPerStack,
-        maxStacks,
-        remainingSec: duration,
-        ultimateVuln,
-      };
-    } else {
-      enemy.armorShred.stacks = Math.min(maxStacks, enemy.armorShred.stacks + 1);
-      enemy.armorShred.stripPerStack = Math.max(enemy.armorShred.stripPerStack, stripPerStack);
-      enemy.armorShred.maxStacks = Math.max(enemy.armorShred.maxStacks, maxStacks);
-      enemy.armorShred.remainingSec = duration;
-      enemy.armorShred.ultimateVuln = enemy.armorShred.ultimateVuln || ultimateVuln;
+    const { params } = ATTACK_MODIFIERS.armor_reduction;
+    const skill = (id: SkillEffectKey) => getSlotSkillEval(tower, id, difficulty);
+    const corrosion = skill('shred_corrosion');
+    const spray = skill('shred_splash_fracture');
+    const shred: ActiveArmorShred = {
+      stacks: 1,
+      stripPerStack: skill('shred_strip_amount')?.effectiveValue ?? params.armorStripPerHit ?? 5,
+      maxStacks: (params.armorMaxStacks ?? 5) + (skill('shred_max_stacks')?.wholeSteps ?? 0),
+      remainingSec: (skill('shred_duration')?.effectiveValue ?? params.armorStripDurationSec ?? 4) * (1 - (corrosion?.drawback ?? 0)),
+      vuln: skill('shred_vuln_amp')?.effectiveValue ?? 0,
+      slowPerStack: skill('shred_cripple_slow')?.effectiveValue ?? 0,
+    };
+    // Corrosion only eats the armor of the creep that is hit.
+    if (corrosion) enemy.armor = Math.max(0, enemy.armor - corrosion.effectiveValue);
+    addShred(enemy, shred);
+    if (spray) {
+      const reach = spray.effectiveValue * HEX_SIZE * Math.sqrt(3);
+      for (const near of allEnemies) if (near !== enemy && near.alive && distancePx(near, enemy) <= reach) addShred(near, shred);
     }
   }
 
@@ -924,6 +937,12 @@ function applyDirectDamage(
     finalDamage *= 1 + flashSkill.effectiveValue;
   }
 
+  // Splinter: harder hits once shred has taken all the armor, or when there was none.
+  const splinter = getSlotSkillEval(tower, 'shred_splinter', difficulty);
+  if (splinter && getBurnedArmor(enemy) <= (enemy.armorShred ? enemy.armorShred.stacks * enemy.armorShred.stripPerStack : 0)) {
+    finalDamage *= 1 + splinter.effectiveValue;
+  }
+
   // Burns start from the hit before armor; armor counts once, on the burn itself.
   const burnFrom = afterArmor > 0 ? rawDamage * (finalDamage / afterArmor) : 0;
 
@@ -949,18 +968,16 @@ function applyDirectDamage(
     });
   }
 
-  // DoT modifier (or afterburn/corrosion skills)
+  // DoT modifier (or afterburn)
   const dotLevel = tower.attackModifiers.dot ?? 0;
   const afterburnSkill = getSlotSkillEval(tower, 'splash_afterburn', difficulty);
-  const corrosionSkill = getSlotSkillEval(tower, 'shred_corrosion_dot', difficulty);
-  if (applyOnHitEffects && (dotLevel > 0 || afterburnSkill || corrosionSkill)) {
+  if (applyOnHitEffects && (dotLevel > 0 || afterburnSkill)) {
     const def = ATTACK_MODIFIERS.dot;
     const powerSkill = getSlotSkillEval(tower, 'dot_burn_power', difficulty);
     const flashFire = getSlotSkillEval(tower, 'dot_flash_fire', difficulty);
     const pct =
       (dotLevel > 0 ? def.params.dotPercentPerSec ?? 0.4 : 0) * (powerSkill?.effectiveValue ?? 1) * (1 + (flashFire?.effectiveValue ?? 0)) +
-      (afterburnSkill?.effectiveValue ?? 0) +
-      (corrosionSkill?.effectiveValue ?? 0);
+      (afterburnSkill?.effectiveValue ?? 0);
 
     if (pct > 0) {
       const spreadSkill = getSlotSkillEval(tower, 'dot_spread_radius', difficulty);

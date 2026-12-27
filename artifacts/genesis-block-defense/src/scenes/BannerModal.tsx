@@ -128,7 +128,7 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
                 <div className="flex flex-col gap-1">
                   <div className="mono text-[16px] font-bold" data-testid="text-card-value">
                     {c.valueBefore && <span className="text-[hsl(var(--muted-foreground))] font-normal">{c.valueBefore} → </span>}
-                    <span className="text-[var(--emerald)]">{!c.valueBefore && !c.valueAfter.startsWith('+') ? '+' : ''}{c.valueAfter}</span>
+                    <span className="text-[var(--emerald)]">{!c.valueBefore && !/^[+−]/.test(c.valueAfter) ? '+' : ''}{c.valueAfter}</span>
                   </div>
                   {c.drawbackText && <div className="mono text-[11px] text-[#fca5a5] first-letter:uppercase">{c.drawbackText}</div>}
                   {(() => {

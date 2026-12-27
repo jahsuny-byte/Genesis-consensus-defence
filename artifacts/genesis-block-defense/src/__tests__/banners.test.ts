@@ -49,17 +49,9 @@ describe('Banner Rules — Sections 1 to 5', () => {
     }
   });
 
-  it('accumulates fractional whole-number skill progress across multiple picks', () => {
-    const diff = DIFFICULTY_PRESETS.standard;
-    // shred_max_stacks: 0.45 per boost unit
-    const s1 = evaluateTowerSkill('shred_max_stacks', 1, diff);
-    expect(s1.wholeSteps).toBe(0);
-    expect(s1.effectiveValue).toBeCloseTo(0.45, 5);
-    const s3 = evaluateTowerSkill('shred_max_stacks', 3, diff);
-    expect(s3.wholeSteps).toBe(1);
-    expect(s3.fractionalRemainder).toBeCloseTo(0.35, 5);
-    const s6 = evaluateTowerSkill('shred_max_stacks', 6, diff);
-    expect(s6.wholeSteps).toBe(2);
+  it('Max Stacks counts whole stacks, then jumps at 6 and 12 boosts', () => {
+    const at = (n: number) => evaluateTowerSkill('shred_max_stacks', n, DIFFICULTY_PRESETS.standard).wholeSteps;
+    expect([1, 2, 5, 6, 12].map(at)).toEqual([0, 1, 2, 4, 8]);
   });
 
   it('compounding rule: picks multiply the current value; a zero start is set to 10% first', () => {
