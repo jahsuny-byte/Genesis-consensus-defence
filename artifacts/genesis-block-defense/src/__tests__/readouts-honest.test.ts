@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '@/core/state';
+import { settleWaveEconomy } from '@/systems/economy';
 import { getTileCellsOf } from '@/systems/tileGen';
 import { buildOfferCard } from '@/systems/bannerSystem';
 import { DIFFICULTY_PRESETS, type SkillEffectKey } from '@/data/bannerRules';
@@ -16,6 +17,32 @@ describe('power preview', () => {
     e.placePowerBuilding(freeCells(e)[0], { kind: 'plant', plant: 'solar' });
     e.updatePowerShares();
     expect(e.getPowerDelivery()).toEqual({ delivered: e.getRigLoad().draw, shortTowers: 0 });
+  });
+});
+
+describe('battery storage', () => {
+  // The mempool grid makes 5 MW and stores up to 8; a match starts with 5 stored.
+  const afterWave = (stored: number, plant: boolean) => {
+    const e = new GameEngine(1337);
+    e.state.economy.fiat = 1000;
+    for (let i = 0; i < 3; i++) e.placeTower(freeCells(e)[0], 'chain');
+    if (plant) e.placePowerBuilding(freeCells(e)[0], { kind: 'plant', plant: 'solar' });
+    e.updatePowerShares();
+    e.state.economy.energy = stored;
+    const load = e.getRigLoad();
+    settleWaveEconomy(e.state.economy, 1, 1, undefined, true, load);
+    return { stored: e.state.economy.energy, draw: load.draw };
+  };
+
+  it('takes no energy for towers that got none', () => {
+    expect(afterWave(1, false).stored).toBe(6);
+  });
+
+  it('takes what powered towers used, and never stores past capacity', () => {
+    const { stored, draw } = afterWave(0, true);
+    expect(draw).toBe(3);
+    expect(stored).toBe(7);
+    expect(afterWave(8, true).stored).toBe(8);
   });
 });
 

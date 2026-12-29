@@ -162,6 +162,8 @@ export function calculateBlockShare(
 export interface RigLoad {
   /** Energy all towers draw per wave. */
   draw: number;
+  /** Energy that reaches the towers from plants and batteries on their own tiles. Leave out to pool all power. */
+  delivered?: number;
   /** Hash all towers mine per wave when fully powered (set by rig tier). */
   hash: number;
   /** Hash active skills use per wave from the player's shared pool. */
@@ -188,12 +190,10 @@ export function computeWaveProductionPreview(
   const energyGenerated = power.production;
   const fromGeneration = Math.min(energyGenerated, load.draw);
   const fromBattery = Math.min(econ.energy, power.maxDischarge, load.draw - fromGeneration);
-  const energyAllocated = fromGeneration + fromBattery;
-  const surplus = energyGenerated - fromGeneration;
-  const energyAfter = Math.min(power.capacity, econ.energy - fromBattery + surplus);
-  const powered = load.draw > 0 ? energyAllocated / load.draw : 1;
+  const energyAllocated = load.delivered ?? fromGeneration + fromBattery;
+  // Only energy that reached a tower is used up; the batteries keep the rest, up to their capacity.
+  const energyAfter = Math.min(power.capacity, econ.energy + energyGenerated - energyAllocated);
   // load.hash already reflects each tower's brownout share (per-tile power), so it isn't scaled by the pooled share again.
-  void powered;
   const hashProduced = Math.round(load.hash);
 
   return {

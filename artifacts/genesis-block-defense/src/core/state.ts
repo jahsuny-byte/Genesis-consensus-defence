@@ -1222,7 +1222,7 @@ export class GameEngine {
       hash += this.getTowerHashRate(t);
       skillHash += this.getTowerSkillHashDraw(t);
     }
-    return { draw: Math.round(draw * 10) / 10, hash: Math.round(hash), skillHash: Math.round(skillHash * 10) / 10 };
+    return { draw: Math.round(draw * 10) / 10, delivered: this.getPowerDelivery().delivered, hash: Math.round(hash), skillHash: Math.round(skillHash * 10) / 10 };
   }
 
   /**
