@@ -578,6 +578,18 @@ export function buildOfferCard(
     }
   }
 
+  // Max Stacks only counts whole stacks, so its card shows whole stacks too.
+  const shown = (v: number) => (skillId === 'shred_max_stacks' ? Math.floor(v + 1e-9) : v);
+  let noGainText: string | undefined;
+  if (!wastesBeyondCap && def.curve?.kind === 'milestone' && shown(after.effectiveValue) <= shown(before.effectiveValue)) {
+    const units = resultingTotal * difficulty.skillMagnitudeScale;
+    const next = def.curve.steps.find((s) => s.at > units + 1e-6);
+    noGainText =
+      after.effectiveValue > before.effectiveValue
+        ? 'No gain yet, counts toward the next stack'
+        : `No gain until ${Math.ceil((next?.at ?? units) / difficulty.skillMagnitudeScale - 1e-6)} boosts`;
+  }
+
   let effectDeltaText: string;
   if (def.fractional) {
     const rawStepDelta = boostDelta * def.perBoostUnit * difficulty.skillMagnitudeScale;
@@ -608,8 +620,8 @@ export function buildOfferCard(
     shortLabel: def.shortLabel,
     description: def.description,
     cardText: CARD_TEXT[skillId] ?? def.description,
-    valueBefore: before.effectiveValue > 0 ? formatCardValue(skillId, before.effectiveValue, before.second) : undefined,
-    valueAfter: formatCardValue(skillId, after.effectiveValue, after.second),
+    valueBefore: before.effectiveValue > 0 ? formatCardValue(skillId, shown(before.effectiveValue), before.second) : undefined,
+    valueAfter: formatCardValue(skillId, shown(after.effectiveValue), after.second),
     drawbackText: after.drawback && def.curve?.kind === 'trade_off' ? `${def.curve.drawbackLabel} −${Math.round(after.drawback * 100)}%` : undefined,
     accentHex: def.accentHex,
     rarity,
@@ -623,6 +635,7 @@ export function buildOfferCard(
     resultingWholeSteps: def.fractional ? after.wholeSteps : undefined,
     wastesBeyondCap,
     capWarningText,
+    noGainText,
     tags: def.tags,
   };
 }

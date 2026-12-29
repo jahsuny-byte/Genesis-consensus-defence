@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Dices, Gift, GripHorizontal } from 'lucide-react';
 import type { GameEngine, GameState } from '@/core/state';
 import { BANNER_RARITIES } from '@/data/banners';
-import { getCardHashText } from '@/systems/bannerSystem';
+import { getCardHashText, isBrownedOut } from '@/systems/bannerSystem';
 
 export function BannerModal({ engine, state }: { engine: GameEngine; state: GameState }) {
   const b = state.activeBanner;
@@ -83,7 +83,7 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
               </span>
               {b.isFullSlots && (
                 <span className="mono text-[9px] px-1.5 py-[1px] bg-white/10 text-[var(--cyan)] uppercase">
-                  3/3 Slots · Boost Only
+                  {b.cards.length}/{b.cards.length} Slots · Boost Only
                 </span>
               )}
             </div>
@@ -95,6 +95,12 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
       </div>
 
       <div className="p-4">
+        {tower && isBrownedOut(tower) && (
+          <div className="flex items-center gap-1.5 mb-3 text-[12px] text-[#fca5a5]" data-testid="text-banner-no-power">
+            <AlertTriangle size={13} className="shrink-0" />
+            <span>This tower needs more power. Its banners stay off until then.</span>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-3">
           {b.cards.map((c) => {
             const cardRarity = BANNER_RARITIES[c.rarity];
@@ -106,7 +112,7 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
                 data-testid={`button-banner-option-${c.id}`}
                 className="text-left p-3 border bg-white/[.02] hover:bg-white/[.06] transition-colors flex flex-col gap-2"
                 style={{
-                  borderColor: c.wastesBeyondCap ? 'var(--danger)' : cardRarity.borderHex,
+                  borderColor: c.wastesBeyondCap || c.noGainText ? 'var(--danger)' : cardRarity.borderHex,
                   boxShadow: `inset 3px 0 0 ${c.accentHex}`,
                 }}
               >
@@ -142,10 +148,10 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
                   })()}
                 </div>
 
-                {c.wastesBeyondCap && c.capWarningText && (
+                {((c.wastesBeyondCap && c.capWarningText) || c.noGainText) && (
                   <div className="flex items-center gap-1.5 px-2 py-1 bg-[rgba(239,68,68,.15)] border border-[var(--danger)] text-[10px] text-[#fca5a5]">
                     <AlertTriangle size={12} className="shrink-0" />
-                    <span>{c.capWarningText}</span>
+                    <span>{c.noGainText ?? c.capWarningText}</span>
                   </div>
                 )}
               </button>

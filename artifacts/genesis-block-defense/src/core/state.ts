@@ -1200,6 +1200,17 @@ export class GameEngine {
     if (newBrownout) this.events.emit('sfx', { cue: 'brownout' });
   }
 
+  /** Energy that reaches the towers, tile by tile, and how many towers get less than they need. */
+  public getPowerDelivery(): { delivered: number; shortTowers: number } {
+    let delivered = 0;
+    let shortTowers = 0;
+    for (const t of this.state.towers) {
+      delivered += this.getTowerEnergyUse(t) * (t.powerShare ?? 1);
+      if (isBrownedOut(t)) shortTowers += 1;
+    }
+    return { delivered: Math.round(delivered * 10) / 10, shortTowers };
+  }
+
   /** Energy draw and hash of all towers for the next wave. */
   public getRigLoad(): RigLoad {
     let draw = 0;

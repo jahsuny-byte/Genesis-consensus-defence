@@ -10,6 +10,7 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
   const e = state.economy;
   const power = getPowerTotals(e);
   const prev = computeWaveProductionPreview(e, engine.getRigLoad());
+  const { delivered, shortTowers } = engine.getPowerDelivery();
 
   return (
     <div className="!absolute right-2 top-[76px] bottom-2 w-[min(340px,calc(100vw-16px))] panel pointer-events-auto overflow-y-auto p-4 rise z-30" data-testid="panel-base">
@@ -65,7 +66,12 @@ export function BaseOverlay({ engine, state, onClose }: { engine: GameEngine; st
         <div className="mono text-[10px] text-[hsl(var(--muted-foreground))]">Towers are the rigs: they cost fiat to build, draw power, and make hash. Skills use hash. Hash left over mines coin.</div>
         <div className="mt-2 p-2 bg-white/[.02] border border-[var(--line)]">
           <div className="label !text-[9px] mb-1">Next wave preview</div>
-          <Stat k="Energy draw" v={`${prev.energyAllocated} / ${prev.energyDraw} MW`} color={prev.energyAllocated + 1e-6 < prev.energyDraw ? 'var(--danger)' : undefined} />
+          <Stat k="Energy draw" v={`${delivered} / ${prev.energyDraw} MW`} color={shortTowers > 0 ? 'var(--danger)' : undefined} />
+          {shortTowers > 0 && (
+            <div className="text-[11px] leading-snug text-[#fca5a5]" data-testid="text-power-short">
+              {shortTowers === 1 ? '1 tower needs' : `${shortTowers} towers need`} more power. Build a plant on the same tile.
+            </div>
+          )}
           <Stat k="Hash made" v={prev.hashProduced} color="var(--amber)" />
           <Stat k="Used by skills" v={fmt(engine.getRigLoad().skillHash ?? 0)} />
           <Stat k="Left to mine coin" v={fmt(Math.max(0, engine.getSpareHash()))} color="var(--emerald)" />

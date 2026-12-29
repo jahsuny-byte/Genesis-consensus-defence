@@ -106,6 +106,8 @@ export interface BannerOfferCard {
   resultingWholeSteps?: number;
   wastesBeyondCap: boolean;
   capWarningText?: string;
+  /** Set when this pick changes nothing yet: the banner only grows again at a later boost. */
+  noGainText?: string;
   tags?: string[];
 }
 
