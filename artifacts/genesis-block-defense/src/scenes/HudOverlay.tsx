@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Battery, Bug, ChevronDown, ChevronRight, Coins, Cpu, Crosshair, DollarSign, Gift, Hexagon, Home, Pause, Play, RefreshCw, RotateCcw, Save, Shield, Sliders, Wallet, Zap, ZoomIn, ZoomOut, SlidersHorizontal } from 'lucide-react';
 import { getRollingShare } from '@/systems/consensus';
 import type { GameEngine, GameState } from '@/core/state';
@@ -36,11 +36,40 @@ function Res({ icon, label, value, color, sub, id }: { icon: React.ReactNode; la
   );
 }
 
+/** Width of the left panel column plus its gap. */
+const SIDE_COLUMN = 308;
+
+/**
+ * Top bar panels that wrap to a new row start to the right of the side panels, so they never cover them.
+ * Checked on every update, because the numbers in the bar grow during a match.
+ */
+function useWrapMargins() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const bar = ref.current;
+      if (!bar) return;
+      const items = ([...bar.children] as HTMLElement[]).filter((c) => getComputedStyle(c).position !== 'fixed');
+      for (const c of items) c.style.marginLeft = '';
+      items.forEach((c, i) => {
+        const wrapped = i > 0 && c.offsetTop > items[i - 1].offsetTop;
+        // On very narrow screens there is no room beside the side panels.
+        if (wrapped && bar.clientWidth - 16 >= SIDE_COLUMN + c.offsetWidth) c.style.marginLeft = `${SIDE_COLUMN}px`;
+      });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  });
+  return ref;
+}
+
 export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen, onToggleBase, onToggleTower, onToggleBanners }: Props) {
   const e = state.economy;
   const bannerBadge = state.unassignedBanners.length;
+  const ref = useWrapMargins();
   return (
-    <div className="absolute top-0 inset-x-0 p-2 flex flex-wrap gap-2 items-stretch pointer-events-none z-20">
+    <div ref={ref} className="absolute top-0 inset-x-0 p-2 flex flex-wrap gap-2 items-stretch pointer-events-none z-20">
       <div className="panel pointer-events-auto flex items-center gap-2.5 px-2.5 py-2">
         <Hexagon size={20} className="text-[var(--cyan)] shrink-0" />
         <div className="leading-none">
@@ -62,7 +91,7 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
         <Res id="fiat" icon={<DollarSign size={13} />} label="Fiat" value={`$${fmt(e.fiat, 2)}`} color="var(--fiat)" sub={`build $${engine.getNextTowerCost()}`} />
       </div>
 
-      <div className="panel pointer-events-auto flex items-center gap-1 px-1.5 py-2 max-[1560px]:ml-[308px]" data-testid="panel-controls">
+      <div className="panel pointer-events-auto flex items-center gap-1 px-1.5 py-2" data-testid="panel-controls">
         {([1, 2, 3] as const).map((s) => (
           <button key={s} className={`btn btn-sm mono !px-1.5 ${state.gameSpeed === s ? 'btn-on' : ''}`} onClick={() => engine.setGameSpeed(s)} data-testid={`button-speed-${s}`}>{s}x</button>
         ))}
@@ -83,6 +112,18 @@ export function TopBar({ engine, state, handle, baseOpen, towerOpen, bannersOpen
           <button className="btn btn-sm !px-1.5" onClick={() => handle?.resetCamera()} data-testid="button-reset-camera" title="Reset camera"><RotateCcw size={13} /></button>
           <button className="btn btn-sm !px-1.5" onClick={() => handle?.showWholeMap()} data-testid="button-whole-map" title="Show all six boards"><Hexagon size={13} /></button>
       </div>
+    </div>
+  );
+}
+
+/** Match-ending warning. Sits above the side panels so nothing can push it off screen or cover it. */
+export function NetworkWarning({ state }: { state: GameState }) {
+  const failing = state.consensus.failStreak ?? 0;
+  if (failing <= 0) return null;
+  const waves = CONSENSUS_CONFIG.networkFailWaves;
+  return (
+    <div className="panel pointer-events-auto w-[300px] px-3 py-2 text-[12px] font-bold" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }} role="alert" data-testid="text-network-failing">
+      Failing {Math.min(failing, waves)}/{waves}. Sign {Math.round(CONSENSUS_CONFIG.networkFailSignedShare * 100)}% or the match ends.
     </div>
   );
 }
@@ -244,7 +285,6 @@ export function PoolsPanel({ state }: { state: GameState }) {
   const hold = CONSENSUS_CONFIG.majorityHoldWaves;
   const streak = c.majorityStreak;
   const failing = c.failStreak ?? 0;
-  const failWaves = CONSENSUS_CONFIG.networkFailWaves;
   const rows = c.pools
     .map((p) => ({ p, share: getRollingShare(c, p.id), coin: coinOf(p.id) }))
     .sort((a, b) => b.share - a.share);
@@ -282,11 +322,6 @@ export function PoolsPanel({ state }: { state: GameState }) {
             <span>Network signed</span>
             <b className="mono text-[11px]" style={{ color: failing ? 'var(--danger)' : 'var(--emerald)' }}>{(c.lastSignedShare * 100).toFixed(0)}%</b>
           </div>
-          {failing > 0 && (
-            <div style={{ color: 'var(--danger)' }} data-testid="text-network-failing">
-              Failing {Math.min(failing, failWaves)}/{failWaves}. Sign {Math.round(CONSENSUS_CONFIG.networkFailSignedShare * 100)}% or the match ends.
-            </div>
-          )}
         </div>
       )}
       <div className="mono text-[10px] text-[hsl(var(--muted-foreground))] mt-2">Bar full = 51%. Hold it {hold} waves in a row to win.</div>
