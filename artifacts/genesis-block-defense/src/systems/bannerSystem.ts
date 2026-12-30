@@ -443,6 +443,34 @@ function formatCardValue(skillId: SkillEffectKey, value: number, second?: number
   return `${Number(value.toFixed(2))} ${unit}`;
 }
 
+/** True when a banner is at its limit, so another boost would do nothing. */
+export function isBannerMaxed(slot: TowerSlotEntry, slots: TowerSlotEntry[] | undefined, difficulty: DifficultyConfig): boolean {
+  if (slot.kind === 'stat') {
+    // Crit damage keeps growing after crit chance reaches 100%.
+    if (slot.entryId === 'crit') return false;
+    return evaluateGenericStat(slot.entryId as GenericStatId, slot.boostTotal, difficulty).atCap;
+  }
+  const def = TOWER_SKILLS[slot.entryId as SkillEffectKey];
+  if (!def || def.compound) return false;
+  const now = evaluateTowerSkill(slot.entryId as SkillEffectKey, slot.boostTotal, difficulty, getSkillContext(slots, slot.entryId));
+  return now.atCap && (!def.second || (now.second ?? 0) >= def.second.limit - 1e-6);
+}
+
+/** True when a banner roll can still do something for this tower: an open slot, or a banner below its limit. */
+export function canUseBanner(slots: TowerSlotEntry[], maxSlots: number, difficulty: DifficultyConfig): boolean {
+  return slots.length < maxSlots || slots.some((s) => !isBannerMaxed(s, slots, difficulty));
+}
+
+/** True when a saved offer no longer fits its tower: it is empty, or a card would do nothing. */
+export function isOfferStale(offer: ActiveBanner, slots: TowerSlotEntry[], maxSlots: number, difficulty: DifficultyConfig): boolean {
+  if (offer.cards.length === 0) return true;
+  return offer.cards.some((c) => {
+    const held = slots.find((s) => s.entryId === c.entryId);
+    if (c.action === 'new_slot') return !!held || slots.length >= maxSlots;
+    return !held || isBannerMaxed(held, slots, difficulty);
+  });
+}
+
 export function buildOfferCard(
   entryId: string,
   entryKind: 'skill' | 'stat',
@@ -567,7 +595,7 @@ export function buildOfferCard(
   let wastesBeyondCap = false;
   let capWarningText: string | undefined;
   if (after.cap !== null) {
-    if (before.atCap) {
+    if (before.atCap && (!def.second || (before.second ?? 0) >= def.second.limit - 1e-6)) {
       wastesBeyondCap = true;
       capWarningText =
         'Already at max';
@@ -667,11 +695,12 @@ export function generateTowerBannerOffer(
   const skillTypes = Array.isArray(towerType) ? towerType : [towerType];
   const isFullSlots = slots.length >= maxSlots;
 
-  // Full slots: offer is simply the 3 boosts, one per slot.
+  // Full slots: one boost per banner that is still below its limit (so 0 to 3 cards).
   // On reroll of a boost-only offer, each card gets a luck-rolled rarity.
   if (isFullSlots) {
     const levelTier = Math.max(1, Math.floor(towerLevel / 3));
-    const cards = slots.slice(0, maxSlots).map((slot, idx) => {
+    const cards = slots.slice(0, maxSlots).flatMap((slot, idx) => {
+      if (isBannerMaxed(slot, slots, difficulty)) return [];
       const cardRarity = isFullSlotLuckReroll
         ? rollBannerRarity(levelTier, wave, rng, difficulty)
         : token.rarity;
@@ -725,8 +754,10 @@ export function generateTowerBannerOffer(
   // Available new stats (not already held)
   const availableNewStats = GENERIC_STAT_IDS.filter((id) => !heldEntryIds.has(id));
 
-  // Existing slots available for boost
-  const existingBoostSlots = slots.map((s, idx) => ({ slot: s, idx }));
+  // Existing slots available for boost (banners at their limit are left out)
+  const existingBoostSlots = slots
+    .map((s, idx) => ({ slot: s, idx }))
+    .filter((e) => !isBannerMaxed(e.slot, slots, difficulty));
 
   const firstEmptySlot = slots.length;
 
@@ -816,7 +847,7 @@ export function generateTowerBannerOffer(
     };
   };
 
-  // Rule 1: If tower has existing entries, guarantee at least 1 boost card.
+  // Rule 1: If tower has existing entries that can still grow, guarantee at least 1 boost card.
   if (existingBoostSlots.length > 0) {
     const b = pickBoost();
     if (b) picked.push(b);

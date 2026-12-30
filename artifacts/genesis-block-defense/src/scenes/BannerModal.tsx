@@ -81,9 +81,9 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
               >
                 {r.label} ({r.multiplier}×)
               </span>
-              {b.isFullSlots && (
+              {b.isFullSlots && tower && (
                 <span className="mono text-[9px] px-1.5 py-[1px] bg-white/10 text-[var(--cyan)] uppercase">
-                  {b.cards.length}/{b.cards.length} Slots · Boost Only
+                  {tower.slots.length}/{tower.slots.length} Slots · Boost Only
                 </span>
               )}
             </div>
@@ -99,6 +99,11 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
           <div className="flex items-center gap-1.5 mb-3 text-[12px] text-[#fca5a5]" data-testid="text-banner-no-power">
             <AlertTriangle size={13} className="shrink-0" />
             <span>This tower needs more power. Its banners stay off until then.</span>
+          </div>
+        )}
+        {b.cards.length === 0 && (
+          <div className="text-[13px]" data-testid="text-banner-all-max">
+            Every banner on this tower is at its max. This roll is kept until you can use it.
           </div>
         )}
         <div className="grid gap-3 sm:grid-cols-3">
@@ -164,7 +169,7 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
             <button
               className="btn"
               onClick={() => engine.rerollActiveBanner()}
-              disabled={state.rerollsRemaining <= 0}
+              disabled={state.rerollsRemaining <= 0 || b.cards.length === 0}
               data-testid="button-reroll-banner"
               title={
                 b.isFullSlots
@@ -184,7 +189,7 @@ export function BannerModal({ engine, state }: { engine: GameEngine; state: Game
             </div>
           )}
           {b.cards.length === 0 && (
-            <button className="btn" onClick={() => engine.dismissBanner()} data-testid="button-dismiss-banner">Skip</button>
+            <button className="btn" onClick={() => engine.dismissBanner()} data-testid="button-dismiss-banner">Close</button>
           )}
         </div>
       </div>

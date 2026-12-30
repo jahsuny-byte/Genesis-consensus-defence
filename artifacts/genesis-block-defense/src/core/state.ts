@@ -45,7 +45,9 @@ import {
   type BannerToken,
   type EventBannerRouting,
 } from '@/data/banners';
-import { compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getPickHashCheck, getSkillHashCost, getTowerHashEfficiency, getTowerHashProduction, getTowerSkillHashDraw, getWorkingSlots, isBrownedOut, isCompoundEntry } from '@/systems/bannerSystem';
+import {
+  canUseBanner,
+  isOfferStale, compoundStatValue, generateTowerBannerOffer, getCompoundBase, getCompoundPerUnit, getCompoundValue, getPickHashCheck, getSkillHashCost, getTowerHashEfficiency, getTowerHashProduction, getTowerSkillHashDraw, getWorkingSlots, isBrownedOut, isCompoundEntry } from '@/systems/bannerSystem';
 import {
   BASE_TOWER_CONFIG,
   getTowerEnergyDraw,
@@ -1784,9 +1786,7 @@ export class GameEngine {
     const routing = this.state.eventBannerRouting;
     if (routing === 'ask' || this.state.towers.length === 0) return;
 
-    const eligible = this.state.towers.filter(
-      (t) => !token.allowedTowerTypes || token.allowedTowerTypes.includes(t.towerType),
-    );
+    const eligible = this.getEligibleBannerTowers(token);
     if (eligible.length === 0) return;
 
     let chosen: CombatTower | null = null;
@@ -1826,7 +1826,8 @@ export class GameEngine {
   private getOrCreateOfferForToken(tower: CombatTower, token: BannerToken): ActiveBanner {
     const key = this.offerKey(token, tower.id);
     const existing = this.state.pendingBannerOffersByTokenId[key];
-    if (existing && existing.targetTowerId === tower.id) {
+    // An offer that no longer fits the tower is drawn again, so no card is ever a dead pick.
+    if (existing && existing.targetTowerId === tower.id && !isOfferStale(existing, tower.slots, getSlotsForTier(tower.tier), this.state.difficultyConfig)) {
       return existing;
     }
     const offer = generateTowerBannerOffer(
@@ -1860,10 +1861,15 @@ export class GameEngine {
     for (const k of Object.keys(offers)) if (k.startsWith(`${tokenId}@`)) delete offers[k];
   }
 
-  /** Towers an unassigned event banner can go on, lowest level first. */
+  /** Whether a banner roll can still do something for this tower. */
+  public canUseBanner(tower: CombatTower): boolean {
+    return canUseBanner(tower.slots, getSlotsForTier(tower.tier), this.state.difficultyConfig);
+  }
+
+  /** Towers an unassigned event banner can go on and still help, lowest level first. */
   public getEligibleBannerTowers(token: BannerToken): CombatTower[] {
     return this.state.towers
-      .filter((t) => !token.allowedTowerTypes || token.allowedTowerTypes.includes(t.towerType))
+      .filter((t) => (!token.allowedTowerTypes || token.allowedTowerTypes.includes(t.towerType)) && this.canUseBanner(t))
       .sort((a, b) => a.level - b.level || a.slots.length - b.slots.length);
   }
 
@@ -1874,10 +1880,9 @@ export class GameEngine {
   public openNextPendingBanner(): boolean {
     if (!this.autoOpenBanners || this.state.activeBanner || this.state.phase !== 'between_waves') return false;
     for (const t of this.state.towers) {
-      if (t.assignedBanners.length === 0) continue;
-      const offer = this.openBannerToken(t.assignedBanners[0].id, t.id);
-      if (offer && offer.cards.length > 0) return true;
-      if (offer) this.state.activeBanner = null;
+      // A banner that can't help yet waits on its tower until a slot opens.
+      if (t.assignedBanners.length === 0 || !this.canUseBanner(t)) continue;
+      if (this.openBannerToken(t.assignedBanners[0].id, t.id)) return true;
     }
     for (const tok of this.state.unassignedBanners) {
       const target = this.getEligibleBannerTowers(tok)[0];
@@ -1991,7 +1996,7 @@ export class GameEngine {
 
   public rerollActiveBanner(): boolean {
     const banner = this.state.activeBanner;
-    if (!banner) return false;
+    if (!banner || banner.cards.length === 0) return false;
     if (this.state.rerollsRemaining <= 0) {
       this.events.emit('toast', { message: 'No rerolls remaining', tone: 'warn' });
       return false;
